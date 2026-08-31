@@ -63,7 +63,7 @@ Lifecycle Commands:
 	stop        Stop a deployment
 
 Additional Commands:
-	cache       Manage the runtime artifact cache
+	cache       Manage the resource cache
 	completion  Generate the autocompletion script for the specified shell
 	connect     Open an SQL connection to a running database
 	deployments Manage launcher-managed deployment directories
@@ -553,28 +553,28 @@ Flags:
 ### `exasol cache` { data-toc-label="cache" }
 
 ```text
-Manage the runtime artifact cache
+Manage the resource cache
 
-Runtime artifacts are launcher-managed tools and files that are downloaded on demand
+Resources are launcher-managed tools and files that are downloaded on demand
 and reused across deployments.
 
 Usage:
 	exasol cache [command] [flags]
 
 Additional Commands:
-	clean                         Clean cached runtime artifacts
-	list                          List cached runtime artifacts
-	unlock                        Clear a stale runtime artifact cache lock
+	clean                         Clean cached resources
+	list                          List cached resources
+	unlock                        Clear a stale resource cache lock
 ```
 
 #### `exasol cache clean` { data-toc-label="cache clean" }
 
 ```text
-Clean cached runtime artifacts.
+Clean cached resources.
 
 With no selector, this removes artifacts older than the configured retention period.
 Use --invalid to remove artifacts that fail integrity checks.
-Use --all to remove every cached runtime artifact.
+Use --all to remove every cached resource.
 Use --partial-downloads to remove staged partial downloads.
 Use --dry-run to preview a cleanup without removing files.
 
@@ -582,7 +582,7 @@ Usage:
 	exasol cache clean [flags]
 
 Flags:
-      --all                 Remove all cached runtime artifacts
+      --all                 Remove all cached resources
       --dry-run             Preview cleanup without removing files
       --invalid             Remove cached artifacts that fail integrity checks
       --partial-downloads   Remove staged partial downloads
@@ -591,7 +591,7 @@ Flags:
 #### `exasol cache list` { data-toc-label="cache list" }
 
 ```text
-List cached runtime artifacts
+List cached resources
 
 Usage:
 	exasol cache list [flags]
@@ -603,10 +603,10 @@ Flags:
 #### `exasol cache unlock` { data-toc-label="cache unlock" }
 
 ```text
-Clear a stale runtime artifact cache lock.
+Clear a stale resource cache lock.
 
 Only use this command when you are certain that no launcher process is currently
-using the runtime artifact cache.
+using the resource cache.
 
 Usage:
 	exasol cache unlock [flags]
@@ -811,7 +811,7 @@ Usage:
 	exasol diag [command] [flags]
 
 Additional Commands:
-	cache                         Inspect the runtime artifact cache
+	cache                         Inspect the resource cache
 	info                          Print all deployment info
 	local                         Report local deployment runtime and reachability state
 	unlock                        Unlock a deployment.
@@ -820,7 +820,7 @@ Additional Commands:
 #### `exasol diag cache` { data-toc-label="diag cache" }
 
 ```text
-Inspect the runtime artifact cache.
+Inspect the resource cache.
 
 This command reports cache state without removing artifacts, rewriting metadata,
 or clearing cache locks.
