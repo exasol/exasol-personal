@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/exasol/exasol-personal/assets/resources"
+	"github.com/exasol/exasol-personal/assets/resourcedata"
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/deploy"
 	"github.com/exasol/exasol-personal/internal/sidecar"
@@ -233,9 +233,9 @@ func TestSidecarDeferredGuidanceOnlyForUnfailedSidecars(t *testing.T) {
 //nolint:paralleltest // Terminal queues are process-global.
 func TestSidecarEnableCommandUsesSavedDefinition(t *testing.T) {
 	// Given
-	catalog := resources.SidecarCatalogYAML
-	resources.SidecarCatalogYAML = []byte("invalid catalog")
-	t.Cleanup(func() { resources.SidecarCatalogYAML = catalog })
+	catalog := resourcedata.SidecarCatalogYAML
+	resourcedata.SidecarCatalogYAML = []byte("invalid catalog")
+	t.Cleanup(func() { resourcedata.SidecarCatalogYAML = catalog })
 	resetTerminalMessages()
 	t.Cleanup(resetTerminalMessages)
 	directory := writeInitializedDeployment(t, "backend: local\nlocal: {}\n")
@@ -380,9 +380,9 @@ sidecars:
 
 func withCatalog(t *testing.T, catalog string) {
 	t.Helper()
-	previous := resources.SidecarCatalogYAML
-	resources.SidecarCatalogYAML = []byte(catalog)
-	t.Cleanup(func() { resources.SidecarCatalogYAML = previous })
+	previous := resourcedata.SidecarCatalogYAML
+	resourcedata.SidecarCatalogYAML = []byte(catalog)
+	t.Cleanup(func() { resourcedata.SidecarCatalogYAML = previous })
 }
 
 // architectureCatalog offers one entry this machine supports and one it does not.
