@@ -84,7 +84,7 @@ The old kind, environment, and individual provider markers are removed. In parti
 Example module-level metadata for a cohesive capability:
 
 ```python
-pytestmark = pytest.mark.openspec("runtime-artifact-cache")
+pytestmark = pytest.mark.openspec("resource-cache")
 
 
 def test_cache_list_json_is_valid(deployment: Deployment) -> None:
@@ -155,7 +155,7 @@ The refactor changes structure and metadata without requiring an exhaustive inve
 
 | Current example | Proposed expression |
 |---|---|
-| Cache command tests | Launcher tests with a module-level `openspec("runtime-artifact-cache")` annotation |
+| Cache command tests | Launcher tests with a module-level `openspec("resource-cache")` annotation |
 | Reconfiguration tests | Launcher tests with `openspec("deployment-reconfiguration")` |
 | `test_stop_and_start` | Live lifecycle test using the reusable fixture and marked `smoke` |
 | `test_info_includes_connection_details` | Live introspection test using the shared fixture and linked to `deployment-info-reporting` |

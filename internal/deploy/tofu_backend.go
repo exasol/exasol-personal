@@ -17,7 +17,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localruntime"
 	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/task_runner"
 	"github.com/exasol/exasol-personal/internal/tofu"
 	"github.com/exasol/exasol-personal/internal/util"
@@ -72,7 +72,7 @@ var tofuBackendDescriptor = backendDescriptor{
 		_ context.Context,
 		deployment config.DeploymentDir,
 		manifest *presets.InfrastructureManifest,
-		manager *runtimeartifacts.Manager,
+		manager *resource.Manager,
 	) (deploymentBackend, error) {
 		return newTofuBackend(deployment, manifest, manager), nil
 	},
@@ -94,7 +94,7 @@ func tofuPresetConfigVariables(
 func newTofuBackend(
 	deployment config.DeploymentDir,
 	manifest *presets.InfrastructureManifest,
-	manager *runtimeartifacts.Manager,
+	manager *resource.Manager,
 ) *tofuBackend {
 	b := &tofuBackend{deployment: deployment}
 	if manifest != nil && manifest.Tofu != nil {

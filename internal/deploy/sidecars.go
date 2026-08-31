@@ -22,7 +22,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/sidecar"
 )
 
@@ -306,7 +306,7 @@ func newDeploymentSidecars(
 	if kind != backendTypeLocal {
 		return nil, ErrSidecarsUnsupported
 	}
-	selected, err := newLocalRuntime(ctx, deployment, runtimeartifacts.FromContext(ctx))
+	selected, err := newLocalRuntime(ctx, deployment, resource.FromContext(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -1144,7 +1144,7 @@ func reconcileRunningSidecars(ctx context.Context, deployment config.DeploymentD
 	if !isLocalDeployment(deployment) {
 		return nil
 	}
-	selected, err := newLocalRuntime(ctx, deployment, runtimeartifacts.FromContext(ctx))
+	selected, err := newLocalRuntime(ctx, deployment, resource.FromContext(ctx))
 	if err != nil {
 		return err
 	}
