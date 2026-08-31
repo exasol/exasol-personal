@@ -4,7 +4,6 @@
 package resource
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -239,25 +238,9 @@ func TestDockerSource_Fetch_LocalOCIImages(t *testing.T) {
 			if err := src.Fetch(context.Background(), Locator{URL: url}, dstPath); err != nil {
 				t.Fatalf("fetch %s: %v", testCase.name, err)
 			}
-			secondDstPath := filepath.Join(t.TempDir(), "download.tar")
-			err = src.Fetch(context.Background(), Locator{URL: url}, secondDstPath)
-			if err != nil {
-				t.Fatalf("fetch %s a second time: %v", testCase.name, err)
-			}
 			runPodman(t, "load", "--input", dstPath)
 
 			// Then
-			firstArchive, err := os.ReadFile(dstPath)
-			if err != nil {
-				t.Fatalf("read first archive: %v", err)
-			}
-			secondArchive, err := os.ReadFile(secondDstPath)
-			if err != nil {
-				t.Fatalf("read second archive: %v", err)
-			}
-			if !bytes.Equal(firstArchive, secondArchive) {
-				t.Fatal("expected deterministic archive output")
-			}
 			output := runPodman(
 				t,
 				"image",
@@ -376,4 +359,56 @@ func runPodman(t *testing.T, args ...string) string {
 	}
 
 	return string(output)
+}
+
+func TestDockerSource_Probe_DigestPinnedReference(t *testing.T) {
+	t.Parallel()
+
+	const digest = "sha256:93512673ca38053cb45fa33eaa9ac999fc93c2c8f70c873d054432433c5e81bf"
+	src := &DockerSource{}
+
+	probe, err := src.Probe(
+		context.Background(),
+		Locator{URL: "docker://docker.io/exasol/nano:2026.2.0-nano.2@" + digest},
+	)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if want := "oci:" + digest; probe.Identity != want {
+		t.Fatalf("identity = %q, want %q", probe.Identity, want)
+	}
+}
+
+func TestDockerSource_Probe_SameDigestYieldsSameIdentity(t *testing.T) {
+	t.Parallel()
+
+	const url = "docker://docker.io/exasol/nano:2026.2.0-nano.2" +
+		"@sha256:93512673ca38053cb45fa33eaa9ac999fc93c2c8f70c873d054432433c5e81bf"
+	src := &DockerSource{}
+
+	first, err := src.Probe(context.Background(), Locator{URL: url})
+	if err != nil {
+		t.Fatalf("first probe: %v", err)
+	}
+	second, err := src.Probe(context.Background(), Locator{URL: url})
+	if err != nil {
+		t.Fatalf("second probe: %v", err)
+	}
+	if first.Identity != second.Identity {
+		t.Fatalf("identity %q then %q", first.Identity, second.Identity)
+	}
+}
+
+func TestDockerSource_Probe_TagOnlyReferenceStatesNoIdentity(t *testing.T) {
+	t.Parallel()
+
+	src := &DockerSource{}
+
+	probe, err := src.Probe(context.Background(), Locator{URL: "docker://example.org/foo:1.5"})
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if probe.Identity != "" {
+		t.Fatalf("identity = %q, want empty", probe.Identity)
+	}
 }

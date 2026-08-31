@@ -18,7 +18,11 @@ import (
 	"go.podman.io/image/v5/manifest"
 )
 
-const dockerArchiveManifestName = "manifest.json"
+const (
+	dockerArchiveManifestName = "manifest.json"
+	tarBlockSize              = 512
+	tarEntryMode              = 0o644
+)
 
 // dockerArchiveManifestEntry is the description of one image in a Docker image
 // archive. Docker's classic image store loads only archives that carry it, while
@@ -118,6 +122,50 @@ func dockerRepoTag(imageName string) string {
 	}
 
 	return reference.FamiliarString(repoTag)
+}
+
+// appendTarFile overwrites the end-of-archive marker, which avoids copying the
+// image layers.
+func appendTarFile(archivePath, name string, data []byte) (retErr error) {
+	archive, err := os.OpenFile(archivePath, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		retErr = errors.Join(retErr, archive.Close())
+	}()
+
+	var end int64
+	reader := tar.NewReader(archive)
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("read tar header: %w", err)
+		}
+		dataStart, err := archive.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return err
+		}
+		end = dataStart + (header.Size+tarBlockSize-1)/tarBlockSize*tarBlockSize
+	}
+	if _, err := archive.Seek(end, io.SeekStart); err != nil {
+		return err
+	}
+	writer := tar.NewWriter(archive)
+	header := &tar.Header{
+		Typeflag: tar.TypeReg, Name: name, Mode: tarEntryMode, Size: int64(len(data)),
+	}
+	if err := writer.WriteHeader(header); err != nil {
+		return fmt.Errorf("write tar header %q: %w", name, err)
+	}
+	if _, err := writer.Write(data); err != nil {
+		return fmt.Errorf("write tar entry %q: %w", name, err)
+	}
+
+	return writer.Close()
 }
 
 func readTarFile(archivePath, name string) (_ []byte, retErr error) {
