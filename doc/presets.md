@@ -343,7 +343,7 @@ exasol install git@github.com:org/infra-preset.git@main
 
 **SSH authentication** — `git@` URLs authenticate via the SSH agent (`SSH_AUTH_SOCK`). If the SSH agent is not available, the launcher returns an error; key files are not used as a fallback.
 
-**`@ref` syntax** — Refs can be branch names, tag names, or full commit SHAs, appended after the last `@`. For SCP-style `git@` URLs the ref follows the repository path (e.g. `git@github.com:org/repo.git@main`). The `@ref` suffix is only valid on git source URLs; using it on a plain archive URL returns an error.
+**`@ref` syntax**: Refs can be branch names, tag names, or full commit SHAs, appended after the last `@`. For SCP-style `git@` URLs the ref follows the repository path (e.g. `git@github.com:org/repo.git@main`). A ref is only meaningful on a git source; an `@` in any other URI stays part of the location, so `https://example.com/preset.tar.gz@v1` is fetched under that exact name.
 
 ### Selecting a preset from a subdirectory
 
@@ -370,7 +370,7 @@ The fragment is supported on:
 - Local archives (`file://`) ending in `.tar.gz`, `.tgz`, or `.zip`.
 - Local directories (`file://`). Pointing the URI at the subdirectory directly is usually clearer, but the fragment is accepted for symmetry.
 
-When a URI includes both `@ref` and `#subpath`, the ref must come first: `repo.git@v1#subpath`. Path traversal segments (`..`) in the subpath are rejected. Different subpaths on the same repository or archive are cached as distinct entries.
+When a URI includes both `@ref` and `#subpath`, the ref must come first: `repo.git@v1#subpath`. Path traversal segments (`..`) in the subpath are rejected. Subpaths are a view on the source rather than separate sources, so every subpath of one repository or archive shares a single cached copy.
 
 Quote URLs on the command line so the shell does not treat `#` as the start of a comment:
 
@@ -404,13 +404,53 @@ A `file://` URI pointing to a regular file that is not a supported archive forma
 
 ### Caching behavior
 
+Every source states what identifies its content before any transfer, and the cache reuses an entry while that identity is unchanged. Extraction and subpath selection are views on one cached copy, not identities of their own.
+
 | Source kind | Cache identity | Re-fetch policy |
 |---|---|---|
 | Git repository | Commit hash | Cached per commit; re-cloned on new commit |
+| Container image | Registry digest | Cached per digest |
 | Checksummed archive (static spec) | SHA-256 checksum | Cached; re-fetched only if checksum changes |
-| No-checksum archive (CLI) | N/A | Always re-fetched |
+| No-checksum archive with a strong `ETag` | Location and entity tag | Cached; re-fetched when the entity tag changes |
+| No-checksum archive without one | N/A | Always re-fetched |
 | `file://` directory | N/A | Always used directly (no copy) |
-| `file://` archive | N/A | Always re-extracted |
+| `file://` archive | Path, size, and modification time | Re-extracted when the file changes |
+
+### Preset-owned resources
+
+A preset can ship a `resources.yaml` beside its manifest to declare resources of
+its own, using the same format the launcher uses for its own resources:
+
+```yaml
+my-tool:
+  extract: true
+  artifact:
+    linux/amd64:
+      url: https://example.com/my-tool-linux-amd64.tar.gz
+      sha256: <checksum of that archive>
+      subpath: bin/my-tool
+my-template:
+  artifact:
+    any:
+      url: ./templates/cluster.tftpl
+```
+
+What applies to these declarations:
+
+- They are available only while that preset is being evaluated, and each preset
+  gets its own layer, so one preset never sees another's resources.
+- A name the launcher also declares resolves to the preset's version for the
+  duration of that evaluation, and to the launcher's own again afterwards. The
+  two never share a cached copy.
+- A relative local `url` resolves against the preset's own directory, so a
+  preset can address content it ships regardless of the working directory.
+- A local `url` takes no `sha256`: the file's own state identifies it, and
+  declaring a checksum is reported as a configuration error.
+- `embed` and `glob` are build-time directives. A preset that declares either
+  gets a warning naming the directive, and the resource still resolves from its
+  declared source.
+- Any field the launcher does not define is reported as an error rather than
+  ignored, so a typo surfaces instead of silently doing nothing.
 
 ### Preset manifest verification
 
@@ -429,5 +469,6 @@ If the manifest is missing, the launcher reports an error before attempting any 
 | `no SSH credentials available for ... (SSH agent not running)` | SSH agent is not running | Start the SSH agent (`eval $(ssh-agent)` and `ssh-add`) |
 | `does not contain the expected ... manifest` | The resolved directory lacks the manifest file | Confirm the repository or archive root contains `infrastructure.yaml` / `installation.yaml` |
 | `resource path must be a directory or a supported archive file` | `file://` URI points to a plain file | Use a directory or `.tar.gz` / `.tgz` / `.zip` archive |
-| `@ref syntax ... is only valid on git source URLs` | `@suffix` appended to a non-git URL | Remove the `@ref` or use a `.git` URL |
-| `resource_path ... must stay within cache entry` | Fragment (or `resource_path`) contains `..` | Remove traversal segments; subpaths must stay inside the resolved source |
+| `resource "X" artifact "Y" must not define sha256 for a local source` | A `resources.yaml` entry declares a checksum for a local path | Remove the `sha256`; a local file is identified by its own state |
+| `field ... not found in type` | A `resources.yaml` entry uses a field the launcher does not define | Check the field name against the schema above |
+| `subpath ... must stay within cache entry` | Fragment (or `subpath`) contains `..` | Remove traversal segments; subpaths must stay inside the resolved source |
