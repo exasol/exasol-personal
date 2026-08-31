@@ -9,7 +9,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/connect"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 )
 
 type Output struct {
@@ -86,7 +86,7 @@ func withConnectableDeployment(
 			}
 
 			if err := run(deployment, connectionInfo); err != nil {
-				manager := runtimeartifacts.FromContext(ctx)
+				manager := resource.FromContext(ctx)
 
 				selectedRuntime, runtimeErr := newLocalRuntime(ctx, deployment, manager)
 				if runtimeErr != nil {

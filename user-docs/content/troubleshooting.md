@@ -11,7 +11,7 @@ Before changing anything, ask the launcher what it sees:
 exasol status          # deployment state, safe at any time
 exasol diag local      # JSON: runtime state, bound ports, reachability, database readiness
 exasol diag info       # JSON: full deployment information
-exasol diag cache      # JSON: runtime artifact cache state
+exasol diag cache      # JSON: resource cache state
 ```
 
 `exasol status` reports one of the documented state values; see

@@ -16,7 +16,7 @@ it:
 exasol diag cache
 ```
 
-List the downloaded runtime artifacts with `exasol cache list`. See the
+List the cached resources with `exasol cache list`. See the
 [CLI reference](cli-reference.md#exasol-cache) for the complete cache command surface.
 
 ## Clean a failed download

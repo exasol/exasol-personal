@@ -17,7 +17,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
 	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 )
 
 // DeploymentLifecycleResult keeps a sidecar failure from standing in for the
@@ -168,7 +168,7 @@ func newDeploymentBackend(
 		return nil, err
 	}
 
-	return descriptor.newBackend(ctx, deployment, manifest, runtimeartifacts.FromContext(ctx))
+	return descriptor.newBackend(ctx, deployment, manifest, resource.FromContext(ctx))
 }
 
 // readInfrastructurePresetConfigVariables exposes a preset's configurable
@@ -194,7 +194,7 @@ func readInfrastructurePresetConfigVariables(
 func newLocalRuntime(
 	ctx context.Context,
 	deployment config.DeploymentDir,
-	manager *runtimeartifacts.Manager,
+	manager *resource.Manager,
 ) (localruntime.Runtime, error) {
 	manifest, err := config.ReadInfrastructureManifest(deployment)
 	if err != nil {
@@ -213,7 +213,7 @@ func newLocalRuntimeForPlatform(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 	manifest *presets.InfrastructureManifest,
-	manager *runtimeartifacts.Manager,
+	manager *resource.Manager,
 	goos, goarch string,
 	detect containerEngineDetector,
 ) (localruntime.Runtime, error) {

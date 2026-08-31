@@ -16,7 +16,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/slc"
 	"github.com/exasol/exasol-personal/internal/util"
 )
@@ -141,7 +141,7 @@ func probeLocalRuntimeLivenessWithCause(
 		return localRuntimeLivenessUnknown, nil
 	}
 
-	manager := runtimeartifacts.FromContext(ctx)
+	manager := resource.FromContext(ctx)
 
 	selectedRuntime, err := newLocalRuntime(ctx, deployment, manager)
 	if err != nil {
@@ -177,7 +177,7 @@ func stopLocalRuntimeAfterFailure(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 ) error {
-	selectedRuntime, err := newLocalRuntime(ctx, deployment, runtimeartifacts.FromContext(ctx))
+	selectedRuntime, err := newLocalRuntime(ctx, deployment, resource.FromContext(ctx))
 	if err != nil {
 		return err
 	}
@@ -241,7 +241,7 @@ func LocalDeploymentRunning(ctx context.Context, deployment config.DeploymentDir
 	if !isLocalDeployment(deployment) {
 		return false, nil
 	}
-	runtime, err := newLocalRuntime(ctx, deployment, runtimeartifacts.FromContext(ctx))
+	runtime, err := newLocalRuntime(ctx, deployment, resource.FromContext(ctx))
 	if err != nil {
 		return false, err
 	}

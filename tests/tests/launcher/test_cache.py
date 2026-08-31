@@ -1,7 +1,7 @@
 # Copyright 2026 Exasol AG
 # SPDX-License-Identifier: MIT
 
-"""Runtime-artifact cache CLI: list, clean, unlock, diag, locking, output (offline)."""
+"""Resource cache CLI: list, clean, unlock, diag, locking, output (offline)."""
 
 import json
 import sys
@@ -14,7 +14,7 @@ from tests.testcase_helpers import run_command
 
 from .helpers import env_with_home
 
-pytestmark = pytest.mark.openspec("runtime-artifact-cache")
+pytestmark = pytest.mark.openspec("resource-cache")
 
 
 def test_cache_list_text_output(exasol_path: str) -> None:
@@ -22,7 +22,7 @@ def test_cache_list_text_output(exasol_path: str) -> None:
     output = run_command([exasol_path, "cache", "list"]).stdout
 
     # Then it reports the cache root
-    assert "Runtime artifact cache:" in output
+    assert "Resource cache:" in output
 
 
 def test_cache_list_json_is_valid(exasol_path: str) -> None:
@@ -68,7 +68,7 @@ def test_cache_unlock_reports_cleared(exasol_path: str) -> None:
 
     # Then it confirms the lock was cleared. The confirmation is terminal-notice
     # output on stderr, so stdout stays free for primary output.
-    assert "Runtime artifact cache lock cleared." in result.stderr
+    assert "Resource cache lock cleared." in result.stderr
 
 
 def test_diag_cache_reports_status_fields(exasol_path: str) -> None:

@@ -14,7 +14,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localports"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 )
 
 type unavailablePortBackend struct {
@@ -448,7 +448,7 @@ func TestWorkflowStatePermitsStop_GuidesForInitializedDeployment(t *testing.T) {
 // writeFakeStoppedRunner builds a Manager whose runner reports a runtime that
 // is not running, both directly and through the Podman container probe the
 // host runtimes use.
-func writeFakeStoppedRunner(t *testing.T) *runtimeartifacts.Manager {
+func writeFakeStoppedRunner(t *testing.T) *resource.Manager {
 	t.Helper()
 
 	script := "#!/bin/sh\n" +
@@ -478,7 +478,7 @@ func TestRecordLifecycleFailureRestoresPriorStateWhenRuntimeStopped(t *testing.T
 	); err != nil {
 		t.Fatalf("write workflow state failed: %v", err)
 	}
-	ctx := runtimeartifacts.NewContext(context.Background(), writeFakeStoppedRunner(t))
+	ctx := resource.NewContext(context.Background(), writeFakeStoppedRunner(t))
 	cause := errors.New("runtime reported an unrecognized diagnostic")
 
 	failure := recordLifecycleFailure(
