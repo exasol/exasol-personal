@@ -181,6 +181,29 @@ func writeOCIArchiveFixture(t *testing.T, fixture ociArchiveFixture) (string, oc
 	}
 }
 
+func TestAppendTarFile_KeepsExistingEntries(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	archivePath := filepath.Join(t.TempDir(), "image.tar")
+	writeTarFiles(t, archivePath, map[string][]byte{"index.json": []byte("{}"), "empty": nil})
+
+	// When
+	if err := appendTarFile(archivePath, dockerArchiveManifestName, []byte("[]")); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+
+	// Then
+	for name, want := range map[string]string{
+		"index.json": "{}", "empty": "", dockerArchiveManifestName: "[]",
+	} {
+		got, err := readTarFile(archivePath, name)
+		if err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+		}
+	}
+}
+
 func writeTarFiles(t *testing.T, archivePath string, files map[string][]byte) {
 	t.Helper()
 
