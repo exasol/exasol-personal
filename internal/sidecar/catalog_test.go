@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/exasol/exasol-personal/assets/resources"
+	"github.com/exasol/exasol-personal/assets/resourcedata"
 	"github.com/exasol/exasol-personal/internal/sidecar"
 	"github.com/stretchr/testify/require"
 )
@@ -60,7 +60,7 @@ func TestCatalogRejectsUnavailableSelection(t *testing.T) {
 func TestEmbeddedSidecarCatalog(t *testing.T) {
 	t.Parallel()
 	// Given
-	data := resources.SidecarCatalogYAML
+	data := resourcedata.SidecarCatalogYAML
 	// When
 	_, err := sidecar.LoadCatalog(data)
 	// Then

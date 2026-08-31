@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/exasol/exasol-personal/assets/resources"
+	"github.com/exasol/exasol-personal/assets/resourcedata"
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
@@ -334,7 +334,7 @@ func CatalogSupports(name string) bool {
 }
 
 func catalogSupportsArchitecture(name, architecture string) bool {
-	catalog, err := sidecar.LoadCatalog(resources.SidecarCatalogYAML)
+	catalog, err := sidecar.LoadCatalog(resourcedata.SidecarCatalogYAML)
 	if err != nil {
 		return false
 	}
@@ -344,7 +344,7 @@ func catalogSupportsArchitecture(name, architecture string) bool {
 }
 
 func sidecarCatalog(templates sidecar.Resolver) (sidecar.Resolver, error) {
-	embedded, err := sidecar.LoadCatalog(resources.SidecarCatalogYAML)
+	embedded, err := sidecar.LoadCatalog(resourcedata.SidecarCatalogYAML)
 	if err != nil {
 		return nil, err
 	}
