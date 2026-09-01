@@ -5,6 +5,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -129,7 +130,7 @@ func TestManager_RejectsAndDoesNotRecordMismatchedContent(t *testing.T) {
 		t.Fatal("expected a checksum mismatch error")
 	}
 
-	index, _, err := manager.cache.readIndex()
+	index, err := manager.cache.readIndex()
 	if err != nil {
 		t.Fatalf("read index: %v", err)
 	}
@@ -160,5 +161,137 @@ func TestManager_LocalDirectoryOccupiesNoCacheEntry(t *testing.T) {
 	}
 	if got != presetDir {
 		t.Fatalf("expected the directory itself, got %q", got)
+	}
+}
+
+func TestResolver_InPlaceExtractionIsNotReportedAsCorrupt(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	archive := writeTarGzFixture(t, t.TempDir(), "preset.tar.gz", "manifest")
+	manager := NewResourceManagerForPlatform(ResourceSpec{}, t.TempDir(), "linux", "amd64")
+	def := ResourceDefinition{
+		Extract:  true,
+		Artifact: map[string]ArtifactSpec{anyPlatformKey: {URL: "file://" + archive}},
+	}
+	resolved, err := manager.Get(context.Background(), def, "preset")
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+
+	// When
+	report := manager.cache.Diagnose()
+	if _, err := manager.cache.Clean(
+		context.Background(), CleanOptions{Mode: CleanupModeInvalid},
+	); err != nil {
+		t.Fatalf("clean invalid: %v", err)
+	}
+
+	// Then
+	for _, entry := range report.Entries {
+		if entry.IntegrityStatus != integrityStatusOK {
+			t.Fatalf("entry %q reported as %q", entry.ID, entry.IntegrityStatus)
+		}
+	}
+	if _, err := os.Stat(resolved); err != nil {
+		t.Fatalf("expected the extraction to survive an invalid-entry cleanup, got %v", err)
+	}
+}
+
+func writeIndexFixture(t *testing.T, cache *Cache, body string) {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(cache.IndexPath()), dirPerm); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(cache.IndexPath(), []byte(body), filePerm); err != nil {
+		t.Fatalf("write index: %v", err)
+	}
+}
+
+func newIsolatedCache(t *testing.T) *Cache {
+	t.Helper()
+
+	cacheDir := t.TempDir()
+
+	return NewCache(cacheDir, filepath.Join(cacheDir, cacheConfigFileName))
+}
+
+// Entries created under an earlier schema describe a layout this launcher no
+// longer reads, so they are dropped rather than reused, and the launcher keeps
+// working instead of failing on every request.
+func TestManager_StartsFreshOnPriorCacheSchemaVersion(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	cache := newIsolatedCache(t)
+	content := []byte("current")
+	server, downloads := newCountingArtifactServer(t, "tool.bin", content)
+	identity := "sha256:" + sha256OfBytes(content)
+	key := cacheKeyFor(identity, server.URL+"/tool.bin", "tool.bin")
+	entryDir := cache.entryDir(key)
+	if err := os.MkdirAll(entryDir, dirPerm); err != nil {
+		t.Fatalf("create old cache entry: %v", err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(entryDir, "tool.bin"),
+		[]byte("old"),
+		filePerm,
+	); err != nil {
+		t.Fatalf("write old cached artifact: %v", err)
+	}
+	writeIndexFixture(t, cache, `{"version":1,"entries":{"`+key+`":{`+
+		`"resourceIds":["tool"],"identity":"`+identity+`",`+
+		`"downloadPath":"tool.bin"}}}`)
+	oldLayout := filepath.Join(cache.root, "tool", "linux_amd64")
+	if err := os.MkdirAll(oldLayout, dirPerm); err != nil {
+		t.Fatalf("create old layout entry: %v", err)
+	}
+	manager := NewResourceManagerForPlatform(ResourceSpec{
+		"tool": {Artifact: map[string]ArtifactSpec{anyPlatformKey: {
+			URL:          server.URL + "/tool.bin",
+			Sha256:       sha256OfBytes(content),
+			DownloadPath: "tool.bin",
+		}}},
+	}, cache.root, "linux", "amd64")
+
+	// When
+	path, err := manager.Request(context.Background(), "tool")
+	if err != nil {
+		t.Fatalf("resolve with earlier cache schema: %v", err)
+	}
+
+	// Then
+	resolved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read resolved artifact: %v", err)
+	}
+	if string(resolved) != string(content) {
+		t.Fatalf("resolved content = %q, want %q", resolved, content)
+	}
+	if downloads.Load() != 1 {
+		t.Fatalf("expected prior entry not to be reused, got %d downloads", downloads.Load())
+	}
+	if _, err := os.Stat(oldLayout); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected the earlier contents to be removed, got %v", err)
+	}
+}
+
+// An index from a newer launcher cannot be interpreted, so it is refused, and
+// the refusal says what to do about it.
+func TestCache_RefusesNewerSchemaVersionWithGuidance(t *testing.T) {
+	t.Parallel()
+
+	cache := newIsolatedCache(t)
+	writeIndexFixture(t, cache, `{"version":99,"entries":{}}`)
+
+	_, err := cache.readIndex()
+	if err == nil {
+		t.Fatal("expected a newer schema to be refused")
+	}
+	if !strings.Contains(err.Error(), "newer version") ||
+		!strings.Contains(err.Error(), "upgrade Exasol Personal") ||
+		!strings.Contains(err.Error(), "cache clean --all") {
+		t.Fatalf("expected the error to say how to recover, got %v", err)
 	}
 }
