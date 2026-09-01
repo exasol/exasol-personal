@@ -14,6 +14,10 @@ Notable user-facing changes to Exasol Personal are documented here.
   A sidecar enabled from an earlier catalog template adopts a newer one after
   `exasol sidecar disable <name> --remove` and `exasol sidecar enable <name>`.
 
+### Changed
+
+- The resource cache of an earlier version is discarded on first use, so its resources are downloaded again when next needed.
+
 ### Fixed
 
 - On macOS, a sidecar whose host port is already in use no longer leaves the other sidecars
@@ -26,6 +30,10 @@ Notable user-facing changes to Exasol Personal are documented here.
 - Launcher commands started at the same time no longer leave a deployment locked after one of
   them moves it from its legacy location, which previously warned to clear the lock with
   `exasol diag unlock`.
+
+### Breaking Changes
+
+- Resources are now cached by content, so one copy serves every resource that resolves to it. `exasol cache list` and `exasol diag cache` therefore report the resources sharing an entry instead of a single resource and platform, and show one entry path. With `--json`, the `resourceId`, `platform`, `artifactPath`, and `resolvedPath` fields are replaced by `resourceIds`, `identity`, and `path`.
 
 ## 2.5.0 - 2026-11-18
 
