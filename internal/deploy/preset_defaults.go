@@ -23,7 +23,7 @@ func ResolveDefaultInstallationPreset(
 	if err != nil {
 		return PresetRef{}, fmt.Errorf(
 			"failed to load infrastructure preset %q: %w",
-			presetLabel(infrastructurePreset),
+			infrastructurePreset.Label(),
 			err,
 		)
 	}
@@ -47,7 +47,7 @@ func ResolveDefaultInstallationPreset(
 
 	return PresetRef{}, fmt.Errorf(
 		"no compatible default installation preset found for infrastructure preset %q",
-		presetLabel(infrastructurePreset),
+		infrastructurePreset.Label(),
 	)
 }
 

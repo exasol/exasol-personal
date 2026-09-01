@@ -12,7 +12,6 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localruntime"
-	"github.com/exasol/exasol-personal/internal/resource"
 )
 
 const (
@@ -243,9 +242,7 @@ func localVMStoppedStatus(ctx context.Context, deployment config.DeploymentDir) 
 		return nil
 	}
 
-	resolver := resource.FromContext(ctx)
-
-	selectedRuntime, err := newLocalRuntime(ctx, deployment, resolver)
+	selectedRuntime, err := newLocalRuntime(ctx, deployment)
 	if err != nil {
 		slog.Debug("failed to select local runtime for status check", "error", err)
 		return nil

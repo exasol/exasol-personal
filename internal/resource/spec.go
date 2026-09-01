@@ -16,12 +16,12 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// ResourceSpec contains all embedded runtime resources keyed by logical resource ID.
 type ResourceSpec map[string]ResourceDefinition
 
 type Specification struct {
 	definitions ResourceSpec
 	platform    Platform
+	parent      *Specification
 }
 
 func NewSpecification(definitions ResourceSpec, platform Platform) *Specification {
@@ -31,6 +31,10 @@ func NewSpecification(definitions ResourceSpec, platform Platform) *Specificatio
 func (s *Specification) Lookup(resourceID string) (Descriptor, error) {
 	definition, ok := s.definitions[resourceID]
 	if !ok {
+		if s.parent != nil {
+			return s.parent.Lookup(resourceID)
+		}
+
 		return Descriptor{}, fmt.Errorf(
 			"%w: unknown resource %q", ErrUnknownMember, resourceID,
 		)
@@ -41,9 +45,18 @@ func (s *Specification) Lookup(resourceID string) (Descriptor, error) {
 
 func (s *Specification) List(prefix string) []string {
 	ids := make([]string, 0, len(s.definitions))
+	seen := map[string]struct{}{}
 	for resourceID := range s.definitions {
 		if strings.HasPrefix(resourceID, prefix) {
 			ids = append(ids, resourceID)
+			seen[resourceID] = struct{}{}
+		}
+	}
+	if s.parent != nil {
+		for _, resourceID := range s.parent.List(prefix) {
+			if _, ok := seen[resourceID]; !ok {
+				ids = append(ids, resourceID)
+			}
 		}
 	}
 	slices.Sort(ids)
@@ -51,18 +64,12 @@ func (s *Specification) List(prefix string) []string {
 	return ids
 }
 
-// ResourceDefinition describes how to fetch and materialize a resource.
-//
 //nolint:golines // golines and tagalign disagree on struct tag alignment here; tagalign wins.
 type ResourceDefinition struct {
-	Extract bool `json:"extract,omitempty" yaml:"extract,omitempty"`
-	// Embed is a build directive: it selects what a build embeds and never
-	// appears in a resolved specification.
-	Embed    EmbedMode               `json:"embed,omitempty" yaml:"embed,omitempty"`
-	Artifact map[string]ArtifactSpec `json:"artifact"        yaml:"artifact"`
-	// Glob is a build-time pattern matched against the resource's own resolved
-	// content. Each match becomes an independently addressable resource named
-	// "<resource>/<match>", and the group itself does not reach a build.
+	Extract  bool                    `json:"extract,omitempty" yaml:"extract,omitempty"`
+	Embed    EmbedMode               `json:"embed,omitempty"   yaml:"embed,omitempty"`
+	Artifact map[string]ArtifactSpec `json:"artifact"          yaml:"artifact"`
+	// A non-empty pattern expands during generation and is omitted from resolved specs.
 	Glob GlobPattern `json:"glob,omitempty" yaml:"glob,omitempty"`
 }
 
@@ -87,26 +94,14 @@ func (g *GlobPattern) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// EmbedMode declares whether a resource's data is embedded into the compiled
-// binary, and whether that still happens for a build that otherwise skips
-// real embedding for speed (SKIP_EMBED=true, used by lint/test builds that
-// never look at the bytes). It parses from YAML/JSON as one of the values
-// false, true, or "always".
-// Unmarshal* needs a pointer receiver to mutate; Marshal* deliberately stays
-// on a value receiver so it still works on a non-addressable EmbedMode, such
-// as a ResourceDefinition read from a map value.
+// EmbedMode: pointer unmarshalling and value marshalling support non-addressable map values.
 //
 //nolint:recvcheck
 type EmbedMode int
 
 const (
-	// EmbedNever fetches this resource at runtime; it is never embedded.
 	EmbedNever EmbedMode = iota
-	// EmbedDefault embeds this resource in real builds, but is skipped under
-	// SKIP_EMBED=true.
 	EmbedDefault
-	// EmbedAlways embeds this resource even under SKIP_EMBED=true. Reserved
-	// for small, locally-sourced resources that cost nothing to embed.
 	EmbedAlways
 )
 
@@ -184,22 +179,16 @@ func (m EmbedMode) embedValue() (any, error) {
 	}
 }
 
-// ArtifactSpec describes one downloadable artifact for a specific platform.
 type ArtifactSpec struct {
-	URL string `yaml:"url"`
-	// Ref selects a revision within the source, such as a branch, tag, or
-	// commit for a git repository.
+	URL    string `yaml:"url"`
 	Ref    string `yaml:"ref,omitempty"`
 	Sha256 string `yaml:"sha256,omitempty"`
-	// DownloadPath's suffix picks the extractor (see extractors), so it must
-	// look like an archive even when the source itself is a bare directory.
+	// The suffix selects the extractor even when the source is a bare directory.
 	//nolint:tagliatelle // YAML schema uses snake_case field names.
 	DownloadPath string `yaml:"download_path,omitempty"`
 	Subpath      string `yaml:"subpath,omitempty"`
 }
 
-// Locator resolves the artifact's location, taking a Git revision from Ref
-// when declared and from the URL's own "@ref" suffix otherwise.
 func (a ArtifactSpec) Locator() Locator {
 	if strings.TrimSpace(a.Ref) != "" {
 		return Locator{URL: a.URL, Ref: a.Ref}
@@ -209,20 +198,26 @@ func (a ArtifactSpec) Locator() Locator {
 	return Locator{URL: rawURL, Ref: ref}
 }
 
-// isDigestPinnedImage reports whether loc is a container image reference that
-// names its content by digest.
-func isDigestPinnedImage(loc Locator) bool {
-	if !(&DockerSource{}).Handles(loc) {
-		return false
-	}
-	probe, err := (&DockerSource{}).Probe(context.Background(), loc)
+// Pinned reports whether the artifact names fixed content, which a reproducible
+// build needs.
+func (a ArtifactSpec) Pinned() bool {
+	locator := a.Locator()
+	switch {
+	case strings.TrimSpace(a.Sha256) != "":
+		return true
+	case (&GitSource{}).Handles(locator):
+		return isFullCommitSHA(locator.Ref)
+	case (&DockerSource{}).Handles(locator):
+		probe, err := (&DockerSource{}).Probe(context.Background(), locator)
 
-	return err == nil && probe.Identity != ""
+		return err == nil && probe.Identity != ""
+	default:
+		return (FileSource{}).Handles(locator)
+	}
 }
 
 const anyPlatformKey = "any"
 
-// Resolve returns the artifact for the requested platform.
 func (d ResourceDefinition) Resolve(goos, goarch string) (ArtifactSpec, error) {
 	key := platformKey(goos, goarch)
 	artifact, ok := d.Artifact[key]
@@ -252,20 +247,23 @@ func (d ResourceDefinition) descriptor(goos, goarch string) (Descriptor, error) 
 		return Descriptor{}, err
 	}
 
+	return artifact.Descriptor(d.Extract), nil
+}
+
+func (a ArtifactSpec) Descriptor(extract bool) Descriptor {
 	return Descriptor{
-		Locator:      artifact.Locator(),
-		Sha256:       artifact.Sha256,
-		Extract:      d.Extract,
-		Subpath:      artifact.Subpath,
-		DownloadPath: artifact.DownloadPath,
-	}, nil
+		Locator:      a.Locator(),
+		Sha256:       a.Sha256,
+		Extract:      extract,
+		Subpath:      a.Subpath,
+		DownloadPath: a.DownloadPath,
+	}
 }
 
 func platformKey(goos, goarch string) string {
 	return goos + "/" + goarch
 }
 
-// ParseSpec parses an embedded resource specification from YAML.
 func ParseSpec(raw []byte) (ResourceSpec, error) {
 	var spec ResourceSpec
 	// Strict decoding: an unrecognized field is a typo the author needs to see,
@@ -286,9 +284,6 @@ func ParseSpec(raw []byte) (ResourceSpec, error) {
 }
 
 func (d ResourceDefinition) validate(resourceID string) error {
-	if d.Glob != "" && strings.TrimSpace(string(d.Glob)) == "" {
-		return fmt.Errorf("resource %q declares a blank glob pattern", resourceID)
-	}
 	if len(d.Artifact) == 0 {
 		return fmt.Errorf(
 			"resource %q must define a platform-specific artifact",
@@ -303,11 +298,7 @@ func (d ResourceDefinition) validate(resourceID string) error {
 	slices.Sort(keys)
 	for _, key := range keys {
 		artifact := d.Artifact[key]
-		if err := artifact.validate(artifactValidationContext{
-			resourceID: resourceID,
-			variant:    key,
-			extract:    d.Extract,
-		}); err != nil {
+		if err := artifact.validate(resourceID, key); err != nil {
 			return err
 		}
 		if key != anyPlatformKey && !strings.Contains(key, "/") {
@@ -323,48 +314,27 @@ func (d ResourceDefinition) validate(resourceID string) error {
 	return nil
 }
 
-type artifactValidationContext struct {
-	resourceID string
-	variant    string
-	extract    bool
-}
-
-func (a ArtifactSpec) validate(ctx artifactValidationContext) error {
+func (a ArtifactSpec) validate(resourceID, variant string) error {
 	if strings.TrimSpace(a.URL) == "" {
-		return fmt.Errorf("resource %q artifact %q must define url", ctx.resourceID, ctx.variant)
+		return fmt.Errorf("resource %q artifact %q must define url", resourceID, variant)
 	}
-	locator := a.Locator()
-
-	switch {
+	if strings.TrimSpace(a.Sha256) == "" {
+		return nil
+	}
+	var reason string
+	switch locator := a.Locator(); {
 	case (&GitSource{}).Handles(locator):
-		if strings.TrimSpace(a.Sha256) != "" {
-			return fmt.Errorf(
-				"resource %q artifact %q must not define sha256 for a git source"+
-					" (commit hash is used instead)",
-				ctx.resourceID,
-				ctx.variant,
-			)
-		}
+		reason = "for a git source (commit hash is used instead)"
 	case (FileSource{}).Handles(locator):
-		if strings.TrimSpace(a.Sha256) != "" {
-			return fmt.Errorf(
-				"resource %q artifact %q must not define sha256 for a local source"+
-					" (the file's own state is used instead)",
-				ctx.resourceID,
-				ctx.variant,
-			)
-		}
-	case isDigestPinnedImage(locator):
-		// A digest names the image content itself, so it is already the checksum.
+		reason = "for a local source (the file's own state is used instead)"
+	case (&DockerSource{}).Handles(locator):
+		// The stored archive carries host metadata, so no file hash is stable.
+		reason = "for a container image (pin it by digest in its reference instead)"
 	default:
-		if strings.TrimSpace(a.Sha256) == "" {
-			return fmt.Errorf(
-				"resource %q artifact %q must define sha256",
-				ctx.resourceID,
-				ctx.variant,
-			)
-		}
+		return nil
 	}
 
-	return nil
+	return fmt.Errorf(
+		"resource %q artifact %q must not define sha256 %s", resourceID, variant, reason,
+	)
 }

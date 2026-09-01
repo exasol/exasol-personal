@@ -167,8 +167,26 @@ func newDeploymentBackend(
 	if err != nil {
 		return nil, err
 	}
+	resolver, err := deploymentResolver(ctx, deployment)
+	if err != nil {
+		return nil, err
+	}
 
-	return descriptor.newBackend(ctx, deployment, manifest, resource.FromContext(ctx))
+	return descriptor.newBackend(ctx, deployment, manifest, resolver)
+}
+
+// deploymentResolver layers the deployment's own infrastructure preset, so every
+// command on a deployment resolves the resources its deploy resolved.
+func deploymentResolver(
+	ctx context.Context,
+	deployment config.DeploymentDir,
+) (*resource.Resolver, error) {
+	phaseContext, err := presetPhaseContext(ctx, deployment, presets.Infrastructure)
+	if err != nil {
+		return nil, err
+	}
+
+	return resource.FromContext(phaseContext), nil
 }
 
 // readInfrastructurePresetConfigVariables exposes a preset's configurable
@@ -194,9 +212,12 @@ func readInfrastructurePresetConfigVariables(
 func newLocalRuntime(
 	ctx context.Context,
 	deployment config.DeploymentDir,
-	resolver *resource.Resolver,
 ) (localruntime.Runtime, error) {
 	manifest, err := config.ReadInfrastructureManifest(deployment)
+	if err != nil {
+		return nil, err
+	}
+	resolver, err := deploymentResolver(ctx, deployment)
 	if err != nil {
 		return nil, err
 	}

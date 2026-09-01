@@ -163,6 +163,18 @@ func deployLocked(
 		return err
 	}
 
+	infrastructureContext, err := presetPhaseContext(
+		ctx, deployment, presets.Infrastructure,
+	)
+	if err != nil {
+		return err
+	}
+	installationContext, err := presetPhaseContext(
+		ctx, deployment, presets.Installation,
+	)
+	if err != nil {
+		return err
+	}
 	backend, err := newDeploymentBackend(ctx, deployment, infrastructureManifest)
 	if err != nil {
 		return err
@@ -175,12 +187,14 @@ func deployLocked(
 	// failed prerequisite must leave the deployment retryable rather than
 	// stranded mid-operation.
 	if err := backend.Prepare(
-		ctx, externalCommandOutput, externalCommandOutput, options.RuntimePreparation,
+		infrastructureContext,
+		externalCommandOutput,
+		externalCommandOutput,
+		options.RuntimePreparation,
 	); err != nil {
 		return err
 	}
 
-	// Set the workflowstate to deployment in-progress
 	if err := exasolState.SetWorkflowStateAndWrite(&config.WorkflowStateOperationInProgress{
 		Operation: config.DeployOperation,
 	}, deployment); err != nil {
@@ -188,7 +202,8 @@ func deployLocked(
 	}
 
 	return runDeployBackend(
-		ctx,
+		infrastructureContext,
+		installationContext,
 		exasolState,
 		deployment,
 		backend,
@@ -205,7 +220,7 @@ func deployLocked(
 //
 //nolint:revive // verbose mirrors the command-level --verbose flag.
 func runDeployBackend(
-	ctx context.Context,
+	infrastructureContext, installationContext context.Context,
 	exasolState *config.ExasolPersonalState,
 	deployment config.DeploymentDir,
 	backend deploymentBackend,
@@ -223,8 +238,6 @@ func runDeployBackend(
 			slog.Error("failed to set workflow state to in-progress", "error", err.Error())
 		}
 	})
-
-	// Fallback cleanup
 	defer unregister()
 
 	installManifest, err := config.ReadInstallManifest(deployment)
@@ -233,7 +246,7 @@ func runDeployBackend(
 	}
 
 	lifecycle := backend.Deploy(
-		ctx,
+		infrastructureContext,
 		externalCommandOutput,
 		externalCommandOutput,
 		options,
@@ -253,9 +266,13 @@ func runDeployBackend(
 		return recordDeployFailure(exasolState, deployment, err)
 	}
 
-	// Installation phase (remoteExec tasks)
-	if err := runInstallSteps(ctx, deployment, installManifest,
-		externalCommandOutput, externalCommandOutput); err != nil {
+	if err := runInstallSteps(
+		installationContext,
+		deployment,
+		installManifest,
+		externalCommandOutput,
+		externalCommandOutput,
+	); err != nil {
 		unregister()
 
 		return recordDeployFailure(exasolState, deployment, err)
@@ -272,7 +289,28 @@ func runDeployBackend(
 		slog.Warn("sidecar reconciliation failed", "error", lifecycle.SidecarReconciliation)
 	}
 
-	return finalizeSuccessfulDeploy(ctx, exasolState, deployment)
+	return finalizeSuccessfulDeploy(infrastructureContext, exasolState, deployment)
+}
+
+func presetPhaseContext(
+	ctx context.Context,
+	deployment config.DeploymentDir,
+	presetType presets.PresetKind,
+) (context.Context, error) {
+	presetDir := deployment.InstallationDir()
+	if presetType == presets.Infrastructure {
+		presetDir = deployment.InfrastructureDir()
+	}
+	phaseContext, _, err := presets.ResourceContext(
+		ctx,
+		presetType,
+		PresetRef{Path: presetDir},
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return phaseContext, nil
 }
 
 // recordDeployFailure appends diagnostic hints to err and persists the
