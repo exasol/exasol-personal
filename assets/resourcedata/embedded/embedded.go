@@ -5,13 +5,24 @@ package embedded
 
 //go:generate go run ../../../tools/resourceembedder
 
-import (
-	"embed"
-	"io/fs"
-)
+import "io/fs"
 
 const resolvedSpecName = "resolved.yaml"
 
-var Blobs fs.FS = embed.FS{}
+// Blobs serves the target platform's embedded data.
+func Blobs() fs.FS {
+	sub, err := fs.Sub(platform, platformDir)
+	if err != nil {
+		// platformDir is a compile-time constant of the embed directive above it.
+		panic(err)
+	}
 
-var ResolvedSpec []byte
+	return sub
+}
+
+// ResolvedSpec is empty until generation has run for the target platform.
+func ResolvedSpec() []byte {
+	data, _ := fs.ReadFile(Blobs(), resolvedSpecName)
+
+	return data
+}

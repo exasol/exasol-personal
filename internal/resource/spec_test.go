@@ -82,9 +82,10 @@ myresource:
 func TestParseSpec_GitGlobTemplateStillRejectsAChecksum(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	raw := []byte(`
 shared-modules:
-  glob: true
+  glob: "*"
   embed: true
   artifact:
     any:
@@ -93,7 +94,10 @@ shared-modules:
       sha256: deadbeef
 `)
 
+	// When
 	_, err := ParseSpec(raw)
+
+	// Then
 	if err == nil || !strings.Contains(err.Error(), "must not define sha256") {
 		t.Fatalf("expected a git-source checksum rejection, got %v", err)
 	}
@@ -102,6 +106,7 @@ shared-modules:
 func TestParseSpec_DigestPinnedImageMayOmitChecksum(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	raw := []byte(`
 nano:
   artifact:
@@ -109,7 +114,11 @@ nano:
       url: docker://docker.io/exasol/nano:1@sha256:` + strings.Repeat("a", 64) + `
       download_path: nano.tar
 `)
-	if _, err := ParseSpec(raw); err != nil {
+
+	// When
+	_, err := ParseSpec(raw)
+	// Then
+	if err != nil {
 		t.Fatalf("expected a digest-pinned image to be accepted, got %v", err)
 	}
 }
@@ -117,6 +126,7 @@ nano:
 func TestParseSpec_TagOnlyImageRequiresChecksum(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	raw := []byte(`
 nano:
   artifact:
@@ -124,24 +134,82 @@ nano:
       url: docker://docker.io/exasol/nano:1
       download_path: nano.tar
 `)
+
+	// When
 	_, err := ParseSpec(raw)
+
+	// Then
 	if err == nil || !strings.Contains(err.Error(), "sha256") {
 		t.Fatalf("expected a tag-only image to require a checksum, got %v", err)
 	}
 }
 
-func TestParseSpec_RejectsABlankGlobPattern(t *testing.T) {
+func TestParseSpec_RejectsANonStringGlob(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	raw := []byte(`
 presets:
-  glob: "   "
+  glob: true
+  artifact:
+    any:
+      url: assets/presets
+`)
+
+	// When
+	_, err := ParseSpec(raw)
+
+	// Then
+	if err == nil || !strings.Contains(err.Error(), "glob must be a pattern string") {
+		t.Fatalf("expected a non-string glob to be rejected, got %v", err)
+	}
+}
+
+func TestParseSpec_RejectsAnUnknownField(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	raw := []byte(`
+tool:
+  artifact:
+    any:
+      url: https://example.com/tool.tar.gz
+      sha256: ` + strings.Repeat("a", 64) + `
+      resource_path: tool
+`)
+
+	// When
+	_, err := ParseSpec(raw)
+
+	// Then
+	if err == nil || !strings.Contains(err.Error(), "resource_path") {
+		t.Fatalf("expected an unknown field to be named in the error, got %v", err)
+	}
+}
+
+func TestParseSpec_RejectsAnEmptyGlobPattern(t *testing.T) {
+	t.Parallel()
+
+	for name, pattern := range map[string]string{"empty": `""`, "blank": `"   "`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given
+			raw := []byte(`
+presets:
+  glob: ` + pattern + `
   artifact:
     any:
       url: assets/infrastructure
 `)
-	_, err := ParseSpec(raw)
-	if err == nil || !strings.Contains(err.Error(), "glob") {
-		t.Fatalf("expected a blank glob pattern to be rejected, got %v", err)
+
+			// When
+			_, err := ParseSpec(raw)
+
+			// Then
+			if err == nil || !strings.Contains(err.Error(), "glob") {
+				t.Fatalf("expected an empty glob pattern to be rejected, got %v", err)
+			}
+		})
 	}
 }

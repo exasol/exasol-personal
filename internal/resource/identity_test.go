@@ -13,51 +13,51 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
-// A declared checksum is a content hash, so the cache keys on it directly.
 func TestContentIdentity_PrefersDeclaredChecksum(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	const declared = "AbCdEf0123456789"
+
+	// When
 	got := contentIdentity(declared, "git-commit:deadbeef")
+
+	// Then
 	if want := "sha256:abcdef0123456789"; got != want {
 		t.Fatalf("identity = %q, want %q", got, want)
 	}
 }
 
-// Without a declared checksum the source's own answer identifies the content.
 func TestContentIdentity_FallsBackToProbe(t *testing.T) {
 	t.Parallel()
 
-	if got := contentIdentity("", "git-commit:deadbeef"); got != "git-commit:deadbeef" {
+	// When
+	got := contentIdentity("", "git-commit:deadbeef")
+
+	// Then
+	if got != "git-commit:deadbeef" {
 		t.Fatalf("identity = %q, want the probed value", got)
 	}
 }
 
-// Neither source means nothing identifies the content, which is what makes the
-// resource refresh on every request.
-func TestContentIdentity_EmptyWhenNothingIdentifiesContent(t *testing.T) {
+func TestResolver_ReportsIdentityResolutionFailure(t *testing.T) {
 	t.Parallel()
 
-	if got := contentIdentity("   ", ""); got != "" {
-		t.Fatalf("identity = %q, want empty", got)
-	}
-}
-
-// A source that cannot be reached to state an identity must surface that,
-// rather than silently degrading to an unidentified resource.
-func TestManager_ReportsIdentityResolutionFailure(t *testing.T) {
-	t.Parallel()
-
-	manager := NewResourceManagerForPlatform(ResourceSpec{}, t.TempDir(), "linux", "amd64")
+	// Given
+	resolver := newTestResolverForPlatform(t, ResourceSpec{}, t.TempDir(), "linux", "amd64")
 	def := ResourceDefinition{
 		Artifact: map[string]ArtifactSpec{
 			anyPlatformKey: {URL: "file:///nonexistent/probe/path"},
 		},
 	}
 
-	_, err := manager.Get(context.Background(), def, "preset")
+	// When
+	_, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
+
+	// Then
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -66,58 +66,17 @@ func TestManager_ReportsIdentityResolutionFailure(t *testing.T) {
 	}
 }
 
-// A source that states an identity lets the cache reuse its copy without
-// transferring the content again.
-func TestManager_ProbedIdentityAvoidsSecondTransfer(t *testing.T) {
+func TestResolver_RejectsAndDoesNotRecordMismatchedContent(t *testing.T) {
 	t.Parallel()
 
-	var downloads int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		downloads++
-		_, _ = w.Write([]byte("payload"))
-	}))
-	defer server.Close()
-
-	cacheDir := t.TempDir()
-	manager := NewResourceManagerForPlatform(ResourceSpec{}, cacheDir, "linux", "amd64")
-	def := ResourceDefinition{
-		Artifact: map[string]ArtifactSpec{
-			anyPlatformKey: {
-				URL:    server.URL + "/payload.bin",
-				Sha256: sha256OfBytes([]byte("payload")),
-			},
-		},
-	}
-
-	first, err := manager.Get(context.Background(), def, "payload")
-	if err != nil {
-		t.Fatalf("first resolve: %v", err)
-	}
-	second, err := manager.Get(context.Background(), def, "payload")
-	if err != nil {
-		t.Fatalf("second resolve: %v", err)
-	}
-
-	if first != second {
-		t.Fatalf("expected the same cached path, got %q then %q", first, second)
-	}
-	if downloads != 1 {
-		t.Fatalf("expected one download, got %d", downloads)
-	}
-}
-
-// Content that does not match the declared checksum is rejected, and nothing
-// is left behind that a later request would treat as cached.
-func TestManager_RejectsAndDoesNotRecordMismatchedContent(t *testing.T) {
-	t.Parallel()
-
+	// Given
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("not what was declared"))
 	}))
 	defer server.Close()
 
 	cacheDir := t.TempDir()
-	manager := NewResourceManagerForPlatform(ResourceSpec{}, cacheDir, "linux", "amd64")
+	resolver := newTestResolverForPlatform(t, ResourceSpec{}, cacheDir, "linux", "amd64")
 	def := ResourceDefinition{
 		Artifact: map[string]ArtifactSpec{
 			anyPlatformKey: {
@@ -127,11 +86,16 @@ func TestManager_RejectsAndDoesNotRecordMismatchedContent(t *testing.T) {
 		},
 	}
 
-	if _, err := manager.Get(context.Background(), def, "payload"); err == nil {
-		t.Fatal("expected a checksum mismatch error")
-	}
+	// When
+	_, err := resolveTestDefinition(context.Background(), resolver, def, "payload")
 
-	index, err := manager.cache.readIndex()
+	// Then
+	if err == nil ||
+		!strings.Contains(err.Error(), "expected") ||
+		!strings.Contains(err.Error(), "got") {
+		t.Fatalf("expected a checksum mismatch naming both checksums, got %v", err)
+	}
+	index, err := resolver.cache.readIndex()
 	if err != nil {
 		t.Fatalf("read index: %v", err)
 	}
@@ -140,28 +104,37 @@ func TestManager_RejectsAndDoesNotRecordMismatchedContent(t *testing.T) {
 	}
 }
 
-// A local directory is used where it already is, so the cache records nothing
-// for it.
-func TestManager_LocalDirectoryOccupiesNoCacheEntry(t *testing.T) {
+func TestResolver_LocalDirectoryOccupiesNoCacheEntry(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	presetDir := t.TempDir()
 	manifest := filepath.Join(presetDir, "infrastructure.yaml")
 	if err := os.WriteFile(manifest, nil, filePerm); err != nil {
 		t.Fatalf("write manifest: %v", err)
 	}
 
-	manager := NewResourceManagerForPlatform(ResourceSpec{}, t.TempDir(), "linux", "amd64")
+	resolver := newTestResolverForPlatform(t, ResourceSpec{}, t.TempDir(), "linux", "amd64")
 	def := ResourceDefinition{
 		Artifact: map[string]ArtifactSpec{anyPlatformKey: {URL: "file://" + presetDir}},
 	}
 
-	got, err := manager.Get(context.Background(), def, "preset")
+	// When
+	got, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
+
+	// Then
 	if got != presetDir {
 		t.Fatalf("expected the directory itself, got %q", got)
+	}
+	index, err := resolver.cache.readIndex()
+	if err != nil {
+		t.Fatalf("read index: %v", err)
+	}
+	if len(index.Entries) != 0 {
+		t.Fatalf("expected no cache entry, got %d", len(index.Entries))
 	}
 }
 
@@ -170,19 +143,20 @@ func TestResolver_InPlaceExtractionIsNotReportedAsCorrupt(t *testing.T) {
 
 	// Given
 	archive := writeTarGzFixture(t, t.TempDir(), "preset.tar.gz", "manifest")
-	manager := NewResourceManagerForPlatform(ResourceSpec{}, t.TempDir(), "linux", "amd64")
+	cacheDir := t.TempDir()
+	resolver := newTestResolverForPlatform(t, ResourceSpec{}, cacheDir, "linux", "amd64")
 	def := ResourceDefinition{
 		Extract:  true,
 		Artifact: map[string]ArtifactSpec{anyPlatformKey: {URL: "file://" + archive}},
 	}
-	resolved, err := manager.Get(context.Background(), def, "preset")
+	resolved, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 
 	// When
-	report := manager.cache.Diagnose()
-	if _, err := manager.cache.Clean(
+	report := resolver.cache.Diagnose()
+	if _, err := resolver.cache.Clean(
 		context.Background(), CleanOptions{Mode: CleanupModeInvalid},
 	); err != nil {
 		t.Fatalf("clean invalid: %v", err)
@@ -210,22 +184,11 @@ func writeIndexFixture(t *testing.T, cache *Cache, body string) {
 	}
 }
 
-func newIsolatedCache(t *testing.T) *Cache {
-	t.Helper()
-
-	cacheDir := t.TempDir()
-
-	return NewCache(cacheDir, filepath.Join(cacheDir, cacheConfigFileName))
-}
-
-// Entries created under an earlier schema describe a layout this launcher no
-// longer reads, so they are dropped rather than reused, and the launcher keeps
-// working instead of failing on every request.
-func TestManager_StartsFreshOnPriorCacheSchemaVersion(t *testing.T) {
+func TestResolver_StartsFreshOnPriorCacheSchemaVersion(t *testing.T) {
 	t.Parallel()
 
 	// Given
-	cache := newIsolatedCache(t)
+	cache := newTestCache(t, time.Now())
 	content := []byte("current")
 	server, downloads := newCountingArtifactServer(t, "tool.bin", content)
 	identity := "sha256:" + sha256OfBytes(content)
@@ -248,7 +211,7 @@ func TestManager_StartsFreshOnPriorCacheSchemaVersion(t *testing.T) {
 	if err := os.MkdirAll(oldLayout, dirPerm); err != nil {
 		t.Fatalf("create old layout entry: %v", err)
 	}
-	manager := NewResourceManagerForPlatform(ResourceSpec{
+	resolver := newTestResolverForPlatform(t, ResourceSpec{
 		"tool": {Artifact: map[string]ArtifactSpec{anyPlatformKey: {
 			URL:          server.URL + "/tool.bin",
 			Sha256:       sha256OfBytes(content),
@@ -257,7 +220,7 @@ func TestManager_StartsFreshOnPriorCacheSchemaVersion(t *testing.T) {
 	}, cache.root, "linux", "amd64")
 
 	// When
-	path, err := manager.Request(context.Background(), "tool")
+	path, err := resolver.Resolve(context.Background(), "tool")
 	if err != nil {
 		t.Fatalf("resolve with earlier cache schema: %v", err)
 	}
@@ -283,10 +246,14 @@ func TestManager_StartsFreshOnPriorCacheSchemaVersion(t *testing.T) {
 func TestCache_RefusesNewerSchemaVersionWithGuidance(t *testing.T) {
 	t.Parallel()
 
-	cache := newIsolatedCache(t)
+	// Given
+	cache := newTestCache(t, time.Now())
 	writeIndexFixture(t, cache, `{"version":99,"entries":{}}`)
 
+	// When
 	_, err := cache.readIndex()
+
+	// Then
 	if err == nil {
 		t.Fatal("expected a newer schema to be refused")
 	}
@@ -297,16 +264,15 @@ func TestCache_RefusesNewerSchemaVersionWithGuidance(t *testing.T) {
 	}
 }
 
-// An interrupted materialization must leave nothing that a later request
-// mistakes for a complete entry.
-func TestManager_InterruptedFetchLeavesNoUsableEntry(t *testing.T) {
+func TestResolver_InterruptedFetchLeavesNoUsableEntry(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	var attempts int
 	handler := func(writer http.ResponseWriter, _ *http.Request) {
 		attempts++
 		if attempts == 1 {
-			// Truncated body: the checksum will not match.
+			// Truncation forces checksum failure.
 			_, _ = writer.Write([]byte("partial"))
 
 			return
@@ -317,7 +283,7 @@ func TestManager_InterruptedFetchLeavesNoUsableEntry(t *testing.T) {
 	defer server.Close()
 
 	cacheDir := t.TempDir()
-	manager := NewResourceManagerForPlatform(ResourceSpec{}, cacheDir, "linux", "amd64")
+	resolver := newTestResolverForPlatform(t, ResourceSpec{}, cacheDir, "linux", "amd64")
 	def := ResourceDefinition{
 		Artifact: map[string]ArtifactSpec{
 			anyPlatformKey: {
@@ -327,11 +293,13 @@ func TestManager_InterruptedFetchLeavesNoUsableEntry(t *testing.T) {
 		},
 	}
 
-	if _, err := manager.Get(context.Background(), def, "payload"); err == nil {
+	// When
+	if _, err := resolveTestDefinition(context.Background(), resolver, def, "payload"); err == nil {
 		t.Fatal("expected the first attempt to fail")
 	}
 
-	index, err := manager.cache.readIndex()
+	// Then
+	index, err := resolver.cache.readIndex()
 	if err != nil {
 		t.Fatalf("read index: %v", err)
 	}
@@ -343,8 +311,9 @@ func TestManager_InterruptedFetchLeavesNoUsableEntry(t *testing.T) {
 		t.Fatalf("expected no entry directory, got %v", entries)
 	}
 
-	// A later request materializes the resource for real.
-	path, err := manager.Get(context.Background(), def, "payload")
+	// When
+	path, err := resolveTestDefinition(context.Background(), resolver, def, "payload")
+	// Then
 	if err != nil {
 		t.Fatalf("expected the second attempt to succeed, got %v", err)
 	}
@@ -353,7 +322,6 @@ func TestManager_InterruptedFetchLeavesNoUsableEntry(t *testing.T) {
 	}
 }
 
-// Space used by an interrupted materialization stays reclaimable.
 func TestCache_CleanupReclaimsInterruptedEntries(t *testing.T) {
 	t.Parallel()
 

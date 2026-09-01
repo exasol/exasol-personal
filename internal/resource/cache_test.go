@@ -59,6 +59,7 @@ func TestEnsureCacheConfigCreatesDefaultAndRejectsInvalidRetention(t *testing.T)
 func TestCacheIndexReadWriteRoundTripAndRejectsEscapingPaths(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	cache := newTestCache(t, testNow())
 	index := emptyCacheIndex()
 	entry := seedCacheEntry(
@@ -71,9 +72,11 @@ func TestCacheIndexReadWriteRoundTripAndRejectsEscapingPaths(t *testing.T) {
 		testNow(),
 	)
 
+	// When
 	if err := cache.writeIndex(index); err != nil {
 		t.Fatalf("expected index write, got error: %v", err)
 	}
+	// Then
 	if _, err := os.Stat(cache.IndexPath() + ".tmp"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected temporary index file to be absent, got %v", err)
 	}
@@ -90,6 +93,7 @@ func TestCacheIndexReadWriteRoundTripAndRejectsEscapingPaths(t *testing.T) {
 		)
 	}
 
+	// Given
 	malicious := `{
 		"version":2,
 		"entries":{
@@ -102,50 +106,75 @@ func TestCacheIndexReadWriteRoundTripAndRejectsEscapingPaths(t *testing.T) {
 	if err := os.WriteFile(cache.IndexPath(), []byte(malicious), filePerm); err != nil {
 		t.Fatalf("failed to write malicious index: %v", err)
 	}
+	// When
 	_, err = cache.readIndex()
+	// Then
 	if err == nil || !strings.Contains(err.Error(), "must stay within") {
 		t.Fatalf("expected containment error, got %v", err)
 	}
 }
 
-func TestCacheKey_SameIdentityDeduplicates(t *testing.T) {
+func TestCacheKeyFor(t *testing.T) {
 	t.Parallel()
 
-	identity := "sha256:" + strings.Repeat("a", 64)
-	first := cacheKeyFor(identity, Locator{URL: "https://example.com/tofu.tgz"}, "tofu.tgz")
-	second := cacheKeyFor(identity, Locator{URL: "https://mirror.example.com/tofu.tgz"}, "tofu.tgz")
-
-	if first != second {
-		t.Fatalf("expected one entry for one identity, got %q and %q", first, second)
+	shaA := "sha256:" + strings.Repeat("a", 64)
+	shaB := "sha256:" + strings.Repeat("b", 64)
+	repo := "https://example.com/repo.git"
+	tests := []struct {
+		name              string
+		first, second     Locator
+		idFirst, idSecond string
+		wantSame          bool
+	}{
+		{
+			"same identity deduplicates",
+			Locator{URL: "https://example.com/a"},
+			Locator{URL: "https://mirror.example.com/a"},
+			shaA, shaA, true,
+		},
+		{
+			"different identities stay distinct",
+			Locator{URL: "https://example.com/a"},
+			Locator{URL: "https://example.com/a"},
+			shaA, shaB, false,
+		},
+		{
+			"unidentified content keys on location",
+			Locator{URL: "https://example.com/a"},
+			Locator{URL: "https://example.com/b"},
+			"", "", false,
+		},
+		{
+			"refs of one repository stay distinct",
+			Locator{URL: repo, Ref: "v1"},
+			Locator{URL: repo, Ref: "v2"},
+			"", "", false,
+		},
+		{
+			"ref field and URL suffix agree", ArtifactSpec{URL: repo, Ref: "v1"}.Locator(),
+			ArtifactSpec{URL: repo + "@v1"}.Locator(), "", "", true,
+		},
 	}
-}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 
-func TestCacheKey_DifferentIdentitiesDoNotCollide(t *testing.T) {
-	t.Parallel()
+			// When
+			first := cacheKeyFor(test.idFirst, test.first, "a")
+			second := cacheKeyFor(test.idSecond, test.second, "a")
 
-	loc := Locator{URL: "https://example.com/a"}
-	first := cacheKeyFor("sha256:"+strings.Repeat("a", 64), loc, "a")
-	second := cacheKeyFor("sha256:"+strings.Repeat("b", 64), loc, "a")
-
-	if first == second {
-		t.Fatalf("expected distinct keys, both were %q", first)
-	}
-}
-
-func TestCacheKey_UnidentifiedContentKeysOnLocation(t *testing.T) {
-	t.Parallel()
-
-	first := cacheKeyFor("", Locator{URL: "https://example.com/a.tgz"}, "a.tgz")
-	second := cacheKeyFor("", Locator{URL: "https://example.com/b.tgz"}, "b.tgz")
-
-	if first == second {
-		t.Fatalf("expected distinct keys, both were %q", first)
+			// Then
+			if (first == second) != test.wantSame {
+				t.Fatalf("keys %q and %q, want same=%v", first, second, test.wantSame)
+			}
+		})
 	}
 }
 
 func TestCacheCleanRemovesStaleEntriesAndKeepsRecentEntries(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	now := testNow()
 	cache := newTestCache(t, now)
 	writeTestCacheConfig(t, cache, 10)
@@ -174,11 +203,13 @@ func TestCacheCleanRemovesStaleEntriesAndKeepsRecentEntries(t *testing.T) {
 	index.Entries["recent"] = recent
 	writeTestIndex(t, cache, index)
 
+	// When
 	summary, err := cache.Clean(context.Background(), CleanOptions{})
 	if err != nil {
 		t.Fatalf("expected clean to succeed, got %v", err)
 	}
 
+	// Then
 	if summary.Mode != CleanupModeStale || summary.RemovedEntries != 1 {
 		t.Fatalf("unexpected cleanup summary: %+v", summary)
 	}
@@ -203,6 +234,7 @@ func TestCacheCleanRemovesStaleEntriesAndKeepsRecentEntries(t *testing.T) {
 func TestCacheCleanDryRunDoesNotMutateFilesOrMetadata(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	now := testNow()
 	cache := newTestCache(t, now)
 	writeTestCacheConfig(t, cache, 1)
@@ -218,11 +250,13 @@ func TestCacheCleanDryRunDoesNotMutateFilesOrMetadata(t *testing.T) {
 	)
 	writeTestIndex(t, cache, index)
 
+	// When
 	summary, err := cache.Clean(context.Background(), CleanOptions{DryRun: true})
 	if err != nil {
 		t.Fatalf("expected dry-run clean to succeed, got %v", err)
 	}
 
+	// Then
 	if !summary.DryRun || summary.RemovedEntries != 1 {
 		t.Fatalf("unexpected dry-run summary: %+v", summary)
 	}
@@ -244,17 +278,20 @@ func TestCacheCleanDryRunDoesNotMutateFilesOrMetadata(t *testing.T) {
 func TestCacheCleanInvalidRemovesChecksumMismatches(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	cache := newTestCache(t, testNow())
 	index := emptyCacheIndex()
 	seedCacheEntry(t, cache, &index, "good", "good", checksumString("good"), testNow())
 	seedCacheEntry(t, cache, &index, "bad", "bad", checksumString("expected"), testNow())
 	writeTestIndex(t, cache, index)
 
+	// When
 	summary, err := cache.Clean(context.Background(), CleanOptions{Mode: CleanupModeInvalid})
 	if err != nil {
 		t.Fatalf("expected invalid clean to succeed, got %v", err)
 	}
 
+	// Then
 	if summary.Mode != CleanupModeInvalid ||
 		summary.RemovedEntries != 1 ||
 		summary.InvalidEntries != 1 {
@@ -271,6 +308,7 @@ func TestCacheCleanInvalidRemovesChecksumMismatches(t *testing.T) {
 func TestCacheCleanAllWipesCacheContentsAndResetsMetadata(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	cache := newTestCache(t, testNow())
 	index := emptyCacheIndex()
 	seedCacheEntry(
@@ -306,11 +344,13 @@ func TestCacheCleanAllWipesCacheContentsAndResetsMetadata(t *testing.T) {
 		t.Fatalf("failed to write root-level unexpected content: %v", err)
 	}
 
+	// When
 	summary, err := cache.Clean(context.Background(), CleanOptions{Mode: CleanupModeAll})
 	if err != nil {
 		t.Fatalf("expected full clean to succeed, got %v", err)
 	}
 
+	// Then
 	if summary.Mode != CleanupModeAll || summary.RemovedEntries != 2 {
 		t.Fatalf("unexpected full cleanup summary: %+v", summary)
 	}
@@ -397,6 +437,7 @@ func TestCacheCleanPreviewsTheRealRunOnADamagedIndex(t *testing.T) {
 func TestCacheDiagnoseReportsChecksumMismatchAndUnexpectedPaths(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	now := testNow()
 	cache := newTestCache(t, now)
 	writeTestCacheConfig(t, cache, 5)
@@ -426,8 +467,10 @@ func TestCacheDiagnoseReportsChecksumMismatchAndUnexpectedPaths(t *testing.T) {
 		t.Fatalf("failed to write unexpected entry: %v", err)
 	}
 
+	// When
 	report := cache.Diagnose()
 
+	// Then
 	if report.ConfigError != "" || report.IndexError != "" {
 		t.Fatalf(
 			"expected clean diagnostic read, got config=%q index=%q",
@@ -460,6 +503,7 @@ func TestCacheDiagnoseReportsChecksumMismatchAndUnexpectedPaths(t *testing.T) {
 func TestCacheDiagnoseContinuesWhenOneEntryHasInvalidPath(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	now := testNow()
 	cache := newTestCache(t, now)
 	index := emptyCacheIndex()
@@ -473,8 +517,10 @@ func TestCacheDiagnoseContinuesWhenOneEntryHasInvalidPath(t *testing.T) {
 	}
 	writeTestIndex(t, cache, index)
 
+	// When
 	report := cache.Diagnose()
 
+	// Then
 	if report.IndexError != "" {
 		t.Fatalf("expected diagnostics to continue past bad entry, got %q", report.IndexError)
 	}

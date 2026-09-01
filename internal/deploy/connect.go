@@ -86,9 +86,9 @@ func withConnectableDeployment(
 			}
 
 			if err := run(deployment, connectionInfo); err != nil {
-				manager := resource.FromContext(ctx)
+				resolver := resource.FromContext(ctx)
 
-				selectedRuntime, runtimeErr := newLocalRuntime(ctx, deployment, manager)
+				selectedRuntime, runtimeErr := newLocalRuntime(ctx, deployment, resolver)
 				if runtimeErr != nil {
 					return err
 				}

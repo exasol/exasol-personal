@@ -37,9 +37,9 @@ func DiagnoseLocal(
 ) (*LocalDiagnostics, error) {
 	var diagnostics *LocalDiagnostics
 	err := withDeploymentSharedLock(ctx, deployment, func(deployment config.DeploymentDir) error {
-		manager := resource.FromContext(ctx)
+		resolver := resource.FromContext(ctx)
 
-		selectedRuntime, err := newLocalRuntime(ctx, deployment, manager)
+		selectedRuntime, err := newLocalRuntime(ctx, deployment, resolver)
 		if err != nil {
 			return err
 		}

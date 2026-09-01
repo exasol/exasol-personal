@@ -4,9 +4,12 @@
 package resource
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -28,7 +31,28 @@ type ResourceDefinition struct {
 	// Glob is a build-time pattern matched against the resource's own resolved
 	// content. Each match becomes an independently addressable resource named
 	// "<resource>/<match>", and the group itself does not reach a build.
-	Glob string `json:"glob,omitempty" yaml:"glob,omitempty"`
+	Glob GlobPattern `json:"glob,omitempty" yaml:"glob,omitempty"`
+}
+
+// GlobPattern: pointer unmarshalling supports non-addressable map values.
+//
+//nolint:recvcheck
+type GlobPattern string
+
+// UnmarshalYAML rejects anything that is not a usable pattern here, where a
+// declared value is still distinguishable from an absent one: YAML would
+// otherwise decode a boolean as the literal pattern "true", and an empty
+// pattern is indistinguishable from no glob at all once decoded.
+func (g *GlobPattern) UnmarshalYAML(node *yaml.Node) error {
+	if node.Tag != "!!str" {
+		return fmt.Errorf("glob must be a pattern string, got %q", node.Value)
+	}
+	if strings.TrimSpace(node.Value) == "" {
+		return fmt.Errorf("glob must be a pattern, got %q", node.Value)
+	}
+	*g = GlobPattern(node.Value)
+
+	return nil
 }
 
 // EmbedMode declares whether a resource's data is embedded into the compiled
@@ -197,7 +221,11 @@ func platformKey(goos, goarch string) string {
 // ParseSpec parses an embedded resource specification from YAML.
 func ParseSpec(raw []byte) (ResourceSpec, error) {
 	var spec ResourceSpec
-	if err := yaml.Unmarshal(raw, &spec); err != nil {
+	// Strict decoding: an unrecognized field is a typo the author needs to see,
+	// not a directive to drop.
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&spec); err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
 
@@ -211,7 +239,7 @@ func ParseSpec(raw []byte) (ResourceSpec, error) {
 }
 
 func (d ResourceDefinition) validate(resourceID string) error {
-	if d.Glob != "" && strings.TrimSpace(d.Glob) == "" {
+	if d.Glob != "" && strings.TrimSpace(string(d.Glob)) == "" {
 		return fmt.Errorf("resource %q declares a blank glob pattern", resourceID)
 	}
 	if len(d.Artifact) == 0 {

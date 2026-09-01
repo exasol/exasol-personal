@@ -41,34 +41,32 @@ func TestIsGitSourceURL(t *testing.T) {
 	}
 }
 
-func TestGitSource_CanFetch_RemoteURLs(t *testing.T) {
+func TestGitSource_Handles_RemoteURLs(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	src := &GitSource{}
-	trueURLs := []string{
-		"git@github.com:org/repo.git",
-		"git@github.com:org/repo",
-		"https://github.com/org/repo.git",
-		"http://github.com/org/repo.git",
-		"git://github.com/org/repo.git",
-		"https://github.com/org/repo.git@main",
-		"git@github.com:org/repo.git@v1.0.0",
-	}
-	for _, url := range trueURLs {
-		if !src.Handles(ParseURI(url).Locator) {
-			t.Errorf("Handles(%q) = false, want true", url)
-		}
+	cases := map[string]bool{
+		"git@github.com:org/repo.git":          true,
+		"git@github.com:org/repo":              true,
+		"https://github.com/org/repo.git":      true,
+		"http://github.com/org/repo.git":       true,
+		"git://github.com/org/repo.git":        true,
+		"https://github.com/org/repo.git@main": true,
+		"git@github.com:org/repo.git@v1.0.0":   true,
+		"https://example.com/archive.tar.gz":   false,
+		"http://example.com/archive.tar.gz":    false,
+		"file:///path/to/dir":                  false,
+		"":                                     false,
 	}
 
-	falseURLs := []string{
-		"https://example.com/archive.tar.gz",
-		"http://example.com/archive.tar.gz",
-		"file:///path/to/dir",
-		"",
-	}
-	for _, url := range falseURLs {
-		if src.Handles(ParseURI(url).Locator) {
-			t.Errorf("Handles(%q) = true, want false", url)
+	for url, want := range cases {
+		// When
+		got := src.Handles(ParseURI(url).Locator)
+
+		// Then
+		if got != want {
+			t.Errorf("Handles(%q) = %v, want %v", url, got, want)
 		}
 	}
 }
@@ -137,6 +135,7 @@ func TestGitAuth_SSHURLsRequireTheSSHAgent(t *testing.T) {
 func TestGitSource_Fetch_ClonesLocalRepo(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	repoDir, headHash := createTestGitRepo(t, map[string]string{
 		"README.md": "hello world",
 	})
@@ -144,10 +143,13 @@ func TestGitSource_Fetch_ClonesLocalRepo(t *testing.T) {
 	cloneDir := filepath.Join(dstDir, "clone")
 	src := &GitSource{}
 
+	// When
 	loc := ParseURI("git+file://" + repoDir).Locator
 	if err := src.Fetch(context.Background(), loc, cloneDir); err != nil {
 		t.Fatalf("expected clone to succeed, got %v", err)
 	}
+
+	// Then
 	if _, err := os.Stat(filepath.Join(cloneDir, "README.md")); err != nil {
 		t.Fatalf("expected README.md in clone, got %v", err)
 	}
@@ -168,16 +170,20 @@ func TestGitSource_Fetch_ClonesLocalRepo(t *testing.T) {
 func TestGitSource_Fetch_BranchRef(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	repoDir, _ := createTestGitRepo(t, map[string]string{"main.txt": "on main"})
 	addBranchToTestRepo(t, repoDir, "feature", "feature.txt", "on feature")
 	dstDir := t.TempDir()
 	cloneDir := filepath.Join(dstDir, "clone")
 	src := &GitSource{}
 
+	// When
 	err := src.Fetch(context.Background(), ParseURI(repoDir+"@feature").Locator, cloneDir)
 	if err != nil {
 		t.Fatalf("expected branch clone to succeed, got %v", err)
 	}
+
+	// Then
 	if _, err := os.Stat(filepath.Join(cloneDir, "feature.txt")); err != nil {
 		t.Fatalf("expected feature.txt from branch, got %v", err)
 	}
@@ -186,6 +192,7 @@ func TestGitSource_Fetch_BranchRef(t *testing.T) {
 func TestGitSource_Fetch_TagRef(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	repoDir, _ := createTestGitRepo(t, map[string]string{"release.txt": "v1.0.0"})
 	tagHash := addTagToTestRepo(t, repoDir, "v1.0.0")
 	addCommitToTestRepo(t, repoDir, "after-tag.txt", "after tag")
@@ -193,10 +200,13 @@ func TestGitSource_Fetch_TagRef(t *testing.T) {
 	cloneDir := filepath.Join(dstDir, "clone")
 	src := &GitSource{}
 
+	// When
 	err := src.Fetch(context.Background(), ParseURI(repoDir+"@v1.0.0").Locator, cloneDir)
 	if err != nil {
 		t.Fatalf("expected tag clone to succeed, got %v", err)
 	}
+
+	// Then
 	if _, err := os.Stat(filepath.Join(cloneDir, "release.txt")); err != nil {
 		t.Fatalf("expected release.txt from tag, got %v", err)
 	}
@@ -220,14 +230,18 @@ func TestGitSource_Fetch_TagRef(t *testing.T) {
 func TestGitSource_Probe_NoRef(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	repoDir, headHash := createTestGitRepo(t, map[string]string{"file.txt": "content"})
 	src := &GitSource{}
 
+	// When
 	probe, err := src.Probe(context.Background(), ParseURI(repoDir).Locator)
 	hash := probe.Identity
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
+	// Then
 	if hash != gitIdentity(headHash) {
 		t.Fatalf("expected %s, got %s", headHash, hash)
 	}
@@ -236,6 +250,7 @@ func TestGitSource_Probe_NoRef(t *testing.T) {
 func TestGitSource_Probe_BranchRef(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	repoDir, _ := createTestGitRepo(t, map[string]string{"main.txt": "main"})
 	addBranchToTestRepo(t, repoDir, "feature", "feature.txt", "feature")
 
@@ -250,11 +265,15 @@ func TestGitSource_Probe_BranchRef(t *testing.T) {
 	wantHash := featureRef.Hash().String()
 
 	src := &GitSource{}
+
+	// When
 	probe, err := src.Probe(context.Background(), ParseURI(repoDir+"@feature").Locator)
 	hash := probe.Identity
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
+	// Then
 	if hash != gitIdentity(wantHash) {
 		t.Fatalf("expected %s, got %s", wantHash, hash)
 	}
@@ -263,6 +282,7 @@ func TestGitSource_Probe_BranchRef(t *testing.T) {
 func TestGitSource_Fetch_CommitSHA(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	repoDir, headHash := createTestGitRepo(t, map[string]string{
 		"pinned.txt": "pinned content",
 	})
@@ -272,10 +292,13 @@ func TestGitSource_Fetch_CommitSHA(t *testing.T) {
 	cloneDir := filepath.Join(dstDir, "clone")
 	src := &GitSource{}
 
+	// When
 	err := src.Fetch(context.Background(), ParseURI(repoDir+"@"+headHash).Locator, cloneDir)
 	if err != nil {
 		t.Fatalf("expected SHA clone to succeed, got %v", err)
 	}
+
+	// Then
 	if _, err := os.Stat(filepath.Join(cloneDir, "pinned.txt")); err != nil {
 		t.Fatalf("expected pinned.txt in clone, got %v", err)
 	}
@@ -425,9 +448,11 @@ func addTagToTestRepo(t *testing.T, repoPath, tagName string) string {
 func TestGitSource_Probe_CommitSHANeedsNoRemote(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	src := &GitSource{}
 	const sha = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
 
+	// When
 	probe, err := src.Probe(
 		context.Background(),
 		Locator{URL: "https://unreachable.invalid/org/repo.git", Ref: sha},
@@ -435,6 +460,8 @@ func TestGitSource_Probe_CommitSHANeedsNoRemote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no remote access, got %v", err)
 	}
+
+	// Then
 	if probe.Identity != gitIdentity(sha) {
 		t.Fatalf("identity = %q, want %q", probe.Identity, gitIdentity(sha))
 	}
@@ -443,12 +470,16 @@ func TestGitSource_Probe_CommitSHANeedsNoRemote(t *testing.T) {
 func TestGitSource_Probe_UnreachableRemoteIsReported(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	src := &GitSource{}
 
+	// When
 	_, err := src.Probe(
 		context.Background(),
 		Locator{URL: "https://unreachable.invalid/org/repo.git", Ref: "main"},
 	)
+
+	// Then
 	if err == nil {
 		t.Fatal("expected an error for an unreachable remote")
 	}

@@ -25,7 +25,7 @@ type backendDescriptor struct {
 		ctx context.Context,
 		deployment config.DeploymentDir,
 		manifest *presets.InfrastructureManifest,
-		manager *resource.Manager,
+		resolver *resource.Resolver,
 	) (deploymentBackend, error)
 
 	presetConfigVariables func(

@@ -45,6 +45,7 @@ func TestCacheCommandsDoNotUseDeploymentDirectoryConcerns(t *testing.T) {
 
 //nolint:paralleltest // modifies process environment and global flag state.
 func TestCacheListCommandShowsEmptyCache(t *testing.T) {
+	// Given
 	home := t.TempDir()
 	cacheHome := t.TempDir()
 	setCacheCommandTestEnv(t, home, cacheHome)
@@ -61,10 +62,13 @@ func TestCacheListCommandShowsEmptyCache(t *testing.T) {
 	cmd.SetOut(&buf)
 	resetTerminalMessages()
 
+	// When
 	if err := cmd.RunE(&cmd, nil); err != nil {
 		t.Fatalf("expected cache list to succeed, got %v", err)
 	}
 	writeTerminalMessages(terminalConfig{stdout: &buf, stderr: &stderr, showCallsToAction: true})
+
+	// Then
 	if stderr.String() != "" {
 		t.Fatalf("expected no stderr output, got %q", stderr.String())
 	}
@@ -83,6 +87,7 @@ func TestCacheListCommandShowsEmptyCache(t *testing.T) {
 
 //nolint:paralleltest // mutates shared terminal message queues and global env
 func TestCacheUnlockCommandReportsConfirmationOnStderr(t *testing.T) {
+	// Given
 	home := t.TempDir()
 	cacheHome := t.TempDir()
 	setCacheCommandTestEnv(t, home, cacheHome)
@@ -92,11 +97,13 @@ func TestCacheUnlockCommandReportsConfirmationOnStderr(t *testing.T) {
 	var stderr bytes.Buffer
 	resetTerminalMessages()
 
+	// When
 	if err := cmd.RunE(&cmd, nil); err != nil {
 		t.Fatalf("expected cache unlock to succeed, got %v", err)
 	}
 	writeTerminalMessages(terminalConfig{stdout: &stdout, stderr: &stderr, showCallsToAction: true})
 
+	// Then
 	// The unlock confirmation is an operational notice: it belongs on stderr and
 	// must not pollute stdout, which stays reserved for primary/JSON output.
 	if strings.Contains(stdout.String(), "Resource cache lock cleared.") {
@@ -119,13 +126,19 @@ func TestCacheCleanCommandRegistersCleanupFlags(t *testing.T) {
 	t.Parallel()
 
 	for _, name := range []string{"invalid", "all", "incomplete", "dry-run"} {
-		if cacheCleanCmd.Flags().Lookup(name) == nil {
+		// When
+		flag := cacheCleanCmd.Flags().Lookup(name)
+
+		// Then
+		if flag == nil {
 			t.Fatalf("expected cache clean to register --%s", name)
 		}
 	}
 	for _, name := range []string{"invalid", "all", "incomplete"} {
+		// When
 		flag := cacheCleanCmd.Flags().Lookup(name)
 		annotations := flag.Annotations["cobra_annotation_mutually_exclusive"]
+		// Then
 		if len(annotations) != 1 || annotations[0] != "invalid all incomplete" {
 			t.Fatalf(
 				"expected --%s mutually exclusive with cleanup selectors, got %+v",
@@ -138,6 +151,7 @@ func TestCacheCleanCommandRegistersCleanupFlags(t *testing.T) {
 
 //nolint:paralleltest // modifies global clean option state.
 func TestCacheCleanRejectsMultipleCleanupSelectors(t *testing.T) {
+	// Given
 	oldOpts := cacheCleanOpts
 	cacheCleanOpts.Invalid = true
 	cacheCleanOpts.All = false
@@ -147,9 +161,11 @@ func TestCacheCleanRejectsMultipleCleanupSelectors(t *testing.T) {
 		cacheCleanOpts = oldOpts
 	})
 
+	// When
 	cmd := &cobra.Command{Use: "clean"}
 	err := cacheCleanCmd.RunE(cmd, nil)
 
+	// Then
 	if err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
 		t.Fatalf("expected mutually exclusive flag error, got %v", err)
 	}
@@ -176,14 +192,17 @@ func TestDiagCacheHelpDescribesReadOnlyBehavior(t *testing.T) {
 func TestRenderCacheListTextIncludesLastUsedTimestamp(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	var buf bytes.Buffer
 
+	// When
 	if err := renderCacheListText(&buf, "/cache", []resource.CacheEntryInfo{
 		cacheEntryInfoFixture(),
 	}); err != nil {
 		t.Fatalf("expected text render to succeed, got %v", err)
 	}
 
+	// Then
 	output := buf.String()
 	for _, expected := range []string{
 		"Cache root: /cache",
@@ -201,8 +220,10 @@ func TestRenderCacheListTextIncludesLastUsedTimestamp(t *testing.T) {
 func TestRenderCacheCleanTextUsesDryRunAndInvalidWording(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	var buf bytes.Buffer
 
+	// When
 	err := renderCacheCleanText(&buf, resource.CleanSummary{
 		Mode:           "invalid",
 		DryRun:         true,
@@ -214,6 +235,7 @@ func TestRenderCacheCleanTextUsesDryRunAndInvalidWording(t *testing.T) {
 		t.Fatalf("expected clean summary render to succeed, got %v", err)
 	}
 
+	// Then
 	output := buf.String()
 	for _, expected := range []string{
 		"Would remove 2 resource(s), 2 MB (mode: invalid).",
@@ -228,6 +250,7 @@ func TestRenderCacheCleanTextUsesDryRunAndInvalidWording(t *testing.T) {
 func TestRenderCacheDiagnosticsTextIncludesCacheState(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	var buf bytes.Buffer
 	report := resource.DiagnosticReport{
 		CacheRoot:        "/cache",
@@ -252,10 +275,12 @@ func TestRenderCacheDiagnosticsTextIncludesCacheState(t *testing.T) {
 		},
 	}
 
+	// When
 	if err := renderCacheDiagnosticsText(&buf, report); err != nil {
 		t.Fatalf("expected diagnostics render to succeed, got %v", err)
 	}
 
+	// Then
 	output := buf.String()
 	for _, expected := range []string{
 		"Cache root: /cache",
