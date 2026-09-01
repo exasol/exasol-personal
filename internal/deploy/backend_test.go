@@ -353,7 +353,7 @@ local:
   containerEngine: docker
 `)
 
-	selected, err := newLocalRuntime(context.Background(), deployment, nil)
+	selected, err := newLocalRuntime(resourcetest.NewResolverContext(t, nil), deployment)
 	if err != nil {
 		t.Fatalf("expected runtime selection to succeed, got %v", err)
 	}
@@ -363,7 +363,10 @@ local:
 func TestNewLocalRuntime_RequiresDeploymentManifest(t *testing.T) {
 	t.Parallel()
 
-	_, err := newLocalRuntime(context.Background(), config.NewDeploymentDir(t.TempDir()), nil)
+	_, err := newLocalRuntime(
+		resourcetest.NewResolverContext(t, nil),
+		config.NewDeploymentDir(t.TempDir()),
+	)
 	if err == nil {
 		t.Fatal("expected runtime selection to fail without a deployment manifest")
 	}

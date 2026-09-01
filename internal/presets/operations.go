@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/resource"
@@ -19,7 +20,36 @@ const (
 	infrastructurePresetsResource = "infrastructure-presets"
 	installationPresetsResource   = "installation-presets"
 	sharedAssetsResource          = "shared-assets"
+	resourceSpecFilename          = "resources.yaml"
 )
+
+func ResourceContext(
+	ctx context.Context, kind PresetKind, preset PresetRef,
+) (context.Context, string, error) {
+	dir, err := presetDirectory(ctx, kind, preset)
+	if err != nil {
+		return nil, "", err
+	}
+
+	raw, err := os.ReadFile(filepath.Join(dir, resourceSpecFilename))
+	if errors.Is(err, os.ErrNotExist) {
+		return ctx, dir, nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf(
+			"read resource specification for preset %q: %w", preset.Label(), err,
+		)
+	}
+
+	spec, err := resource.ParseSpec(raw)
+	if err != nil {
+		return nil, "", fmt.Errorf(
+			"invalid resource specification for preset %q: %w", preset.Label(), err,
+		)
+	}
+
+	return resource.NewContext(ctx, resource.FromContext(ctx).Layer(spec)), dir, nil
+}
 
 var (
 	ErrUnknownInfrastructure = errors.New("the specified infrastructure preset does not exist")
@@ -40,22 +70,12 @@ var (
 
 // WriteDir materializes preset into outDir.
 func WriteDir(ctx context.Context, kind PresetKind, preset PresetRef, outDir string) error {
-	if preset.IsPath() {
-		return util.CopyDir(preset.Path, outDir)
-	}
-
-	resolver := resource.FromContext(ctx)
-	resourceID := kind.resourceGroup + "/" + preset.Name
-	path, err := resolver.Resolve(ctx, resourceID)
+	dir, err := presetDirectory(ctx, kind, preset)
 	if err != nil {
-		if errors.Is(err, resource.ErrUnknownMember) {
-			return fmt.Errorf("%w: %s", kind.unknownErr, preset.Name)
-		}
-
 		return err
 	}
 
-	return util.CopyDir(path, outDir)
+	return util.CopyDir(dir, outDir)
 }
 
 // WriteSharedDir materializes the deployment assets shared by every preset.
@@ -118,4 +138,12 @@ func presetDir(ctx context.Context, kind PresetKind, name string) (string, error
 	}
 
 	return dir, nil
+}
+
+func presetDirectory(ctx context.Context, kind PresetKind, preset PresetRef) (string, error) {
+	if preset.IsPath() {
+		return preset.Path, nil
+	}
+
+	return presetDir(ctx, kind, preset.Name)
 }
