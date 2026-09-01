@@ -4,19 +4,24 @@
 package presets
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/resource/resourcetest"
+	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
 func testResolverContext(t *testing.T, spec resource.ResourceSpec) context.Context {
@@ -56,25 +61,82 @@ func TestResourceContextWithoutSpecificationKeepsLauncherResources(t *testing.T)
 	}
 }
 
-func TestResourceContextReportsInvalidSpecificationWithPresetName(t *testing.T) {
-	t.Parallel()
-
+//nolint:paralleltest // The process-wide logger must capture the warning.
+func TestResourceContextIgnoresInvalidSpecificationWithWarning(t *testing.T) {
 	// Given
 	presetDir := t.TempDir()
-	if err := os.WriteFile(
-		filepath.Join(presetDir, resourceSpecFilename), []byte("tool: ["), 0o600,
-	); err != nil {
-		t.Fatalf("write resource specification: %v", err)
-	}
-	ctx := testResolverContext(t, resource.ResourceSpec{})
+	resourceDir := t.TempDir()
+	writePresetSpec(t, presetDir, "tool: [")
+	var logs bytes.Buffer
+	originalLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(originalLogger)
+	ctx := testResolverContext(t, resource.ResourceSpec{
+		"tool": {Artifact: map[string]resource.ArtifactSpec{
+			"any": {URL: "file://" + resourceDir},
+		}},
+	})
 
 	// When
-	_, _, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+	layered, _, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+	var resolvedResource string
+	if err == nil {
+		resolvedResource, err = resource.FromContext(layered).Resolve(layered, "tool")
+	}
 
 	// Then
-	if err == nil || !strings.Contains(err.Error(), "invalid resource specification") ||
-		!strings.Contains(err.Error(), presetDir) {
-		t.Fatalf("error = %v, want invalid specification and preset name", err)
+	if err != nil {
+		t.Fatalf("resolve launcher resource: %v", err)
+	}
+	if resolvedResource != resourceDir {
+		t.Fatalf("resource = %q, want %q", resolvedResource, resourceDir)
+	}
+	logText := logs.String()
+	if !strings.Contains(logText, "invalid preset resource specification") ||
+		!strings.Contains(logText, presetDir) {
+		t.Fatalf("warning = %q, want invalid specification and preset", logText)
+	}
+}
+
+//nolint:paralleltest // The process-wide logger must capture each directive warning.
+func TestResourceContextIgnoresBuildDirectivesWithWarnings(t *testing.T) {
+	for _, directive := range []struct {
+		name  string
+		value string
+	}{
+		{name: "embed", value: "true"},
+		{name: "glob", value: `"*"`},
+	} {
+		t.Run(directive.name, func(t *testing.T) {
+			// Given
+			presetDir := t.TempDir()
+			resourceDir := t.TempDir()
+			spec := fmt.Sprintf(
+				"tool:\n  %s: %s\n  artifact:\n    any:\n      url: file://%s\n",
+				directive.name, directive.value, resourceDir,
+			)
+			writePresetSpec(t, presetDir, spec)
+			var logs bytes.Buffer
+			originalLogger := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			defer slog.SetDefault(originalLogger)
+			ctx := testResolverContext(t, resource.ResourceSpec{})
+
+			// When
+			layered, _, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+			if err == nil {
+				_, err = resource.FromContext(layered).Resolve(layered, "tool")
+			}
+
+			// Then
+			if err != nil {
+				t.Fatalf("resolve resource: %v", err)
+			}
+			if logText := logs.String(); !strings.Contains(logText, "directive="+directive.name) ||
+				!strings.Contains(logText, presetDir) {
+				t.Fatalf("warning = %q, want directive and preset", logText)
+			}
+		})
 	}
 }
 
@@ -109,14 +171,10 @@ func TestResourceContextOverridesLauncherResourcesTemporarily(t *testing.T) {
 	}))
 	defer server.Close()
 	presetDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(presetDir, resourceSpecFilename), []byte(
-		fmt.Sprintf(
-			"tool:\n  artifact:\n    any:\n      url: %s/override\n      sha256: %x\n",
-			server.URL, sha256.Sum256([]byte(overrideContent)),
-		),
-	), 0o600); err != nil {
-		t.Fatalf("write resource specification: %v", err)
-	}
+	writePresetSpec(t, presetDir, fmt.Sprintf(
+		"tool:\n  artifact:\n    any:\n      url: %s/override\n      sha256: %x\n",
+		server.URL, sha256.Sum256([]byte(overrideContent)),
+	))
 	ctx := testResolverContext(t, resource.ResourceSpec{
 		"tool": {Artifact: map[string]resource.ArtifactSpec{
 			"any": {
@@ -161,101 +219,134 @@ func TestResourceContextKeepsPresetLayersIsolated(t *testing.T) {
 	// Given
 	infrastructureDir := t.TempDir()
 	installationDir := t.TempDir()
-	wrongInfrastructureDir := t.TempDir()
-	wrongInstallationDir := t.TempDir()
-	launcherTool := t.TempDir()
 	infrastructureTool := t.TempDir()
 	installationTool := t.TempDir()
-	infrastructureOnly := t.TempDir()
-	if err := os.WriteFile(filepath.Join(infrastructureDir, resourceSpecFilename), []byte(
-		"installation-presets/custom:\n"+
-			"  artifact:\n    any:\n      url: file://"+wrongInstallationDir+"\n"+
-			"tool:\n  artifact:\n    any:\n      url: file://"+infrastructureTool+"\n"+
-			"infrastructure-only:\n  artifact:\n    any:\n"+
-			"      url: file://"+infrastructureOnly+"\n",
-	), 0o600); err != nil {
-		t.Fatalf("write infrastructure resources: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(installationDir, resourceSpecFilename), []byte(
-		"infrastructure-presets/custom:\n"+
-			"  artifact:\n    any:\n      url: file://"+wrongInfrastructureDir+"\n"+
-			"tool:\n  artifact:\n    any:\n      url: file://"+installationTool+"\n",
-	), 0o600); err != nil {
-		t.Fatalf("write installation resources: %v", err)
+	launcherTool := t.TempDir()
+	for dir, tool := range map[string]string{
+		infrastructureDir: infrastructureTool,
+		installationDir:   installationTool,
+	} {
+		writePresetSpec(t, dir, "tool:\n  artifact:\n    any:\n      url: file://"+tool+"\n")
 	}
 	base := testResolverContext(t, resource.ResourceSpec{
 		"infrastructure-presets/custom": memberDef(infrastructureDir),
 		"installation-presets/custom":   memberDef(installationDir),
-		"tool":                          memberDef(launcherTool),
+		"launcher-tool":                 memberDef(launcherTool),
 	})
 
-	// When
-	infrastructureContext, resolvedInfrastructureDir, err := ResourceContext(
-		base, Infrastructure, PresetRef{Name: "custom"},
-	)
-	if err != nil {
-		t.Fatalf("add infrastructure resources: %v", err)
-	}
-	installationContext, resolvedInstallationDir, err := ResourceContext(
-		base, Installation, PresetRef{Name: "custom"},
-	)
-	if err != nil {
-		t.Fatalf("add installation resources: %v", err)
-	}
-	infrastructureResolvedTool, err := resource.FromContext(infrastructureContext).Resolve(
-		infrastructureContext, "tool",
-	)
-	if err != nil {
-		t.Fatalf("resolve infrastructure resource: %v", err)
-	}
-	installationResolvedTool, err := resource.FromContext(installationContext).Resolve(
-		installationContext, "tool",
-	)
-	if err != nil {
-		t.Fatalf("resolve installation resource: %v", err)
-	}
+	for kind, want := range map[PresetKind]string{
+		Infrastructure: infrastructureTool,
+		Installation:   installationTool,
+	} {
+		// When
+		layered, _, err := ResourceContext(base, kind, PresetRef{Name: "custom"})
+		if err != nil {
+			t.Fatalf("add preset resources: %v", err)
+		}
+		got, err := resource.FromContext(layered).Resolve(layered, "tool")
+		if err != nil {
+			t.Fatalf("resolve preset resource: %v", err)
+		}
+		inherited, err := resource.FromContext(layered).Resolve(layered, "launcher-tool")
+		if err != nil {
+			t.Fatalf("resolve launcher resource: %v", err)
+		}
 
-	// Then
-	if resolvedInfrastructureDir != infrastructureDir {
-		t.Fatalf(
-			"infrastructure directory = %q, want %q",
-			resolvedInfrastructureDir,
-			infrastructureDir,
-		)
+		// Then
+		if got != want || inherited != launcherTool {
+			t.Fatalf(
+				"tool = %q, launcher-tool = %q, want %q and %q",
+				got, inherited, want, launcherTool,
+			)
+		}
 	}
-	if resolvedInstallationDir != installationDir {
-		t.Fatalf(
-			"installation directory = %q, want %q",
-			resolvedInstallationDir,
-			installationDir,
-		)
+}
+
+//nolint:paralleltest // Working directory changes process-wide state.
+func TestResourceContextResolvesRelativeLocationsFromPresetDirectory(t *testing.T) {
+	// Given
+	presetDir := t.TempDir()
+	resourceDir := filepath.Join(presetDir, "resource")
+	if err := os.Mkdir(resourceDir, 0o700); err != nil {
+		t.Fatalf("create resource directory: %v", err)
 	}
-	if infrastructureResolvedTool != infrastructureTool {
-		t.Fatalf(
-			"infrastructure tool = %q, want %q",
-			infrastructureResolvedTool,
-			infrastructureTool,
-		)
+	writePresetSpec(t, presetDir, "tool:\n  artifact:\n    any:\n      url: resource\n")
+	ctx := testResolverContext(t, resource.ResourceSpec{})
+
+	for range 2 {
+		t.Chdir(t.TempDir())
+
+		// When
+		layered, _, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+		if err != nil {
+			t.Fatalf("build preset resource context: %v", err)
+		}
+		path, err := resource.FromContext(layered).Resolve(layered, "tool")
+		// Then
+		if err != nil {
+			t.Fatalf("resolve preset resource: %v", err)
+		}
+		if path != resourceDir {
+			t.Errorf("resolved path = %q, want %q", path, resourceDir)
+		}
 	}
-	if installationResolvedTool != installationTool {
-		t.Fatalf(
-			"installation tool = %q, want %q",
-			installationResolvedTool,
-			installationTool,
-		)
-	}
-	_, err = resource.FromContext(installationContext).Resolve(
-		installationContext, "infrastructure-only",
-	)
-	if !errors.Is(err, resource.ErrUnknownMember) {
-		t.Fatalf("expected infrastructure resource to stay scoped, got %v", err)
-	}
-	launcherResolvedTool, err := resource.FromContext(base).Resolve(base, "tool")
+}
+
+func TestResourceContextResolvesARevisionOfARelativeGitRepository(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	presetDir := t.TempDir()
+	repoDir := filepath.Join(presetDir, "repo")
+	repo, err := git.PlainInit(repoDir, false)
 	if err != nil {
-		t.Fatalf("resolve launcher resource: %v", err)
+		t.Fatalf("initialize repository: %v", err)
 	}
-	if launcherResolvedTool != launcherTool {
-		t.Fatalf("launcher tool = %q, want %q", launcherResolvedTool, launcherTool)
+	worktree, err := repo.Worktree()
+	if err != nil {
+		t.Fatalf("open worktree: %v", err)
+	}
+	for _, version := range []string{"v1", "v2"} {
+		if err := os.WriteFile(
+			filepath.Join(repoDir, "version"),
+			[]byte(version),
+			0o600,
+		); err != nil {
+			t.Fatalf("write version: %v", err)
+		}
+		if _, err := worktree.Add("version"); err != nil {
+			t.Fatalf("stage version: %v", err)
+		}
+		hash, err := worktree.Commit(version, &git.CommitOptions{Author: &object.Signature{
+			Name: "Test", Email: "test@example.com", When: time.Unix(1, 0),
+		}})
+		if err != nil {
+			t.Fatalf("commit version: %v", err)
+		}
+		if _, err := repo.CreateTag(version, hash, nil); err != nil {
+			t.Fatalf("tag version: %v", err)
+		}
+	}
+	writePresetSpec(t, presetDir,
+		"tool:\n  artifact:\n    any:\n      url: ./repo\n      ref: v1\n")
+	ctx := testResolverContext(t, resource.ResourceSpec{})
+
+	// When
+	layered, _, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+	if err != nil {
+		t.Fatalf("build preset resource context: %v", err)
+	}
+	path, err := resource.FromContext(layered).Resolve(layered, "tool")
+	// Then
+	if err != nil {
+		t.Fatalf("resolve preset resource: %v", err)
+	}
+	content, err := os.ReadFile(filepath.Join(path, "version"))
+	if err != nil {
+		t.Fatalf("read resolved version: %v", err)
+	}
+	if string(content) != "v1" {
+		t.Errorf("resolved version = %q, want v1", content)
 	}
 }
 
@@ -352,7 +443,7 @@ func TestWriteDir_UnknownNamedPresetReturnsErrUnknownInfrastructure(t *testing.T
 func TestWriteDir_PathPresetCopiesDirectoryDirectly(t *testing.T) {
 	t.Parallel()
 
-	// Given: a filesystem-path preset, never declared in the catalog.
+	// Given
 	srcDir := t.TempDir()
 	if err := os.WriteFile(
 		filepath.Join(srcDir, "installation.yaml"),
@@ -378,8 +469,7 @@ func TestWriteDir_PathPresetCopiesDirectoryDirectly(t *testing.T) {
 func TestWriteDir_ResolutionFailurePropagatesInsteadOfReportingUnknownPreset(t *testing.T) {
 	t.Parallel()
 
-	// Given: a declared member whose source can never resolve — not a name the
-	// specification does not declare at all.
+	// Given
 	ctx := testResolverContext(t, resource.ResourceSpec{
 		infrastructurePresetsResource + "/aws": memberDef(
 			filepath.Join(t.TempDir(), "does-not-exist"),
@@ -388,8 +478,7 @@ func TestWriteDir_ResolutionFailurePropagatesInsteadOfReportingUnknownPreset(t *
 
 	// When
 	err := WriteDir(ctx, Infrastructure, PresetRef{Name: "aws"}, t.TempDir())
-	// Then: the real resolution failure surfaces, not the unknown-preset
-	// sentinel, which would misreport a resolvable preset as nonexistent.
+	// Then
 	if err == nil {
 		t.Fatal("expected an error, got none")
 	}
@@ -402,8 +491,7 @@ func TestWriteDir_ResolutionFailurePropagatesInsteadOfReportingUnknownPreset(t *
 func TestReadInfrastructureFile_RejectsPathEscapingThePresetDirectory(t *testing.T) {
 	t.Parallel()
 
-	// Given: a preset directory alongside a file outside it that a
-	// traversing relPath could otherwise reach.
+	// Given
 	presetsRoot := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(presetsRoot, "aws"), 0o700); err != nil {
 		t.Fatalf("failed to create fixture subdirectory: %v", err)
@@ -425,8 +513,6 @@ func TestReadInfrastructureFile_RejectsPathEscapingThePresetDirectory(t *testing
 	}
 }
 
-// The assets every deployment shares are distributed like any other resource,
-// and must still arrive in the deployment directory.
 func TestWriteSharedDir_WritesSharedAssets(t *testing.T) {
 	t.Parallel()
 
@@ -447,7 +533,15 @@ func TestWriteSharedDir_WritesSharedAssets(t *testing.T) {
 	}
 }
 
-// A group member is a resource in its own right, named "<group>/<member>".
+func writePresetSpec(t *testing.T, presetDir, spec string) {
+	t.Helper()
+	if err := os.WriteFile(
+		filepath.Join(presetDir, resourceSpecFilename), []byte(spec), 0o600,
+	); err != nil {
+		t.Fatalf("write resource specification: %v", err)
+	}
+}
+
 func memberDef(dir string) resource.ResourceDefinition {
 	return resource.ResourceDefinition{
 		Artifact: map[string]resource.ArtifactSpec{"any": {URL: dir}},

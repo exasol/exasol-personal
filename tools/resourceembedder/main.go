@@ -76,12 +76,7 @@ func resolveLocalArtifactURL(
 		return artifact
 	}
 
-	rawPath := strings.TrimPrefix(artifact.URL, resource.FileURLScheme)
-	if filepath.IsAbs(rawPath) {
-		return artifact
-	}
-
-	artifact.URL = resource.FileURLScheme + filepath.Join(root, rawPath)
+	artifact.URL = resource.ResolveLocalLocation(root, artifact.URL)
 
 	return artifact
 }
@@ -236,7 +231,13 @@ func (g *generator) resolveResource(
 		return resource.ResourceSpec{resourceID: upstreamEntry(def, artifact)}, nil
 	}
 
-	data, err := g.rawResourceBytes(ctx, resourceID, def)
+	raw := artifact
+	raw.Subpath = ""
+	rawPath, err := g.resolver.ResolveDescriptor(ctx, raw.Descriptor(false))
+	if err != nil {
+		return nil, err
+	}
+	data, err := readResourceBytes(rawPath)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +256,7 @@ func (g *generator) expandGlob(
 	def resource.ResourceDefinition,
 	artifact resource.ArtifactSpec,
 ) (resource.ResourceSpec, error) {
-	root, err := g.resolve(ctx, resourceID, rawDefFor(def))
+	root, err := g.resolver.ResolveDescriptor(ctx, artifact.Descriptor(def.Extract))
 	if err != nil {
 		return nil, err
 	}
@@ -323,52 +324,6 @@ func (g *generator) shouldEmbed(def resource.ResourceDefinition) bool {
 	default:
 		return false
 	}
-}
-
-// Build input must not depend on output left by an earlier run.
-func rawDefFor(def resource.ResourceDefinition) resource.ResourceDefinition {
-	rawDef := def
-	rawDef.Embed = resource.EmbedNever
-	rawDef.Glob = ""
-
-	return rawDef
-}
-
-func (g *generator) rawResourceBytes(
-	ctx context.Context,
-	resourceID string,
-	def resource.ResourceDefinition,
-) ([]byte, error) {
-	rawDef := rawDefFor(def)
-	rawDef.Extract = false
-	for platform, artifact := range rawDef.Artifact {
-		artifact.Subpath = ""
-		rawDef.Artifact[platform] = artifact
-	}
-
-	rawPath, err := g.resolve(ctx, resourceID, rawDef)
-	if err != nil {
-		return nil, err
-	}
-
-	return readResourceBytes(rawPath)
-}
-
-func (g *generator) resolve(
-	ctx context.Context,
-	resourceID string,
-	def resource.ResourceDefinition,
-) (string, error) {
-	artifact, err := def.Resolve(g.goos, g.goarch)
-	if err != nil {
-		return "", fmt.Errorf("resolve resource %q: %w", resourceID, err)
-	}
-
-	return g.resolver.ResolveDescriptor(ctx, resource.Descriptor{
-		Locator: artifact.Locator(), Sha256: artifact.Sha256,
-		Extract: def.Extract, Subpath: artifact.Subpath,
-		DownloadPath: artifact.DownloadPath,
-	})
 }
 
 // Non-embedded local paths would be invalid outside this checkout.

@@ -154,21 +154,23 @@ func contentIdentity(declaredSha256, probed string) string {
 
 func (r *Resolver) sourceFor(loc Locator) (Source, error) {
 	for _, source := range r.sources {
-		if source.Handles(loc) {
-			return source, nil
+		if !source.Handles(loc) {
+			continue
 		}
+		// Checked here rather than at parse time, because whether a relative path
+		// is a git working tree depends on what it resolves against.
+		if _, isGit := source.(*GitSource); loc.Ref != "" && !isGit {
+			return nil, fmt.Errorf(
+				"ref %q of %q applies only to git repositories"+
+					" (a container image names its tag or digest in its reference)",
+				loc.Ref, loc.URL,
+			)
+		}
+
+		return source, nil
 	}
 
 	return nil, fmt.Errorf("unsupported resource scheme in %q", loc.URL)
-}
-
-func (r *Resolver) probeSource(ctx context.Context, loc Locator) (Probe, error) {
-	source, err := r.sourceFor(loc)
-	if err != nil {
-		return Probe{}, err
-	}
-
-	return source.Probe(ctx, loc)
 }
 
 func normalizeSha256(value string) string {
