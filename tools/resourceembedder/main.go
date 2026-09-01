@@ -445,11 +445,6 @@ func (g *generator) writeResolvedSpec(resolved resource.ResourceSpec) error {
 
 // Repository metadata is never a resource, even when a top-level glob matches it.
 func globMatches(root, pattern string) (map[string]string, error) {
-	pattern = strings.TrimSpace(pattern)
-	if pattern == "" {
-		return nil, errors.New("glob pattern must not be empty")
-	}
-
 	globbed, err := filepath.Glob(filepath.Join(root, pattern))
 	if err != nil {
 		return nil, err
@@ -486,6 +481,9 @@ func memberExtension(matchPath string) string {
 func blobExtension(artifact resource.ArtifactSpec) string {
 	if name := strings.TrimSpace(artifact.DownloadPath); name != "" {
 		return archiveExtension(name)
+	}
+	if (&resource.DockerSource{}).Handles(artifact.Locator()) {
+		return ".tar"
 	}
 	if ext := archiveExtension(path.Base(artifact.Locator().URL)); ext != "" {
 		return ext

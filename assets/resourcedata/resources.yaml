@@ -54,13 +54,9 @@ exasol-nano-image:
   artifact:
     darwin/arm64:
       url: docker://docker.io/exasol/nano:2026.2.0-nano.8@sha256:d1125a0a6bf275788cbdf086a7249be3820bc3172d01ec0781781d6a900ef342
-      download_path: nano.tar
     linux/arm64:
       url: docker://docker.io/exasol/nano:2026.2.0-nano.8@sha256:d1125a0a6bf275788cbdf086a7249be3820bc3172d01ec0781781d6a900ef342
-      download_path: nano.tar
     linux/amd64:
       url: docker://docker.io/exasol/nano:2026.2.0-nano.8@sha256:9da12df785d2b77b4be82e0b01fcdaef9d4805921fb2ae94ba312395e9deb6f5
-      download_path: nano.tar
     windows/amd64:
       url: docker://docker.io/exasol/nano:2026.2.0-nano.8@sha256:9da12df785d2b77b4be82e0b01fcdaef9d4805921fb2ae94ba312395e9deb6f5
-      download_path: nano.tar
