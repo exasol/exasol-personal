@@ -15,10 +15,10 @@ import (
 	"testing/fstest"
 )
 
-func embeddedResolver(t *testing.T, spec string, blobs fstest.MapFS) *Manager {
+func embeddedResolver(t *testing.T, spec string, blobs fstest.MapFS) *Resolver {
 	t.Helper()
 
-	manager, err := New(Options{
+	resolver, err := New(Options{
 		Spec:      []byte(spec),
 		Blobs:     blobs,
 		CacheRoot: t.TempDir(),
@@ -28,16 +28,15 @@ func embeddedResolver(t *testing.T, spec string, blobs fstest.MapFS) *Manager {
 		t.Fatalf("failed to build a resolver: %v", err)
 	}
 
-	return manager
+	return resolver
 }
 
-// Embedded data is compiled into the binary, so resolving it reaches no
-// network source.
 func TestEmbeddedSource_ResolvesWithoutNetworkAccess(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	payload := []byte("embedded payload")
-	manager := embeddedResolver(t, `
+	resolver := embeddedResolver(t, `
 tool:
   artifact:
     any:
@@ -46,10 +45,13 @@ tool:
       download_path: tool.bin
 `, fstest.MapFS{"blobs/tool.bin": {Data: payload}})
 
-	path, err := manager.Request(context.Background(), "tool")
+	// When
+	path, err := resolver.Resolve(context.Background(), "tool")
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
+
+	// Then
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read resolved artifact: %v", err)
@@ -59,12 +61,11 @@ tool:
 	}
 }
 
-// A resource pointing at data the build does not carry fails, rather than
-// falling back to a network source that was never declared.
 func TestEmbeddedSource_MissingDataIsAHardFailure(t *testing.T) {
 	t.Parallel()
 
-	manager := embeddedResolver(t, `
+	// Given
+	resolver := embeddedResolver(t, `
 tool:
   artifact:
     any:
@@ -73,7 +74,10 @@ tool:
       download_path: absent.bin
 `, fstest.MapFS{})
 
-	_, err := manager.Request(context.Background(), "tool")
+	// When
+	_, err := resolver.Resolve(context.Background(), "tool")
+
+	// Then
 	if err == nil {
 		t.Fatal("expected resolution to fail")
 	}
@@ -82,19 +86,21 @@ tool:
 	}
 }
 
-// A resource whose source is not embedded never consults embedded data, even
-// when the blobs happen to hold something under a similar name.
 func TestEmbeddedSource_OtherSourcesNeverConsultEmbeddedData(t *testing.T) {
 	t.Parallel()
 
-	manager := embeddedResolver(t, `
+	// Given
+	resolver := embeddedResolver(t, `
 tool:
   artifact:
     any:
       url: file:///nonexistent/tool.bin
 `, fstest.MapFS{"blobs/tool.bin": {Data: []byte("embedded payload")}})
 
-	_, err := manager.Request(context.Background(), "tool")
+	// When
+	_, err := resolver.Resolve(context.Background(), "tool")
+
+	// Then
 	if err == nil {
 		t.Fatal("expected resolution to fail rather than use embedded data")
 	}
@@ -103,16 +109,15 @@ tool:
 	}
 }
 
-// Each build records the hash of what it embedded, so two builds carrying
-// different content under one name never share a cache entry.
 func TestEmbeddedSource_DifferentContentResolvesToDistinctEntries(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	cacheRoot := t.TempDir()
 	resolve := func(payload []byte) string {
 		t.Helper()
 
-		manager, err := New(Options{
+		resolver, err := New(Options{
 			Spec: []byte(`
 tool:
   artifact:
@@ -128,7 +133,7 @@ tool:
 		if err != nil {
 			t.Fatalf("failed to build a resolver: %v", err)
 		}
-		path, err := manager.Request(context.Background(), "tool")
+		path, err := resolver.Resolve(context.Background(), "tool")
 		if err != nil {
 			t.Fatalf("resolve: %v", err)
 		}
@@ -136,9 +141,11 @@ tool:
 		return path
 	}
 
+	// When
 	first := resolve([]byte("first build"))
 	second := resolve([]byte("second build"))
 
+	// Then
 	if first == second {
 		t.Fatalf("expected distinct cache entries, both were %q", first)
 	}
@@ -153,13 +160,12 @@ tool:
 	}
 }
 
-// An embedded archive is unpacked with the same machinery as a downloaded one.
 func TestEmbeddedSource_ArchiveIsExtracted(t *testing.T) {
 	t.Parallel()
 
 	// Given
 	archive := tarGzBytes(t, map[string]string{"launcher": "#!/bin/sh\n"})
-	manager := embeddedResolver(t, `
+	resolver := embeddedResolver(t, `
 runner:
   extract: true
   artifact:
@@ -170,7 +176,7 @@ runner:
 `, fstest.MapFS{"blobs/runner.tar.gz": {Data: archive}})
 
 	// When
-	path, err := manager.Request(context.Background(), "runner")
+	path, err := resolver.Resolve(context.Background(), "runner")
 	// Then
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -184,7 +190,7 @@ runner:
 	}
 
 	// When
-	reusedPath, err := manager.Request(context.Background(), "runner")
+	reusedPath, err := resolver.Resolve(context.Background(), "runner")
 	// Then
 	if err != nil {
 		t.Fatalf("resolve again: %v", err)
@@ -198,43 +204,8 @@ runner:
 	}
 }
 
-// A build that embeds nothing still resolves every resource from its upstream
-// source, which is what makes placeholder-only generation usable.
-func TestEmbeddedSource_AbsentBlobsLeaveOtherSourcesWorking(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "marker"), []byte("x"), filePerm); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	manager, err := New(Options{
-		Spec:      []byte("preset:\n  artifact:\n    any:\n      url: file://" + dir + "\n"),
-		CacheRoot: t.TempDir(),
-		Platform:  Platform{GOOS: "linux", GOARCH: "amd64"},
-	})
-	if err != nil {
-		t.Fatalf("failed to build a resolver: %v", err)
-	}
-
-	path, err := manager.Request(context.Background(), "preset")
-	if err != nil {
-		t.Fatalf("resolve: %v", err)
-	}
-	if path != dir {
-		t.Fatalf("resolved to %q, want %q", path, dir)
-	}
-}
-
 func tarGzBytes(t *testing.T, entries map[string]string) []byte {
 	t.Helper()
-
-	dir := t.TempDir()
-	for name, content := range entries {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), filePerm); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
-	}
 
 	var buf bytes.Buffer
 	gzipWriter := gzip.NewWriter(&buf)

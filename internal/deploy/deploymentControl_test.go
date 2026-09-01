@@ -448,7 +448,7 @@ func TestWorkflowStatePermitsStop_GuidesForInitializedDeployment(t *testing.T) {
 // writeFakeStoppedRunner builds a Manager whose runner reports a runtime that
 // is not running, both directly and through the Podman container probe the
 // host runtimes use.
-func writeFakeStoppedRunner(t *testing.T) *resource.Manager {
+func writeFakeStoppedRunner(t *testing.T) *resource.Resolver {
 	t.Helper()
 
 	script := "#!/bin/sh\n" +
@@ -459,7 +459,7 @@ func writeFakeStoppedRunner(t *testing.T) *resource.Manager {
 		"fi\n" +
 		"exit 1\n"
 
-	return newTestManagerForRunner(t, []byte(script))
+	return newTestResolverForRunner(t, []byte(script))
 }
 
 func TestRecordLifecycleFailureRestoresPriorStateWhenRuntimeStopped(t *testing.T) {

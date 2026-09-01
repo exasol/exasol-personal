@@ -80,10 +80,17 @@ func newGenerator(t *testing.T, spec resource.ResourceSpec, skipEmbed bool) *gen
 		t.Fatalf("create platform dir: %v", err)
 	}
 
+	resolver, err := resource.New(resource.Options{
+		Definitions: spec,
+		CacheRoot:   cacheRoot,
+		Platform:    resource.Platform{GOOS: "linux", GOARCH: "amd64"},
+	})
+	if err != nil {
+		t.Fatalf("create resolver: %v", err)
+	}
+
 	return &generator{
-		manager: resource.NewResourceManagerForPlatform(
-			spec, cacheRoot, "linux", "amd64",
-		),
+		resolver:    resolver,
 		platformDir: platformDir,
 		goos:        "linux",
 		goarch:      "amd64",
@@ -177,10 +184,14 @@ func archiveSpec(t *testing.T, embed resource.EmbedMode) (resource.ResourceSpec,
 func TestGenerate_ResolvedSpecCarriesNoBuildDirectives(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := archiveSpec(t, resource.EmbedAlways)
 	g := newGenerator(t, spec, false)
+
+	// When
 	generateSpec(t, g, spec)
 
+	// Then
 	raw, err := os.ReadFile(filepath.Join(g.platformDir, resolvedSpecName))
 	if err != nil {
 		t.Fatalf("read resolved spec: %v", err)
@@ -195,10 +206,14 @@ func TestGenerate_ResolvedSpecCarriesNoBuildDirectives(t *testing.T) {
 func TestGenerate_EmbeddedResourcePointsAtEmbeddedData(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, payload := archiveSpec(t, resource.EmbedAlways)
 	g := newGenerator(t, spec, false)
+
+	// When
 	resolved := generateSpec(t, g, spec)
 
+	// Then
 	artifact := onlyArtifact(t, resolved["tool"])
 	if !strings.HasPrefix(artifact.URL, resource.EmbeddedURLScheme) {
 		t.Fatalf("expected an embedded source, got %q", artifact.URL)
@@ -217,10 +232,14 @@ func TestGenerate_EmbeddedResourcePointsAtEmbeddedData(t *testing.T) {
 func TestGenerate_UnembeddedResourcePointsUpstream(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := archiveSpec(t, resource.EmbedNever)
 	g := newGenerator(t, spec, false)
+
+	// When
 	resolved := generateSpec(t, g, spec)
 
+	// Then
 	artifact := onlyArtifact(t, resolved["tool"])
 	if !strings.HasPrefix(artifact.URL, "http://") {
 		t.Fatalf("expected the upstream source, got %q", artifact.URL)
@@ -235,10 +254,14 @@ func TestGenerate_UnembeddedResourcePointsUpstream(t *testing.T) {
 func TestGenerate_BlobKeepsItsSourceExtension(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := archiveSpec(t, resource.EmbedAlways)
 	g := newGenerator(t, spec, false)
+
+	// When
 	resolved := generateSpec(t, g, spec)
 
+	// Then
 	artifact := onlyArtifact(t, resolved["tool"])
 	if !strings.HasSuffix(artifact.URL, ".tar.gz") {
 		t.Fatalf("expected the blob to keep its extension, got %q", artifact.URL)
@@ -250,6 +273,7 @@ func TestGenerate_BlobKeepsItsSourceExtension(t *testing.T) {
 func TestGenerate_RejectsRelativeLocalLocationThatIsNotEmbedded(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec := resource.ResourceSpec{
 		"preset": {
 			Artifact: map[string]resource.ArtifactSpec{"any": {URL: "assets/infrastructure"}},
@@ -257,7 +281,10 @@ func TestGenerate_RejectsRelativeLocalLocationThatIsNotEmbedded(t *testing.T) {
 	}
 	g := newGenerator(t, spec, false)
 
+	// When
 	err := g.generate(context.Background(), spec)
+
+	// Then
 	if err == nil {
 		t.Fatal("expected generation to fail")
 	}
@@ -269,6 +296,7 @@ func TestGenerate_RejectsRelativeLocalLocationThatIsNotEmbedded(t *testing.T) {
 func TestGenerate_NoDataForUndeclaredPlatform(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec := resource.ResourceSpec{
 		"mac-only": {
 			Embed: resource.EmbedAlways,
@@ -278,8 +306,11 @@ func TestGenerate_NoDataForUndeclaredPlatform(t *testing.T) {
 		},
 	}
 	g := newGenerator(t, spec, false)
+
+	// When
 	resolved := generateSpec(t, g, spec)
 
+	// Then
 	if _, ok := resolved["mac-only"]; ok {
 		t.Fatal("expected no entry for a platform the resource does not declare")
 	}
@@ -293,10 +324,14 @@ func TestGenerate_NoDataForUndeclaredPlatform(t *testing.T) {
 func TestGenerate_SkipEmbedPointsUpstreamInsteadOfEmbedding(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := archiveSpec(t, resource.EmbedDefault)
 	g := newGenerator(t, spec, true)
+
+	// When
 	resolved := generateSpec(t, g, spec)
 
+	// Then
 	artifact := onlyArtifact(t, resolved["tool"])
 	if !strings.HasPrefix(artifact.URL, "http://") {
 		t.Fatalf("expected the upstream source, got %q", artifact.URL)
@@ -309,10 +344,14 @@ func TestGenerate_SkipEmbedPointsUpstreamInsteadOfEmbedding(t *testing.T) {
 func TestGenerate_SkipEmbedStillEmbedsWhenAlways(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := archiveSpec(t, resource.EmbedAlways)
 	g := newGenerator(t, spec, true)
+
+	// When
 	resolved := generateSpec(t, g, spec)
 
+	// Then
 	artifact := onlyArtifact(t, resolved["tool"])
 	if !strings.HasPrefix(artifact.URL, resource.EmbeddedURLScheme) {
 		t.Fatalf("expected an embedded source, got %q", artifact.URL)
@@ -324,10 +363,14 @@ func TestGenerate_SkipEmbedStillEmbedsWhenAlways(t *testing.T) {
 func TestGenerate_PrunesDataForAResourceNoLongerDeclared(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := archiveSpec(t, resource.EmbedAlways)
 	g := newGenerator(t, spec, false)
+
+	// When
 	generateSpec(t, g, spec)
 
+	// Then
 	if len(platformFiles(t, g)) != 2 {
 		t.Fatalf("expected a blob and a spec, got %v", platformFiles(t, g))
 	}
@@ -342,12 +385,16 @@ func TestGenerate_PrunesDataForAResourceNoLongerDeclared(t *testing.T) {
 func TestGenerate_PrunesDataSkippedByPlaceholderOnlyMode(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := archiveSpec(t, resource.EmbedDefault)
 	g := newGenerator(t, spec, false)
-	generateSpec(t, g, spec)
 
+	// When
+	generateSpec(t, g, spec)
 	g.skipEmbed = true
 	generateSpec(t, g, spec)
+
+	// Then
 
 	if got := platformFiles(t, g); !slices.Equal(got, []string{resolvedSpecName}) {
 		t.Fatalf("expected the skipped resource's data to be pruned, got %v", got)
@@ -358,6 +405,7 @@ func TestGenerate_PrunesDataSkippedByPlaceholderOnlyMode(t *testing.T) {
 func TestGenerate_PruningIsConfinedToTheTargetPlatform(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := archiveSpec(t, resource.EmbedAlways)
 	g := newGenerator(t, spec, false)
 
@@ -370,8 +418,10 @@ func TestGenerate_PruningIsConfinedToTheTargetPlatform(t *testing.T) {
 		t.Fatalf("write other platform spec: %v", err)
 	}
 
+	// When
 	generateSpec(t, g, spec)
 
+	// Then
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatalf("expected the other platform's data to survive, got %v", err)
 	}
@@ -382,6 +432,7 @@ func TestGenerate_PruningIsConfinedToTheTargetPlatform(t *testing.T) {
 func TestGenerate_KeepsTheTrackedGitignore(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := archiveSpec(t, resource.EmbedAlways)
 	g := newGenerator(t, spec, false)
 	ignore := filepath.Join(g.platformDir, gitignoreName)
@@ -389,14 +440,16 @@ func TestGenerate_KeepsTheTrackedGitignore(t *testing.T) {
 		t.Fatalf("write gitignore: %v", err)
 	}
 
+	// When
 	generateSpec(t, g, spec)
 
+	// Then
 	if _, err := os.Stat(ignore); err != nil {
 		t.Fatalf("expected .gitignore to survive pruning, got %v", err)
 	}
 }
 
-func globSpec(t *testing.T, pattern string) (resource.ResourceSpec, string) {
+func globSpec(t *testing.T, pattern resource.GlobPattern) (resource.ResourceSpec, string) {
 	t.Helper()
 
 	srcDir := t.TempDir()
@@ -423,15 +476,35 @@ func globSpec(t *testing.T, pattern string) (resource.ResourceSpec, string) {
 	}, srcDir
 }
 
+func TestGenerate_GlobMatchingNothingFailsGeneration(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	spec, _ := globSpec(t, "nothing-matches-this/*")
+	g := newGenerator(t, spec, false)
+
+	// When
+	err := g.generate(context.Background(), spec)
+
+	// Then
+	if err == nil || !strings.Contains(err.Error(), "matched nothing") {
+		t.Fatalf("expected a pattern matching nothing to fail generation, got %v", err)
+	}
+}
+
 // A glob is matched once, at build time, and each match becomes a resource in
 // its own right; the group itself never reaches a build.
 func TestGenerate_GlobExpandsIntoOneResourcePerMatch(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := globSpec(t, "*")
 	g := newGenerator(t, spec, false)
+
+	// When
 	resolved := generateSpec(t, g, spec)
 
+	// Then
 	for _, want := range []string{"presets/aws", "presets/azure", "presets/README.md"} {
 		if _, ok := resolved[want]; !ok {
 			t.Fatalf("expected %q among %v", want, slices.Sorted(maps(resolved)))
@@ -478,7 +551,7 @@ func TestGenerate_GlobMatchesFilesAndDirectoriesAlike(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal runtime spec: %v", err)
 	}
-	runtimeManager, err := resource.New(resource.Options{
+	runtimeResolver, err := resource.New(resource.Options{
 		Spec:      rawSpec,
 		Blobs:     fstest.MapFS{blobPath: {Data: blob}},
 		CacheRoot: t.TempDir(),
@@ -487,7 +560,7 @@ func TestGenerate_GlobMatchesFilesAndDirectoriesAlike(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create runtime resolver: %v", err)
 	}
-	resolvedPath, err := runtimeManager.Request(context.Background(), "presets/README.md")
+	resolvedPath, err := runtimeResolver.Resolve(context.Background(), "presets/README.md")
 	if err != nil {
 		t.Fatalf("resolve embedded file member: %v", err)
 	}
@@ -532,7 +605,7 @@ func TestGenerate_UnembeddedNestedGlobPreservesFullMatchedSubpath(t *testing.T) 
 	if err != nil {
 		t.Fatalf("marshal runtime spec: %v", err)
 	}
-	runtimeManager, err := resource.New(resource.Options{
+	runtimeResolver, err := resource.New(resource.Options{
 		Spec:      rawSpec,
 		CacheRoot: t.TempDir(),
 		Platform:  resource.Platform{GOOS: "linux", GOARCH: "amd64"},
@@ -540,7 +613,7 @@ func TestGenerate_UnembeddedNestedGlobPreservesFullMatchedSubpath(t *testing.T) 
 	if err != nil {
 		t.Fatalf("create runtime resolver: %v", err)
 	}
-	resolvedPath, err := runtimeManager.Request(context.Background(), "presets/aws")
+	resolvedPath, err := runtimeResolver.Resolve(context.Background(), "presets/aws")
 	if err != nil {
 		t.Fatalf("resolve upstream member: %v", err)
 	}
@@ -550,16 +623,50 @@ func TestGenerate_UnembeddedNestedGlobPreservesFullMatchedSubpath(t *testing.T) 
 	}
 }
 
-func TestGenerate_GlobRejectsAnEmptyPattern(t *testing.T) {
+func TestGenerate_GlobUsesDownloadPathToSelectExtractor(t *testing.T) {
 	t.Parallel()
 
-	spec, srcDir := globSpec(t, "")
-	// An empty pattern is indistinguishable from no glob at all in the struct,
-	// so drive the matcher directly.
-	if _, err := globMatches(srcDir, ""); err == nil {
+	// Given
+	archive := zipFixtureBytes(t, map[string]string{"aws/main.tf": "aws"})
+	server := newFixtureServer(t, "download", archive)
+	spec := resource.ResourceSpec{
+		"presets": {
+			Extract: true,
+			Embed:   resource.EmbedAlways,
+			Glob:    "*",
+			Artifact: map[string]resource.ArtifactSpec{
+				"any": {
+					URL:          server.URL + "/download",
+					Sha256:       sha256Hex(archive),
+					DownloadPath: "presets.zip",
+				},
+			},
+		},
+	}
+	generator := newGenerator(t, spec, false)
+
+	// When
+	resolved := generateSpec(t, generator, spec)
+
+	// Then
+	if _, ok := resolved["presets/aws"]; !ok {
+		t.Fatalf("expected presets/aws among %v", slices.Sorted(maps(resolved)))
+	}
+}
+
+func TestGlobMatches_RejectsAnEmptyPattern(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	srcDir := t.TempDir()
+
+	// When
+	_, err := globMatches(srcDir, "")
+
+	// Then
+	if err == nil {
 		t.Fatal("expected an empty pattern to be rejected")
 	}
-	_ = spec
 }
 
 // A clone's metadata directory would otherwise match a top-level pattern like
@@ -567,6 +674,7 @@ func TestGenerate_GlobRejectsAnEmptyPattern(t *testing.T) {
 func TestGlobMatches_ExcludesRepositoryMetadata(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	srcDir := t.TempDir()
 	for _, name := range []string{".git", "aws"} {
 		if err := os.MkdirAll(filepath.Join(srcDir, name), dirPerm); err != nil {
@@ -574,10 +682,13 @@ func TestGlobMatches_ExcludesRepositoryMetadata(t *testing.T) {
 		}
 	}
 
+	// When
 	matches, err := globMatches(srcDir, "*")
 	if err != nil {
 		t.Fatalf("glob: %v", err)
 	}
+
+	// Then
 	if _, ok := matches[".git"]; ok {
 		t.Fatal("expected repository metadata to be excluded")
 	}
@@ -611,13 +722,17 @@ func TestGlobMatches_RejectsMatchesSharingAMemberName(t *testing.T) {
 func TestGenerate_IdenticalContentProducesIdenticalIdentity(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec, _ := globSpec(t, "*")
 
 	first := newGenerator(t, spec, false)
 	second := newGenerator(t, spec, false)
+
+	// When
 	firstSpec := generateSpec(t, first, spec)
 	secondSpec := generateSpec(t, second, spec)
 
+	// Then
 	firstHash := onlyArtifact(t, firstSpec["presets/aws"]).Sha256
 	secondHash := onlyArtifact(t, secondSpec["presets/aws"]).Sha256
 	if firstHash != secondHash {
@@ -630,6 +745,7 @@ func TestGenerate_IdenticalContentProducesIdenticalIdentity(t *testing.T) {
 func TestGenerate_RealPresetDirectoriesExpandToTheirMembers(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatalf("repo root: %v", err)
@@ -638,11 +754,14 @@ func TestGenerate_RealPresetDirectoriesExpandToTheirMembers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse authoring spec: %v", err)
 	}
-	spec = resolveRelativeLocalArtifacts(root, spec)
 
+	spec = resolveRelativeLocalArtifacts(root, spec)
 	g := newGenerator(t, spec, true)
+
+	// When
 	resolved := generateSpec(t, g, spec)
 
+	// Then
 	entries, err := os.ReadDir(filepath.Join(root, "assets", "infrastructure"))
 	if err != nil {
 		t.Fatalf("read preset directories: %v", err)
@@ -669,14 +788,17 @@ func maps(spec resource.ResourceSpec) func(func(string) bool) {
 func TestResolveRelativeLocalArtifacts_IsIndependentOfWorkingDirectory(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	spec := resource.ResourceSpec{
 		"preset": {
 			Artifact: map[string]resource.ArtifactSpec{"any": {URL: "assets/infrastructure"}},
 		},
 	}
 
+	// When
 	resolved := resolveRelativeLocalArtifacts("/repo", spec)
 
+	// Then
 	got := resolved["preset"].Artifact["any"].URL
 	if want := resource.FileURLScheme + filepath.Join("/repo", "assets/infrastructure"); got != want {
 		t.Fatalf("resolved URL = %q, want %q", got, want)

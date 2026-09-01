@@ -5,24 +5,11 @@
 
 package embedded
 
-import (
-	"embed"
-	"io/fs"
-)
+import "embed"
 
 // all: includes the tracked .gitignore, keeping empty output embeddable.
 //
 //go:embed all:data/windows_amd64
 var platform embed.FS
 
-// //go:embed requires a package variable, so derived views are initialized here.
-//
-//nolint:gochecknoinits
-func init() {
-	sub, err := fs.Sub(platform, "data/windows_amd64")
-	if err != nil {
-		panic(err)
-	}
-	Blobs = sub
-	ResolvedSpec, _ = fs.ReadFile(sub, resolvedSpecName)
-}
+const platformDir = "data/windows_amd64"

@@ -72,9 +72,9 @@ var tofuBackendDescriptor = backendDescriptor{
 		_ context.Context,
 		deployment config.DeploymentDir,
 		manifest *presets.InfrastructureManifest,
-		manager *resource.Manager,
+		resolver *resource.Resolver,
 	) (deploymentBackend, error) {
-		return newTofuBackend(deployment, manifest, manager), nil
+		return newTofuBackend(deployment, manifest, resolver), nil
 	},
 	presetConfigVariables: tofuPresetConfigVariables,
 }
@@ -94,11 +94,11 @@ func tofuPresetConfigVariables(
 func newTofuBackend(
 	deployment config.DeploymentDir,
 	manifest *presets.InfrastructureManifest,
-	manager *resource.Manager,
+	resolver *resource.Resolver,
 ) *tofuBackend {
 	b := &tofuBackend{deployment: deployment}
 	if manifest != nil && manifest.Tofu != nil {
-		b.cfg = tofu.NewTofuConfigFromDeployment(deployment.Root(), *manifest.Tofu, manager)
+		b.cfg = tofu.NewTofuConfigFromDeployment(deployment.Root(), *manifest.Tofu, resolver)
 	}
 
 	return b

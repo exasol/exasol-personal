@@ -205,17 +205,15 @@ func Execute() error {
 	registerLogLevelFlag(rootCmd, commonFlags)
 	registerAutoApproveFlag(rootCmd, rootOpts)
 
-	// One resource manager for the whole process, attached to the root
-	// context so every command reaches it via cmd.Context() instead of each
-	// building (and caching against) its own.
-	manager, err := resource.New(resource.Options{
-		Spec:  embedded.ResolvedSpec,
-		Blobs: embedded.Blobs,
+	// Sharing one resolver keeps command caches coherent.
+	resolver, err := resource.New(resource.Options{
+		Spec:  embedded.ResolvedSpec(),
+		Blobs: embedded.Blobs(),
 	})
 	if err != nil {
 		return err
 	}
-	ctx := resource.NewContext(context.Background(), manager)
+	ctx := resource.NewContext(context.Background(), resolver)
 
 	// Flag pre-registration below reads an existing deployment's manifest, so
 	// migration has to finish first or the first run after upgrading resolves
