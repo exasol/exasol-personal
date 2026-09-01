@@ -22,6 +22,8 @@ import (
 
 type DockerSource struct{}
 
+const containerImageFileName = "image.tar"
+
 func (*DockerSource) Handles(loc Locator) bool {
 	return strings.HasPrefix(loc.URL, "docker://") || strings.HasPrefix(loc.URL, "oci:") ||
 		strings.HasPrefix(loc.URL, "oci-archive:")

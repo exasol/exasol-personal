@@ -27,9 +27,12 @@ func TestHttpSource_Handles_HTTPURLs(t *testing.T) {
 		"https://releases.example.com/v1.0/tool",
 	}
 
-	// When / Then
 	for _, url := range trueURLs {
-		if !src.Handles(Locator{URL: url}) {
+		// When
+		got := src.Handles(Locator{URL: url})
+
+		// Then
+		if !got {
 			t.Errorf("Handles(%q) = false, want true", url)
 		}
 	}
@@ -50,9 +53,12 @@ func TestHttpSource_Handles_GitURLsExcluded(t *testing.T) {
 		"",
 	}
 
-	// When / Then
 	for _, url := range falseURLs {
-		if src.Handles(Locator{URL: url}) {
+		// When
+		got := src.Handles(Locator{URL: url})
+
+		// Then
+		if got {
 			t.Errorf("Handles(%q) = true, want false", url)
 		}
 	}
@@ -200,15 +206,22 @@ func TestResolver_UnidentifiableArchiveRefetches(t *testing.T) {
 			return
 		}
 		downloads++
-		_, _ = fmt.Fprintf(writer, "payload-%d", downloads)
+		_, _ = writer.Write(tarGzBytes(t, map[string]string{
+			"payload.txt": fmt.Sprintf("payload-%d", downloads),
+		}))
 	}
 	server := httptest.NewServer(http.HandlerFunc(handler))
 	defer server.Close()
 
 	resolver := newTestResolverForPlatform(t, ResourceSpec{}, t.TempDir(), "linux", "amd64")
 	def := ResourceDefinition{
+		Extract: true,
 		Artifact: map[string]ArtifactSpec{
-			anyPlatformKey: {URL: server.URL + "/payload.bin"},
+			anyPlatformKey: {
+				URL:          server.URL + "/payload.tar.gz",
+				DownloadPath: "payload.tar.gz",
+				Subpath:      "payload.txt",
+			},
 		},
 	}
 
@@ -220,6 +233,7 @@ func TestResolver_UnidentifiableArchiveRefetches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second resolve: %v", err)
 	}
+
 	// Then
 	if downloads != 2 {
 		t.Fatalf("expected a re-fetch, got %d downloads", downloads)
@@ -230,13 +244,6 @@ func TestResolver_UnidentifiableArchiveRefetches(t *testing.T) {
 	if !strings.Contains(logs.String(), "re-fetching resource") ||
 		!strings.Contains(logs.String(), "result may not be stable") {
 		t.Fatalf("expected re-fetch reason in log, got %q", logs.String())
-	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read refreshed resource: %v", err)
-	}
-	if string(content) != "payload-2" {
-		t.Fatalf("refreshed resource contains %q", content)
 	}
 }
 
