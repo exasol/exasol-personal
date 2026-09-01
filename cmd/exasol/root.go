@@ -197,6 +197,9 @@ func addHelpFlag(cmd *cobra.Command) {
 }
 
 func Execute() error {
+	// Preset resolution before Cobra parses the arguments runs again afterwards,
+	// once logging honors the selected level and format.
+	slog.SetDefault(slog.New(slog.DiscardHandler))
 	resetTerminalMessages()
 	postSuccessVersionCheckCommand = nil
 	registerLogLevelFlag(rootCmd, commonFlags)
