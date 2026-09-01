@@ -13,16 +13,19 @@ Notable user-facing changes to Exasol Personal are documented here.
   it this way; passwords passed as environment variables remain visible to container inspection.
   A sidecar enabled from an earlier catalog template adopts a newer one after
   `exasol sidecar disable <name> --remove` and `exasol sidecar enable <name>`.
-- Presets can include a `resources.yaml` file. Its resources are available only
-  while that preset is evaluated, override launcher resources with the same
-  name, and resolve relative local paths from the preset directory. A local
-  resource is identified by the file's own state, so declaring a `sha256` for
-  one is reported as a configuration error, as is any field the launcher does
-  not define.
+- Presets can include a `resources.yaml` file. Its resources override launcher
+  resources with the same name, for every command on the deployment in the case
+  of an infrastructure preset, and resolve relative local paths from the preset
+  directory. A `resources.yaml` that is not valid, for example because it
+  declares a `sha256` for a local resource or a field the launcher does not
+  define, is ignored with a warning.
+- `git+https://`, `git+http://`, `git+ssh://`, and `git+file://` locations are
+  git repositories with or without a `.git` suffix.
 
 ### Changed
 
-- The resource cache of an earlier version is discarded on first use, so its resources are downloaded again when next needed.
+- The resource cache of an earlier version is deleted at startup with a message, so its resources are downloaded again when next needed.
+- A resource no longer needs a `sha256`. The build warns about each resource that is not pinned to fixed content, and a container image is pinned by the digest in its reference instead of a `sha256`.
 - Preset arguments now match built-in preset names before locations. An unknown plain name lists the available presets; use a path-like argument or URI to resolve an external preset location.
 - An `@` in a non-git preset URI is now part of the location instead of being rejected as a misplaced revision specifier, so a path or URL that genuinely contains one resolves. `exasol init https://example.com/preset.tar.gz@v1.0.0` now reports that it could not fetch that address rather than that `@ref` is only valid on git URLs.
 
@@ -41,7 +44,8 @@ Notable user-facing changes to Exasol Personal are documented here.
 
 ### Breaking Changes
 
-- Resources are now cached by content, so one copy serves every resource that resolves to it. `exasol cache list` and `exasol diag cache` therefore report the resources sharing an entry instead of a single resource and platform, and show one entry path. With `--json`, the `resourceId`, `platform`, `artifactPath`, and `resolvedPath` fields are replaced by `resourceIds`, `identity`, and `path`.
+- Resources are now cached by content, so one copy serves every resource with the same location and content. `exasol cache list` and `exasol diag cache` therefore report the resources sharing an entry instead of a single resource and platform, and show each entry path relative to the cache root, which they print once as `Cache root:`. In `exasol cache list --json`, the `resourceId`, `platform`, `artifactPath`, and `resolvedPath` fields are replaced by `resourceIds`, `identity`, and `path`, and `sha256` is `null` for a resource declared without one.
+- An earlier version cannot read the new resource cache. To go back to one, run `exasol cache clean --all` with that version first.
 - Renamed `exasol cache clean --partial-downloads` to `exasol cache clean --incomplete`, and it now removes entries left behind by an interrupted operation. The previous flag targeted a location nothing wrote to, so it never reclaimed anything.
 
 ## 2.5.0 - 2026-11-18

@@ -255,6 +255,12 @@ The deployment directory is the central artifact containing everything needed to
 
 Launcher-managed resources are resolved on demand and stored in a per-user cache so they can be reused across deployments. Cache metadata records source information, validation data, size, and last-use timestamps; cleanup uses the launcher cache retention configuration, with a built-in default when no user configuration exists.
 
+The build resolves the launcher resource specification for its target platform and
+embeds only the referenced blobs. A `glob` resource expands during generation
+into independently resolvable `<group>/<member>` resources. Presets may carry a
+resource specification of their own; it forms a temporary layer over launcher
+resources while that preset is evaluated.
+
 Users can inspect and maintain the cache with `exasol cache list`, `exasol cache clean`, `exasol cache clean --invalid`, `exasol cache clean --incomplete`, `exasol cache clean --all`, `exasol cache unlock`, and `exasol diag cache`. Diagnostics are read-only and include cache, lock, metadata, and checksum state.
 
 **Key characteristics:**

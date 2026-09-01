@@ -324,10 +324,11 @@ The launcher classifies a preset argument as external when it begins with a URI 
 | `http://host/repo.git` | Git repository |
 | `git://host/repo.git` | Git repository |
 | `git@host:path.git` | Git repository via SSH |
+| `git+https://host/repo`, `git+http://host/repo`, `git+ssh://user@host/repo`, `git+file:///path` | Git repository, with or without a `.git` suffix |
 | `https://host/archive.tar.gz` | Remote archive |
 | `http://host/archive.tar.gz` | Remote archive |
 
-Arguments that do not start with a URI scheme (no `://` or `git@`) are matched against embedded preset names first, then treated as filesystem paths.
+An argument without a URI scheme is a built-in preset name. A local directory is written as a path, such as `./my-preset` or `/home/user/my-preset`, so a bare name never refers to a directory.
 
 ### Git repositories
 
@@ -341,7 +342,7 @@ exasol install git@github.com:org/infra-preset.git@main
 
 **Ref resolution** — Before cloning, the launcher lists the remote references to resolve the ref to a commit hash. The commit hash is used as the cache identity: clones at the same commit are reused; a new commit triggers a fresh shallow clone.
 
-**SSH authentication** — `git@` URLs authenticate via the SSH agent (`SSH_AUTH_SOCK`). If the SSH agent is not available, the launcher returns an error; key files are not used as a fallback.
+**SSH authentication**: `git@` and `git+ssh://` URLs authenticate via the SSH agent (`SSH_AUTH_SOCK`). If the SSH agent is not available, the launcher returns an error; key files are not used as a fallback.
 
 **`@ref` syntax**: Refs can be branch names, tag names, or full commit SHAs, appended after the last `@`. For SCP-style `git@` URLs the ref follows the repository path (e.g. `git@github.com:org/repo.git@main`). A ref is only meaningful on a git source; an `@` in any other URI stays part of the location, so `https://example.com/preset.tar.gz@v1` is fetched under that exact name.
 
@@ -387,7 +388,7 @@ exasol install https://example.com/preset-v1.0.tar.gz
 exasol install https://example.com/preset.zip
 ```
 
-Because no checksum is supplied at the CLI level, the archive is re-downloaded on every run. The launcher logs a message explaining the re-fetch. To avoid repeated downloads, host the archive at a stable URL and consider pinning via a checksummed preset definition.
+No checksum is supplied at the CLI level, so the archive is cached as described in [Caching behavior](#caching-behavior): a server that sends a strong `ETag` lets the launcher reuse the cached copy until the entity tag changes.
 
 Supported archive formats: `.tar.gz`, `.tgz`, `.zip`.
 
@@ -397,7 +398,7 @@ Use `file://` to reference a local directory or archive with an explicit URI rat
 
 ```bash
 exasol install file:///home/user/my-preset-dir     # directory, used directly
-exasol install file:///home/user/preset.tar.gz     # archive, re-extracted every run
+exasol install file:///home/user/preset.tar.gz     # archive, re-extracted when it changes
 ```
 
 A `file://` URI pointing to a regular file that is not a supported archive format returns an error.
@@ -422,35 +423,43 @@ A preset can ship a `resources.yaml` beside its manifest to declare resources of
 its own, using the same format the launcher uses for its own resources:
 
 ```yaml
-my-tool:
+tofu:
   extract: true
   artifact:
     linux/amd64:
-      url: https://example.com/my-tool-linux-amd64.tar.gz
+      url: https://example.com/tofu-linux-amd64.tar.gz
       sha256: <checksum of that archive>
-      subpath: bin/my-tool
-my-template:
+      subpath: tofu
+exasol-nano-image:
   artifact:
     any:
-      url: ./templates/cluster.tftpl
+      url: ./images/nano.tar
 ```
+
+The launcher resolves the resources it needs by name, so a declaration takes
+effect when its name matches one of them. Templates and scripts cannot refer to
+a declared resource by name. The launcher declares its resources in
+`assets/resourcedata/resources.yaml`, and each preset phase resolves these:
+
+| Phase | Launcher resources |
+|---|---|
+| Infrastructure | `tofu`, `exasol-nano-image`, `exasol-local-runner` |
+| Installation | None |
 
 What applies to these declarations:
 
-- They are available only while that preset is being evaluated, and each preset
-  gets its own layer, so one preset never sees another's resources.
-- A name the launcher also declares resolves to the preset's version for the
-  duration of that evaluation, and to the launcher's own again afterwards. The
-  two never share a cached copy.
-- A relative local `url` resolves against the preset's own directory, so a
-  preset can address content it ships regardless of the working directory.
-- A local `url` takes no `sha256`: the file's own state identifies it, and
-  declaring a checksum is reported as a configuration error.
-- `embed` and `glob` are build-time directives. A preset that declares either
-  gets a warning naming the directive, and the resource still resolves from its
-  declared source.
-- Any field the launcher does not define is reported as an error rather than
-  ignored, so a typo surfaces instead of silently doing nothing.
+- An infrastructure preset's declarations apply to every command on its
+  deployment, an installation preset's to its install steps. One preset never
+  sees another's resources.
+- A relative local `url` resolves against the preset's own directory.
+- A `ref` selects a revision of a git repository, including a local one such as
+  `url: ./repo` with `ref: v1`. A container image names its tag or digest in
+  its reference instead.
+- `sha256` is optional. A local path, a git repository, and a container image
+  take none.
+- `embed` and `glob` are build-time directives and are ignored with a warning.
+- A `resources.yaml` that is not valid is ignored with a warning that names
+  the problem.
 
 ### Preset manifest verification
 
@@ -463,7 +472,7 @@ If the manifest is missing, the launcher reports an error before attempting any 
 
 ### Troubleshooting
 
-| Error | Cause | Fix |
+| Error or warning | Cause | Fix |
 |---|---|---|
 | `ref "X" not found` | Branch or tag does not exist in the remote | Check the ref name |
 | `no SSH credentials available for ... (SSH agent not running)` | SSH agent is not running | Start the SSH agent (`eval $(ssh-agent)` and `ssh-add`) |
