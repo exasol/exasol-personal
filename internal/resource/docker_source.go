@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	imgspecv1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -61,8 +60,6 @@ func (*DockerSource) Fetch(ctx context.Context, loc Locator, dstPath string) err
 	})
 	destroyErr := policyContext.Destroy()
 	if err := errors.Join(copyErr, destroyErr); err != nil {
-		_ = os.Remove(dstPath)
-
 		return fmt.Errorf("copy image to OCI archive: %w", err)
 	}
 	dockerManifest, err := dockerArchiveManifest(dstPath)
@@ -70,8 +67,6 @@ func (*DockerSource) Fetch(ctx context.Context, loc Locator, dstPath string) err
 		err = appendTarFile(dstPath, dockerArchiveManifestName, dockerManifest)
 	}
 	if err != nil {
-		_ = os.Remove(dstPath)
-
 		return fmt.Errorf("add Docker manifest to OCI archive: %w", err)
 	}
 
