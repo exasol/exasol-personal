@@ -5,6 +5,7 @@ package resource
 
 import (
 	"net/url"
+	"path/filepath"
 	"strings"
 )
 
@@ -90,4 +91,19 @@ func splitRef(rawURL string) (location, ref string) { //nolint:nonamedreturns
 	}
 
 	return location, ref
+}
+
+// ResolveLocalLocation resolves a relative local location against dir. The
+// scheme is kept as written: a plain path to a git working tree with a ref
+// resolves through git, and file:// would hand it to the file source.
+func ResolveLocalLocation(dir, location string) string {
+	path, hasScheme := strings.CutPrefix(location, FileURLScheme)
+	if filepath.IsAbs(path) {
+		return location
+	}
+	if hasScheme {
+		return FileURLScheme + filepath.Join(dir, path)
+	}
+
+	return filepath.Join(dir, path)
 }

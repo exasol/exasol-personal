@@ -171,6 +171,39 @@ infrastructure-presets/test:
 	}
 }
 
+func TestDeploymentResolver_AppliesInfrastructurePresetOverride(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	deployment := config.NewDeploymentDir(t.TempDir())
+	presetTool := filepath.Join(deployment.InfrastructureDir(), "tool")
+	if err := os.MkdirAll(presetTool, 0o700); err != nil {
+		t.Fatalf("create preset tool: %v", err)
+	}
+	writeTestFile(t, filepath.Join(deployment.InfrastructureDir(), "resources.yaml"), `
+tool:
+  artifact:
+    any:
+      url: ./tool`)
+	ctx := resourcetest.NewResolverContext(t, resource.ResourceSpec{
+		"tool": presetDefinition(t.TempDir()),
+	})
+
+	// When
+	resolver, err := deploymentResolver(ctx, deployment)
+	if err != nil {
+		t.Fatalf("derive deployment resolver: %v", err)
+	}
+	resolved, err := resolver.Resolve(ctx, "tool")
+	// Then
+	if err != nil {
+		t.Fatalf("resolve tool: %v", err)
+	}
+	if resolved != presetTool {
+		t.Fatalf("tool = %q, want preset override %q", resolved, presetTool)
+	}
+}
+
 func presetDefinition(dir string) resource.ResourceDefinition {
 	return resource.ResourceDefinition{Artifact: map[string]resource.ArtifactSpec{
 		"any": {URL: "file://" + dir},

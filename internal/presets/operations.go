@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,12 +44,39 @@ func ResourceContext(
 
 	spec, err := resource.ParseSpec(raw)
 	if err != nil {
-		return nil, "", fmt.Errorf(
-			"invalid resource specification for preset %q: %w", preset.Label(), err,
-		)
+		slog.Warn("ignoring invalid preset resource specification",
+			"preset", preset.Label(), "error", err)
+
+		return ctx, dir, nil
 	}
+	spec = normalizePresetResourceSpec(spec, dir, preset.Label())
 
 	return resource.NewContext(ctx, resource.FromContext(ctx).Layer(spec)), dir, nil
+}
+
+func normalizePresetResourceSpec(
+	spec resource.ResourceSpec,
+	dir, preset string,
+) resource.ResourceSpec {
+	for resourceID, definition := range spec {
+		if definition.Embed != resource.EmbedNever {
+			slog.Warn("ignoring preset resource directive", "directive", "embed", "preset", preset)
+			definition.Embed = resource.EmbedNever
+		}
+		if definition.Glob != "" {
+			slog.Warn("ignoring preset resource directive", "directive", "glob", "preset", preset)
+			definition.Glob = ""
+		}
+		for platform, artifact := range definition.Artifact {
+			if (resource.FileSource{}).Handles(artifact.Locator()) {
+				artifact.URL = resource.ResolveLocalLocation(dir, artifact.URL)
+				definition.Artifact[platform] = artifact
+			}
+		}
+		spec[resourceID] = definition
+	}
+
+	return spec
 }
 
 var (
@@ -78,7 +106,6 @@ func WriteDir(ctx context.Context, kind PresetKind, preset PresetRef, outDir str
 	return util.CopyDir(dir, outDir)
 }
 
-// WriteSharedDir materializes the deployment assets shared by every preset.
 func WriteSharedDir(ctx context.Context, outDir string) error {
 	path, err := resource.FromContext(ctx).Resolve(ctx, sharedAssetsResource)
 	if err != nil {

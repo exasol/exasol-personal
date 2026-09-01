@@ -24,6 +24,7 @@ type resolution struct {
 	downloadPath string
 	extract      bool
 	subpath      string
+	source       Source
 }
 
 func (*Resolver) newResolution(
@@ -102,14 +103,16 @@ func (r *Resolver) resolveArtifact(
 	descriptor Descriptor,
 	resourceID string,
 ) (string, error) {
+	// Rejects a misplaced ref even when a declared checksum skips the probe.
+	source, err := r.sourceFor(descriptor.Locator)
+	if err != nil {
+		return "", err
+	}
 	// Only a local probe can tell the resolver to bypass artifact storage.
-	var (
-		probe Probe
-		err   error
-	)
+	var probe Probe
 	if strings.TrimSpace(descriptor.Sha256) == "" ||
 		(FileSource{}).Handles(descriptor.Locator) {
-		probe, err = r.probeSource(ctx, descriptor.Locator)
+		probe, err = source.Probe(ctx, descriptor.Locator)
 		if err != nil {
 			return "", err
 		}
@@ -120,6 +123,7 @@ func (r *Resolver) resolveArtifact(
 	if err != nil {
 		return "", err
 	}
+	res.source = source
 
 	if res.local != "" && !res.extract {
 		return r.resolvedPath(res)
@@ -232,7 +236,7 @@ func (r *Resolver) materialize(
 	}
 	if needsFetch {
 		content = filepath.Join(stagingDir, res.downloadPath)
-		if err := r.fetch(ctx, descriptor, content); err != nil {
+		if err := r.fetch(ctx, res.source, descriptor, content); err != nil {
 			return "", errors.Join(fmt.Errorf("failed to fetch resource %q", resourceID), err)
 		}
 	}
@@ -296,12 +300,9 @@ func (r *Resolver) writeIndexAfterCleanup(index *cacheIndex) error {
 	return r.cache.writeIndex(*index)
 }
 
-func (r *Resolver) fetch(ctx context.Context, descriptor Descriptor, fetchPath string) error {
-	source, err := r.sourceFor(descriptor.Locator)
-	if err != nil {
-		return err
-	}
-
+func (*Resolver) fetch(
+	ctx context.Context, source Source, descriptor Descriptor, fetchPath string,
+) error {
 	if err := os.MkdirAll(filepath.Dir(fetchPath), dirPerm); err != nil {
 		return err
 	}
