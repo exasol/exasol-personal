@@ -303,7 +303,7 @@ The temporary legacy layout compatibility has a [removal checklist](launcher-pat
 
 **OpenTofu binary not found:**
 - OpenTofu is resolved at runtime through the per-user resource cache.
-- Use `exasol diag cache` to inspect cache state, `exasol cache clean --invalid` to remove artifacts that fail integrity checks, and `exasol cache clean --partial-downloads` to remove interrupted downloads.
+- Use `exasol diag cache` to inspect cache state, `exasol cache clean --invalid` to remove artifacts that fail integrity checks, and `exasol cache clean --incomplete` to remove interrupted downloads.
 - For direct tofu invocations in development workflows, use `task fmt-terraform` or `go run ./tools/tofu/main.go ...`.
 
 **Windows fails with `tofu init -lockfile=readonly` due to missing hashes in `.terraform.lock.hcl`:**
