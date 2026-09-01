@@ -759,7 +759,7 @@ func TestResolveRelativeLocalArtifacts_IsIndependentOfWorkingDirectory(t *testin
 
 	// Then
 	got := resolved["preset"].Artifact["any"].URL
-	if want := resource.FileURLScheme + filepath.Join("/repo", "assets/infrastructure"); got != want {
+	if want := filepath.Join("/repo", "assets/infrastructure"); got != want {
 		t.Fatalf("resolved URL = %q, want %q", got, want)
 	}
 }

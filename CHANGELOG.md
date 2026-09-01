@@ -13,6 +13,12 @@ Notable user-facing changes to Exasol Personal are documented here.
   it this way; passwords passed as environment variables remain visible to container inspection.
   A sidecar enabled from an earlier catalog template adopts a newer one after
   `exasol sidecar disable <name> --remove` and `exasol sidecar enable <name>`.
+- Presets can include a `resources.yaml` file. Its resources are available only
+  while that preset is evaluated, override launcher resources with the same
+  name, and resolve relative local paths from the preset directory. A local
+  resource is identified by the file's own state, so declaring a `sha256` for
+  one is reported as a configuration error, as is any field the launcher does
+  not define.
 
 ### Changed
 

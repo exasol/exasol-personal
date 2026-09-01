@@ -317,6 +317,31 @@ func TestResolver_Resolution_RejectsTraversalSubpath(t *testing.T) {
 	}
 }
 
+func TestResolver_RejectsARefOnASourceThatIsNotGit(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	resolver := newTestResolverForPlatform(t, ResourceSpec{}, t.TempDir(), "linux", "amd64")
+	dir := t.TempDir()
+
+	for _, url := range []string{
+		dir,
+		writeTarGzFixture(t, dir, "preset.tar.gz", "content"),
+		"https://example.com/preset.tar.gz",
+		"docker://docker.io/exasol/nano:1",
+	} {
+		// When
+		_, err := resolver.ResolveDescriptor(t.Context(), Descriptor{
+			Locator: Locator{URL: url, Ref: "v1"}, Sha256: "deadbeef",
+		})
+
+		// Then
+		if err == nil || !strings.Contains(err.Error(), "applies only to git repositories") {
+			t.Errorf("expected the ref on %s to be rejected, got %v", url, err)
+		}
+	}
+}
+
 func TestResolver_Resolution_SubpathsShareOneCacheEntry(t *testing.T) {
 	t.Parallel()
 
