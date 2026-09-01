@@ -66,12 +66,12 @@ var localBackendDescriptor = backendDescriptor{
 		_ context.Context,
 		deployment config.DeploymentDir,
 		manifest *presets.InfrastructureManifest,
-		manager *resource.Manager,
+		resolver *resource.Resolver,
 	) (deploymentBackend, error) {
 		backend := newLocalBackend(deployment, manifest, nil)
 		backend.newRuntime = func(ctx context.Context) (localruntime.Runtime, error) {
 			return newLocalRuntimeForPlatform(
-				ctx, deployment, backend.manifest, manager, runtime.GOOS, runtime.GOARCH,
+				ctx, deployment, backend.manifest, resolver, runtime.GOOS, runtime.GOARCH,
 				localruntime.DetectContainerEngine,
 			)
 		}

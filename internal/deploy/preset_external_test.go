@@ -62,13 +62,11 @@ func TestResolvePreset_LocalGitWorktreeWithRef(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("restore default branch: %v", err)
 	}
-	manager := resource.NewResourceManagerForPlatform(
-		resource.ResourceSpec{}, t.TempDir(), runtime.GOOS, runtime.GOARCH,
-	)
+	resolver := newPresetResolver(t)
 
 	// When
 	path, err := ResolvePreset(
-		context.Background(), manager, repoDir+"@feature", presets.PresetTypeInfrastructure,
+		context.Background(), resolver, repoDir+"@feature", presets.PresetTypeInfrastructure,
 	)
 	if err != nil {
 		t.Fatalf("resolve preset: %v", err)
@@ -84,27 +82,41 @@ func TestResolvePreset_LocalGitWorktreeWithRef(t *testing.T) {
 	}
 }
 
+func newPresetResolver(t *testing.T) *resource.Resolver {
+	t.Helper()
+
+	resolver, err := resource.New(resource.Options{
+		Definitions: resource.ResourceSpec{},
+		CacheRoot:   t.TempDir(),
+		Platform:    resource.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH},
+	})
+	if err != nil {
+		t.Fatalf("create resolver: %v", err)
+	}
+
+	return resolver
+}
+
 func TestResolvePreset_FileDirectory(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	presetDir := t.TempDir()
 	manifestPath := filepath.Join(presetDir, presets.InfrastructureManifestFilename)
 	if err := os.WriteFile(manifestPath, []byte("kind: infrastructure"), 0o600); err != nil {
 		t.Fatalf("failed to write manifest: %v", err)
 	}
 
-	manager := resource.NewResourceManagerForPlatform(
-		resource.ResourceSpec{},
-		t.TempDir(),
-		runtime.GOOS,
-		runtime.GOARCH,
-	)
+	resolver := newPresetResolver(t)
+
+	// When
 	path, err := ResolvePreset(
 		context.Background(),
-		manager,
+		resolver,
 		"file://"+presetDir,
 		presets.PresetTypeInfrastructure,
 	)
+	// Then
 	if err != nil {
 		t.Fatalf("expected resolution to succeed, got %v", err)
 	}
@@ -116,20 +128,20 @@ func TestResolvePreset_FileDirectory(t *testing.T) {
 func TestResolvePreset_FileDirectoryMissingManifestReturnsError(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	presetDir := t.TempDir()
 
-	manager := resource.NewResourceManagerForPlatform(
-		resource.ResourceSpec{},
-		t.TempDir(),
-		runtime.GOOS,
-		runtime.GOARCH,
-	)
+	resolver := newPresetResolver(t)
+
+	// When
 	_, err := ResolvePreset(
 		context.Background(),
-		manager,
+		resolver,
 		"file://"+presetDir,
 		presets.PresetTypeInfrastructure,
 	)
+
+	// Then
 	if err == nil || !strings.Contains(err.Error(), "does not contain the expected") {
 		t.Fatalf("expected manifest-missing error, got %v", err)
 	}
@@ -149,16 +161,11 @@ func TestResolvePreset_FileDirectoryWithFragmentResolvesSubdirectory(t *testing.
 		t.Fatalf("failed to write manifest: %v", err)
 	}
 
-	manager := resource.NewResourceManagerForPlatform(
-		resource.ResourceSpec{},
-		t.TempDir(),
-		runtime.GOOS,
-		runtime.GOARCH,
-	)
+	resolver := newPresetResolver(t)
 	// When
 	path, err := ResolvePreset(
 		context.Background(),
-		manager,
+		resolver,
 		"file://"+presetRoot+"#infra/aws",
 		presets.PresetTypeInfrastructure,
 	)
@@ -182,17 +189,12 @@ func TestResolvePreset_FileArchiveWithFragmentResolvesSubdirectory(t *testing.T)
 		"installation/ubuntu/" + presets.InstallationManifestFilename: "name: ubuntu",
 	})
 
-	manager := resource.NewResourceManagerForPlatform(
-		resource.ResourceSpec{},
-		t.TempDir(),
-		runtime.GOOS,
-		runtime.GOARCH,
-	)
+	resolver := newPresetResolver(t)
 
 	// When — resolve the "aws" preset via a fragment
 	path, err := ResolvePreset(
 		context.Background(),
-		manager,
+		resolver,
 		"file://"+archivePath+"#infra/aws",
 		presets.PresetTypeInfrastructure,
 	)
@@ -217,17 +219,12 @@ func TestResolvePreset_FileArchiveFragmentPointingAtNonPresetSubdirReturnsError(
 		"infra/aws/README.md": "no manifest here",
 	})
 
-	manager := resource.NewResourceManagerForPlatform(
-		resource.ResourceSpec{},
-		t.TempDir(),
-		runtime.GOOS,
-		runtime.GOARCH,
-	)
+	resolver := newPresetResolver(t)
 
 	// When
 	_, err := ResolvePreset(
 		context.Background(),
-		manager,
+		resolver,
 		"file://"+archivePath+"#infra/aws",
 		presets.PresetTypeInfrastructure,
 	)

@@ -143,41 +143,38 @@ func TestParseImageReference_OCIUsesDescriptorAnnotation(t *testing.T) {
 	}
 }
 
-func TestDockerSource_CanFetch(t *testing.T) {
+func TestDockerSource_Handles(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	const digest = "sha256:93512673ca38053cb45fa33eaa9ac999fc93c2c8f70c873d054432433c5e81bf"
-
 	src := &DockerSource{}
 	ociPath := filepath.Join(t.TempDir(), "image")
-	trueURLs := []string{
-		"docker://example.org/foo",
-		"docker://example.org/foo:latest",
-		"docker://example.org/foo:1.5",
-		"docker://registry.example.org:5000/foo:latest",
-		"docker://example.org/foo@" + digest,
-		"docker://example.org/foo:latest@" + digest,
-		"docker://example.org/foo:1.5@" + digest,
-		"oci:" + ociPath,
-		"oci:" + ociPath + ":latest",
-		"oci-archive:" + ociPath,
-		"oci-archive:" + ociPath + ":latest",
-	}
-	for _, url := range trueURLs {
-		if !src.Handles(Locator{URL: url}) {
-			t.Errorf("CanFetch(%q) = false, want true", url)
-		}
+	cases := map[string]bool{
+		"docker://example.org/foo":                      true,
+		"docker://example.org/foo:latest":               true,
+		"docker://example.org/foo:1.5":                  true,
+		"docker://registry.example.org:5000/foo:latest": true,
+		"docker://example.org/foo@" + digest:            true,
+		"docker://example.org/foo:latest@" + digest:     true,
+		"docker://example.org/foo:1.5@" + digest:        true,
+		"oci:" + ociPath:                                true,
+		"oci:" + ociPath + ":latest":                    true,
+		"oci-archive:" + ociPath:                        true,
+		"oci-archive:" + ociPath + ":latest":            true,
+		"https://example.com/archive.tar.gz":            false,
+		"http://example.com/archive.tar.gz":             false,
+		"file:///path/to/dir":                           false,
+		"":                                              false,
 	}
 
-	falseURLs := []string{
-		"https://example.com/archive.tar.gz",
-		"http://example.com/archive.tar.gz",
-		"file:///path/to/dir",
-		"",
-	}
-	for _, url := range falseURLs {
-		if src.Handles(Locator{URL: url}) {
-			t.Errorf("CanFetch(%q) = true, want false", url)
+	for url, want := range cases {
+		// When
+		got := src.Handles(Locator{URL: url})
+
+		// Then
+		if got != want {
+			t.Errorf("Handles(%q) = %v, want %v", url, got, want)
 		}
 	}
 }
@@ -364,9 +361,11 @@ func runPodman(t *testing.T, args ...string) string {
 func TestDockerSource_Probe_DigestPinnedReference(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	const digest = "sha256:93512673ca38053cb45fa33eaa9ac999fc93c2c8f70c873d054432433c5e81bf"
 	src := &DockerSource{}
 
+	// When
 	probe, err := src.Probe(
 		context.Background(),
 		Locator{URL: "docker://docker.io/exasol/nano:2026.2.0-nano.2@" + digest},
@@ -374,6 +373,8 @@ func TestDockerSource_Probe_DigestPinnedReference(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
+	// Then
 	if want := "oci:" + digest; probe.Identity != want {
 		t.Fatalf("identity = %q, want %q", probe.Identity, want)
 	}
@@ -382,10 +383,12 @@ func TestDockerSource_Probe_DigestPinnedReference(t *testing.T) {
 func TestDockerSource_Probe_SameDigestYieldsSameIdentity(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	const url = "docker://docker.io/exasol/nano:2026.2.0-nano.2" +
 		"@sha256:93512673ca38053cb45fa33eaa9ac999fc93c2c8f70c873d054432433c5e81bf"
 	src := &DockerSource{}
 
+	// When
 	first, err := src.Probe(context.Background(), Locator{URL: url})
 	if err != nil {
 		t.Fatalf("first probe: %v", err)
@@ -394,6 +397,8 @@ func TestDockerSource_Probe_SameDigestYieldsSameIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second probe: %v", err)
 	}
+
+	// Then
 	if first.Identity != second.Identity {
 		t.Fatalf("identity %q then %q", first.Identity, second.Identity)
 	}
@@ -402,12 +407,16 @@ func TestDockerSource_Probe_SameDigestYieldsSameIdentity(t *testing.T) {
 func TestDockerSource_Probe_TagOnlyReferenceStatesNoIdentity(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	src := &DockerSource{}
 
+	// When
 	probe, err := src.Probe(context.Background(), Locator{URL: "docker://example.org/foo:1.5"})
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
+	// Then
 	if probe.Identity != "" {
 		t.Fatalf("identity = %q, want empty", probe.Identity)
 	}

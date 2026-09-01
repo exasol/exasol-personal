@@ -141,9 +141,9 @@ func probeLocalRuntimeLivenessWithCause(
 		return localRuntimeLivenessUnknown, nil
 	}
 
-	manager := resource.FromContext(ctx)
+	resolver := resource.FromContext(ctx)
 
-	selectedRuntime, err := newLocalRuntime(ctx, deployment, manager)
+	selectedRuntime, err := newLocalRuntime(ctx, deployment, resolver)
 	if err != nil {
 		slog.Warn("could not select local runtime to probe its status", "error", err)
 		return localRuntimeLivenessUnknown, err

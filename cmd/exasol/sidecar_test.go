@@ -254,7 +254,7 @@ func TestSidecarEnableCommandUsesSavedDefinition(t *testing.T) {
 	command := newSidecarCommand(&CommonFlags{})
 	command.SetArgs([]string{"enable", "saved", "--deployment-dir", directory, "--json"})
 	// When
-	err := command.ExecuteContext(testManagerContext(t))
+	err := command.ExecuteContext(testResolverContext(t))
 	document, readErr := config.ReadSidecars(deployment)
 	// Then
 	if err != nil || readErr != nil || len(document.Sidecars["saved"].Container.Env) != 1 {
@@ -406,12 +406,12 @@ func TestSidecarListReportsAvailability(t *testing.T) {
 	selection := []string{"--deployment-dir", directory}
 	enable := newSidecarCommand(&CommonFlags{})
 	enable.SetArgs(append([]string{"enable", "here"}, selection...))
-	require.NoError(t, enable.ExecuteContext(testManagerContext(t)))
+	require.NoError(t, enable.ExecuteContext(testResolverContext(t)))
 	resetTerminalMessages()
 	// When
 	command := newSidecarCommand(&CommonFlags{})
 	command.SetArgs(append([]string{"list", "--json"}, selection...))
-	err := command.ExecuteContext(testManagerContext(t))
+	err := command.ExecuteContext(testResolverContext(t))
 	// Then
 	require.NoError(t, err)
 	var listing []deploy.SidecarAvailability
@@ -429,7 +429,7 @@ func TestSidecarListReportsAvailability(t *testing.T) {
 	resetTerminalMessages()
 	text := newSidecarCommand(&CommonFlags{})
 	text.SetArgs(append([]string{"list"}, selection...))
-	require.NoError(t, text.ExecuteContext(testManagerContext(t)))
+	require.NoError(t, text.ExecuteContext(testResolverContext(t)))
 	// Then
 	rendered := strings.Join(terminalOutputs, "")
 	for _, want := range []string{
@@ -447,7 +447,7 @@ func TestSidecarEnableReportsSupportedChoices(t *testing.T) {
 		directory := writeInitializedDeployment(t, "backend: local\nlocal: {}\n")
 		deployment := config.NewDeploymentDir(directory)
 		// When
-		_, err := deploy.EnableSidecar(testManagerContext(t), deployment, name, "", true)
+		_, err := deploy.EnableSidecar(testResolverContext(t), deployment, name, "", true)
 		// Then
 		require.ErrorContains(t, err, "supported choices:")
 		require.ErrorContains(t, err, name)
@@ -465,7 +465,7 @@ func TestSidecarListBrowsesCatalogWithoutDeployment(t *testing.T) {
 	// When
 	command := newSidecarCommand(&CommonFlags{})
 	command.SetArgs([]string{"list", "--json", "--deployment-dir", t.TempDir()})
-	err := command.ExecuteContext(testManagerContext(t))
+	err := command.ExecuteContext(testResolverContext(t))
 	// Then
 	require.NoError(t, err)
 	var listing []deploy.SidecarAvailability

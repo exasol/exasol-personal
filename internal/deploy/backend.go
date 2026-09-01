@@ -194,7 +194,7 @@ func readInfrastructurePresetConfigVariables(
 func newLocalRuntime(
 	ctx context.Context,
 	deployment config.DeploymentDir,
-	manager *resource.Manager,
+	resolver *resource.Resolver,
 ) (localruntime.Runtime, error) {
 	manifest, err := config.ReadInfrastructureManifest(deployment)
 	if err != nil {
@@ -202,7 +202,7 @@ func newLocalRuntime(
 	}
 
 	return newLocalRuntimeForPlatform(
-		ctx, deployment, manifest, manager, runtime.GOOS, runtime.GOARCH,
+		ctx, deployment, manifest, resolver, runtime.GOOS, runtime.GOARCH,
 		localruntime.DetectContainerEngine,
 	)
 }
@@ -213,27 +213,27 @@ func newLocalRuntimeForPlatform(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 	manifest *presets.InfrastructureManifest,
-	manager *resource.Manager,
+	resolver *resource.Resolver,
 	goos, goarch string,
 	detect containerEngineDetector,
 ) (localruntime.Runtime, error) {
 	switch {
 	case goos == localMacOS && goarch == localMacArch:
-		return localruntime.NewMacVMRuntime(deployment, manager), nil
+		return localruntime.NewMacVMRuntime(deployment, resolver), nil
 	case goos == localLinuxOS && (goarch == localLinuxAMD64 || goarch == localLinuxARM64):
 		engine, err := localContainerEngine(ctx, deployment, manifest, goos, goarch, detect)
 		if err != nil {
 			return nil, err
 		}
 
-		return localruntime.NewHostLinuxRuntime(deployment, manager, engine), nil
+		return localruntime.NewHostLinuxRuntime(deployment, resolver, engine), nil
 	case goos == localWindowsOS && goarch == localWindowsAMD64:
 		engine, err := localContainerEngine(ctx, deployment, manifest, goos, goarch, detect)
 		if err != nil {
 			return nil, err
 		}
 
-		return localruntime.NewHostWindowsRuntime(deployment, manager, engine), nil
+		return localruntime.NewHostWindowsRuntime(deployment, resolver, engine), nil
 	default:
 		return nil, fmt.Errorf(
 			"%w (current platform: %s/%s)", errUnsupportedLocalPlatform, goos, goarch,

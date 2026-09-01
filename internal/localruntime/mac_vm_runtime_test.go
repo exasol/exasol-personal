@@ -108,7 +108,7 @@ func TestMacVMRuntimePrepareCreatesAndReusesManagedHostDataLink(t *testing.T) {
 	eventsPath := filepath.Join(t.TempDir(), "events")
 	runtime := NewMacVMRuntime(
 		config.NewDeploymentDir(t.TempDir()),
-		newTestManagerForRunner(t, []byte(fakeV2RunnerScript(eventsPath))),
+		newTestResolverForRunner(t, []byte(fakeV2RunnerScript(eventsPath))),
 	)
 
 	// When
@@ -200,7 +200,7 @@ func TestMacVMRuntimePrepareKeepsRecordedVersionWhenReplacementFails(t *testing.
 		1,
 	)
 	runtime := NewMacVMRuntime(
-		config.NewDeploymentDir(t.TempDir()), newTestManagerForRunner(t, []byte(script)),
+		config.NewDeploymentDir(t.TempDir()), newTestResolverForRunner(t, []byte(script)),
 	)
 	seedPreparedGuest(t, runtime, "1.1.0")
 
@@ -222,7 +222,7 @@ func newPreparedGuestRuntime(
 
 	runtime := NewMacVMRuntime(
 		config.NewDeploymentDir(t.TempDir()),
-		newTestManagerForRunner(
+		newTestResolverForRunner(
 			t, []byte(fakeV2RunnerScriptWithVersion(eventsPath, runnerVersion)),
 		),
 	)
@@ -398,7 +398,7 @@ func TestMacVMRuntimeWorkaroundNanoStartupDurabilityFinalizesMigration(t *testin
 
 	deployment := config.NewDeploymentDir(t.TempDir())
 	localRuntime := NewMacVMRuntime(
-		deployment, newTestManagerForRunner(t, []byte("#!/bin/sh\n")),
+		deployment, newTestResolverForRunner(t, []byte("#!/bin/sh\n")),
 	)
 	migration := &recordingMacDataMigrator{}
 	localRuntime.migrationFactory = func(localinstall.ExecutionEnvironment) macDataMigrator {

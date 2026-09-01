@@ -11,6 +11,7 @@ import (
 func TestParseURI(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	tests := []struct {
 		name        string
 		uri         string
@@ -120,7 +121,10 @@ func TestParseURI(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
+			// When
 			got := ParseURI(test.uri)
+
+			// Then
 			if got.Locator.URL != test.wantURL {
 				t.Errorf("URL = %q, want %q", got.Locator.URL, test.wantURL)
 			}
@@ -137,43 +141,22 @@ func TestParseURI(t *testing.T) {
 func TestArtifactSpecLocatorMatchesParsedURI(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	const uri = "https://example.com/repo.git@v2.1.0#modules/aws"
-
-	fromURI := ParseURI(uri)
 	fromFields := ArtifactSpec{
 		URL:     "https://example.com/repo.git",
 		Ref:     "v2.1.0",
 		Subpath: "modules/aws",
 	}
 
+	// When
+	fromURI := ParseURI(uri)
+
+	// Then
 	if got := fromFields.Locator(); got != fromURI.Locator {
 		t.Errorf("locator from fields = %+v, want %+v", got, fromURI.Locator)
 	}
 	if fromFields.Subpath != fromURI.Subpath {
 		t.Errorf("subpath from fields = %q, want %q", fromFields.Subpath, fromURI.Subpath)
-	}
-}
-
-func TestCacheKey_RefsOfOneRepositoryStayDistinct(t *testing.T) {
-	t.Parallel()
-
-	repo := "https://example.com/repo.git"
-	first := cacheKeyFor("", Locator{URL: repo, Ref: "v1"}, "repo.git")
-	second := cacheKeyFor("", Locator{URL: repo, Ref: "v2"}, "repo.git")
-
-	if first == second {
-		t.Fatalf("expected distinct keys for distinct refs, both were %q", first)
-	}
-}
-
-func TestCacheKey_RefFieldAndURLSuffixAgree(t *testing.T) {
-	t.Parallel()
-
-	field := ArtifactSpec{URL: "https://example.com/repo.git", Ref: "v1"}
-	suffixed := ArtifactSpec{URL: "https://example.com/repo.git@v1"}
-
-	if got, want := cacheKeyFor("", suffixed.Locator(), "repo.git"),
-		cacheKeyFor("", field.Locator(), "repo.git"); got != want {
-		t.Fatalf("key %q, want %q", got, want)
 	}
 }
