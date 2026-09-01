@@ -8,25 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/exasol/exasol-personal/internal/resource"
 )
-
-var externalPresetSchemes = []string{"file", "http", "https", "git"}
-
-// IsExternalPresetURI reports whether arg looks like an external preset URI
-// that should be resolved via ResolvePreset rather than treated as an embedded
-// preset name or local filesystem path.
-func IsExternalPresetURI(arg string) bool {
-	if strings.HasPrefix(arg, "git@") {
-		return true
-	}
-
-	return slices.Contains(externalPresetSchemes, resource.ParseURI(arg).Locator.Scheme())
-}
 
 // ResolvePreset resolves an external preset URI to a local directory path and
 // verifies the expected manifest file is present for the given preset type.
@@ -35,16 +21,17 @@ func ResolvePreset(
 	resolver *resource.Resolver,
 	uri string,
 	presetType string,
-) (string, error) {
+) (PresetRef, error) {
 	descriptor := resource.ParseURI(uri)
 
 	descriptor.Extract = needsExtraction(descriptor.Locator.URL)
 	resolvedPath, err := resolver.ResolveDescriptor(ctx, descriptor)
 	if err != nil {
-		return "", fmt.Errorf("resolving preset %q: %w", uri, err)
+		return PresetRef{}, fmt.Errorf("resolving preset %q: %w", uri, err)
 	}
+	ref := PresetRef{Path: resolvedPath, Identity: sourceIdentity(descriptor, resolvedPath)}
 
-	return resolvedPath, verifyPresetManifest(resolvedPath, presetType, uri)
+	return ref, verifyPresetManifest(resolvedPath, presetType, uri)
 }
 
 func needsExtraction(url string) bool {

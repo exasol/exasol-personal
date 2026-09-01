@@ -65,7 +65,7 @@ func TestResolvePreset_LocalGitWorktreeWithRef(t *testing.T) {
 	resolver := newPresetResolver(t)
 
 	// When
-	path, err := ResolvePreset(
+	ref, err := ResolvePreset(
 		context.Background(), resolver, repoDir+"@feature", presets.PresetTypeInfrastructure,
 	)
 	if err != nil {
@@ -73,7 +73,7 @@ func TestResolvePreset_LocalGitWorktreeWithRef(t *testing.T) {
 	}
 
 	// Then
-	manifest, err := os.ReadFile(filepath.Join(path, presets.InfrastructureManifestFilename))
+	manifest, err := os.ReadFile(filepath.Join(ref.Path, presets.InfrastructureManifestFilename))
 	if err != nil {
 		t.Fatalf("read resolved manifest: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestResolvePreset_FileDirectory(t *testing.T) {
 	resolver := newPresetResolver(t)
 
 	// When
-	path, err := ResolvePreset(
+	ref, err := ResolvePreset(
 		context.Background(),
 		resolver,
 		"file://"+presetDir,
@@ -120,8 +120,8 @@ func TestResolvePreset_FileDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected resolution to succeed, got %v", err)
 	}
-	if path != presetDir {
-		t.Fatalf("expected path to be preset directory %q, got %q", presetDir, path)
+	if ref.Path != presetDir {
+		t.Fatalf("expected path to be preset directory %q, got %q", presetDir, ref.Path)
 	}
 }
 
@@ -163,7 +163,7 @@ func TestResolvePreset_FileDirectoryWithFragmentResolvesSubdirectory(t *testing.
 
 	resolver := newPresetResolver(t)
 	// When
-	path, err := ResolvePreset(
+	ref, err := ResolvePreset(
 		context.Background(),
 		resolver,
 		"file://"+presetRoot+"#infra/aws",
@@ -173,8 +173,8 @@ func TestResolvePreset_FileDirectoryWithFragmentResolvesSubdirectory(t *testing.
 	if err != nil {
 		t.Fatalf("expected resolution to succeed, got %v", err)
 	}
-	if path != subDir {
-		t.Fatalf("expected path %q, got %q", subDir, path)
+	if ref.Path != subDir {
+		t.Fatalf("expected path %q, got %q", subDir, ref.Path)
 	}
 }
 
@@ -192,7 +192,7 @@ func TestResolvePreset_FileArchiveWithFragmentResolvesSubdirectory(t *testing.T)
 	resolver := newPresetResolver(t)
 
 	// When — resolve the "aws" preset via a fragment
-	path, err := ResolvePreset(
+	ref, err := ResolvePreset(
 		context.Background(),
 		resolver,
 		"file://"+archivePath+"#infra/aws",
@@ -202,10 +202,11 @@ func TestResolvePreset_FileArchiveWithFragmentResolvesSubdirectory(t *testing.T)
 	if err != nil {
 		t.Fatalf("expected resolution to succeed, got %v", err)
 	}
-	if !strings.HasSuffix(path, filepath.Join("infra", "aws")) {
-		t.Fatalf("expected resolved path to end with infra/aws, got %q", path)
+	if !strings.HasSuffix(ref.Path, filepath.Join("infra", "aws")) {
+		t.Fatalf("expected resolved path to end with infra/aws, got %q", ref.Path)
 	}
-	if _, err := os.Stat(filepath.Join(path, presets.InfrastructureManifestFilename)); err != nil {
+	manifestPath := filepath.Join(ref.Path, presets.InfrastructureManifestFilename)
+	if _, err := os.Stat(manifestPath); err != nil {
 		t.Fatalf("expected manifest in resolved subdirectory, got %v", err)
 	}
 }
@@ -232,6 +233,100 @@ func TestResolvePreset_FileArchiveFragmentPointingAtNonPresetSubdirReturnsError(
 	if err == nil || !strings.Contains(err.Error(), "does not contain the expected") {
 		t.Fatalf("expected manifest-missing error, got %v", err)
 	}
+}
+
+func TestResolvePreset_LocationIdentitySurvivesContentChange(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	fixtureDir := t.TempDir()
+	manifest := "infra/" + presets.InfrastructureManifestFilename
+	archivePath := writePresetTarGz(t, fixtureDir, "preset.tar.gz", map[string]string{
+		manifest: "name: first",
+	})
+	resolver := newPresetResolver(t)
+	uri := "file://" + archivePath + "#infra"
+	first := resolveInfrastructurePresetOrFail(t, resolver, uri)
+	writePresetTarGz(t, fixtureDir, "preset.tar.gz", map[string]string{
+		manifest: "name: second, with longer content",
+	})
+
+	// When
+	second := resolveInfrastructurePresetOrFail(t, resolver, uri)
+
+	// Then
+	if first.Path == second.Path {
+		t.Fatalf("expected changed content to resolve to a new path, got %q twice", first.Path)
+	}
+	want := "path:" + canonicalPathOrFail(t, archivePath) + "#infra"
+	if first.Identity != want || second.Identity != want {
+		t.Fatalf("identities = %q, %q, want %q", first.Identity, second.Identity, want)
+	}
+}
+
+func TestResolvePreset_EquivalentLocalLocationsShareIdentity(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	fixtureDir := t.TempDir()
+	archivePath := writePresetTarGz(t, fixtureDir, "presets.tar.gz", map[string]string{
+		"infra/" + presets.InfrastructureManifestFilename: "name: aws",
+	})
+	resolver := newPresetResolver(t)
+	want := "path:" + canonicalPathOrFail(t, archivePath) + "#infra"
+
+	for _, uri := range []string{
+		archivePath + "#infra",
+		"file://" + archivePath + "#infra/",
+		archivePath + "#infra%2F",
+	} {
+		// When
+		ref := resolveInfrastructurePresetOrFail(t, resolver, uri)
+
+		// Then
+		if ref.Identity != want {
+			t.Errorf("identity of %q = %q, want %q", uri, ref.Identity, want)
+		}
+	}
+}
+
+func TestResolvePreset_RemoteLocationIdentityIsTheLocation(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	descriptor := resource.ParseURI("git+https://example.com/org/repo@v1#infra/aws/")
+
+	// When
+	identity := sourceIdentity(descriptor, "/cache/artifacts/abc/repo/infra/aws")
+
+	// Then
+	if want := "uri:git+https://example.com/org/repo@v1#infra/aws"; identity != want {
+		t.Fatalf("identity = %q, want %q", identity, want)
+	}
+}
+
+func resolveInfrastructurePresetOrFail(
+	t *testing.T, resolver *resource.Resolver, uri string,
+) PresetRef {
+	t.Helper()
+
+	ref, err := ResolvePreset(context.Background(), resolver, uri, presets.PresetTypeInfrastructure)
+	if err != nil {
+		t.Fatalf("expected %q to resolve, got %v", uri, err)
+	}
+
+	return ref
+}
+
+func canonicalPathOrFail(t *testing.T, path string) string {
+	t.Helper()
+
+	canonical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatalf("resolve symlinks of %s: %v", path, err)
+	}
+
+	return canonical
 }
 
 // writePresetTarGz creates a .tar.gz with the given path→content entries and
