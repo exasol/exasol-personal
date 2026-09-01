@@ -9,7 +9,6 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/connect"
-	"github.com/exasol/exasol-personal/internal/resource"
 )
 
 type Output struct {
@@ -57,9 +56,7 @@ func Connect(ctx context.Context, opts *connect.Opts, deployment config.Deployme
 			}
 
 			if err := connect.Connect(ctx, opts, deployment, connectionInfo); err != nil {
-				resolver := resource.FromContext(ctx)
-
-				selectedRuntime, runtimeErr := newLocalRuntime(ctx, deployment, resolver)
+				selectedRuntime, runtimeErr := newLocalRuntime(ctx, deployment)
 				if runtimeErr != nil {
 					return err
 				}

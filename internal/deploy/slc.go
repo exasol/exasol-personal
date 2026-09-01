@@ -15,7 +15,6 @@ import (
 
 	"github.com/exasol/exasol-personal/assets/resourcedata"
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/slc"
 )
 
@@ -573,9 +572,7 @@ func applySLCChange(
 }
 
 func isLocalDeploymentRunning(ctx context.Context, deployment config.DeploymentDir) bool {
-	resolver := resource.FromContext(ctx)
-
-	selectedRuntime, err := newLocalRuntime(ctx, deployment, resolver)
+	selectedRuntime, err := newLocalRuntime(ctx, deployment)
 	if err != nil {
 		return false
 	}

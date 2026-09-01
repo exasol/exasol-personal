@@ -136,6 +136,7 @@ func run(ctx context.Context, args []string) error {
 		goos:        cfg.goos,
 		goarch:      cfg.goarch,
 		skipEmbed:   cfg.skipEmbed,
+		warnings:    os.Stderr,
 	}
 
 	return g.generate(ctx, spec)
@@ -177,6 +178,7 @@ type generator struct {
 	goos        string
 	goarch      string
 	skipEmbed   bool
+	warnings    io.Writer
 }
 
 func (g *generator) generate(ctx context.Context, spec resource.ResourceSpec) error {
@@ -215,6 +217,11 @@ func (g *generator) resolveResource(
 	artifact, err := def.Resolve(g.goos, g.goarch)
 	if err != nil {
 		return nil, nil //nolint:nilnil
+	}
+
+	if !artifact.Pinned() {
+		fmt.Fprintf(g.warnings, "Warning: %s (%s/%s) is not pinned to fixed content,"+
+			" so this build is not reproducible\n", resourceID, g.goos, g.goarch)
 	}
 
 	if def.Glob != "" {

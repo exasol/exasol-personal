@@ -26,7 +26,7 @@ func ValidatePresetSelection(
 	if err != nil {
 		return fmt.Errorf(
 			"failed to load infrastructure preset %q: %w",
-			presetLabel(infrastructurePreset),
+			infrastructurePreset.Label(),
 			err,
 		)
 	}
@@ -38,7 +38,7 @@ func ValidatePresetSelection(
 	if err != nil {
 		return fmt.Errorf(
 			"failed to load installation preset %q: %w",
-			presetLabel(installationPreset),
+			installationPreset.Label(),
 			err,
 		)
 	}
@@ -105,8 +105,8 @@ func validatePresetCompatibility(
 	return fmt.Errorf(
 		"installation preset %q is incompatible with infrastructure preset %q:"+
 			" missing capabilities [%s] (provided [%s])",
-		presetLabel(installationPreset),
-		presetLabel(infrastructurePreset),
+		installationPreset.Label(),
+		infrastructurePreset.Label(),
 		strings.Join(missing, ", "),
 		strings.Join(provided, ", "),
 	)

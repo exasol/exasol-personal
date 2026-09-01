@@ -18,3 +18,11 @@ type PresetRef struct {
 func (p PresetRef) IsPath() bool {
 	return strings.TrimSpace(p.Path) != ""
 }
+
+func (p PresetRef) Label() string {
+	if p.IsPath() {
+		return p.Path
+	}
+
+	return p.Name
+}

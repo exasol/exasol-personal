@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -93,6 +94,7 @@ func newGenerator(t *testing.T, spec resource.ResourceSpec, skipEmbed bool) *gen
 		goos:        "linux",
 		goarch:      "amd64",
 		skipEmbed:   skipEmbed,
+		warnings:    io.Discard,
 	}
 }
 
@@ -759,5 +761,31 @@ func TestResolveRelativeLocalArtifacts_IsIndependentOfWorkingDirectory(t *testin
 	got := resolved["preset"].Artifact["any"].URL
 	if want := resource.FileURLScheme + filepath.Join("/repo", "assets/infrastructure"); got != want {
 		t.Fatalf("resolved URL = %q, want %q", got, want)
+	}
+}
+
+func TestGenerate_WarnsAboutUnpinnedResources(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	spec := resource.ResourceSpec{
+		"pinned": {Artifact: map[string]resource.ArtifactSpec{
+			"any": {URL: "https://example.com/pinned.tar.gz", Sha256: sha256Hex(nil)},
+		}},
+		"unpinned": {Artifact: map[string]resource.ArtifactSpec{
+			"any": {URL: "https://example.com/unpinned.tar.gz"},
+		}},
+	}
+	g := newGenerator(t, spec, true)
+	var warnings bytes.Buffer
+	g.warnings = &warnings
+
+	// When
+	generateSpec(t, g, spec)
+
+	// Then
+	got := warnings.String()
+	if strings.Count(got, "Warning") != 1 || !strings.Contains(got, "unpinned (linux/amd64)") {
+		t.Fatalf("expected a warning for the unpinned resource only, got %q", got)
 	}
 }

@@ -147,6 +147,7 @@ func TestRestoreStateAfterUnavailableLocalPortReturnsPersistenceFailure(t *testi
 func TestRunDeployBackendRestoresInitializedAfterUnavailablePort(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	deployment, state := deploymentInState(
 		t,
 		&config.WorkflowStateOperationInProgress{Operation: config.DeployOperation},
@@ -160,7 +161,9 @@ description: test installation
 install: []
 `)
 
+	// When
 	err := runDeployBackend(
+		context.Background(),
 		context.Background(),
 		state,
 		deployment,
@@ -169,6 +172,7 @@ install: []
 		DeployOptions{},
 	)
 
+	// Then
 	if _, recoverable := errors.AsType[*LocalPortRecoveryError](err); !recoverable {
 		t.Fatalf("expected recoverable local port error, got %v", err)
 	}
