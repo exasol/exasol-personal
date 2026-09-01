@@ -153,7 +153,7 @@ func TestCacheCleanRemovesStaleEntriesAndKeepsRecentEntries(t *testing.T) {
 	cache := newTestCache(t, now)
 	writeTestCacheConfig(t, cache, 10)
 	index := emptyCacheIndex()
-	seedCacheEntry(
+	stale := seedCacheEntry(
 		t,
 		cache,
 		&index,
@@ -162,7 +162,9 @@ func TestCacheCleanRemovesStaleEntriesAndKeepsRecentEntries(t *testing.T) {
 		checksumString("old"),
 		now.AddDate(0, 0, -30),
 	)
-	seedCacheEntry(
+	stale.ResourceIDs = []string{"presets/aws"}
+	index.Entries["stale"] = stale
+	recent := seedCacheEntry(
 		t,
 		cache,
 		&index,
@@ -171,6 +173,8 @@ func TestCacheCleanRemovesStaleEntriesAndKeepsRecentEntries(t *testing.T) {
 		checksumString("new"),
 		now.AddDate(0, 0, -1),
 	)
+	recent.ResourceIDs = []string{"presets/azure"}
+	index.Entries["recent"] = recent
 	writeTestIndex(t, cache, index)
 
 	summary, err := cache.Clean(context.Background(), CleanOptions{})
@@ -310,7 +314,7 @@ func TestCacheCleanAllWipesCacheContentsAndResetsMetadata(t *testing.T) {
 		t.Fatalf("expected full clean to succeed, got %v", err)
 	}
 
-	if summary.Mode != CleanupModeAll || summary.RemovedEntries != 1 {
+	if summary.Mode != CleanupModeAll || summary.RemovedEntries != 2 {
 		t.Fatalf("unexpected full cleanup summary: %+v", summary)
 	}
 	if _, err := os.Stat(cache.artifactsRoot()); !errors.Is(err, os.ErrNotExist) {
@@ -355,6 +359,41 @@ func TestCacheListReportsRelativePathsAndANullChecksumWhenUndeclared(t *testing.
 	}
 	if !strings.Contains(string(encoded), `"sha256":null,"path":"artifacts/git"`) {
 		t.Fatalf("expected a null checksum and a relative path, got %s", encoded)
+	}
+}
+
+func TestCacheCleanPreviewsTheRealRunOnADamagedIndex(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	cache := newTestCache(t, testNow())
+	index := emptyCacheIndex()
+	seedCacheEntry(t, cache, &index, "artifact", "payload", checksumString("payload"), testNow())
+	if err := os.WriteFile(cache.IndexPath(), []byte("{not json"), filePerm); err != nil {
+		t.Fatalf("damage index: %v", err)
+	}
+	summaries := make([]CleanSummary, 0, 3)
+
+	// When
+	for _, opts := range []CleanOptions{
+		{DryRun: true},
+		{Mode: CleanupModeAll, DryRun: true},
+		{Mode: CleanupModeAll},
+	} {
+		summary, err := cache.Clean(context.Background(), opts)
+		if err != nil {
+			t.Fatalf("clean %+v: %v", opts, err)
+		}
+		summaries = append(summaries, summary)
+	}
+
+	// Then
+	if summaries[0].RemovedEntries != 0 {
+		t.Errorf("stale preview removes %d entries, want 0", summaries[0].RemovedEntries)
+	}
+	if summaries[1].RemovedEntries != 1 || summaries[2].RemovedEntries != 1 {
+		t.Errorf("full clean preview and run remove %d and %d entries, want 1 each",
+			summaries[1].RemovedEntries, summaries[2].RemovedEntries)
 	}
 }
 

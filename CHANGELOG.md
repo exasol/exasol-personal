@@ -34,6 +34,7 @@ Notable user-facing changes to Exasol Personal are documented here.
 ### Breaking Changes
 
 - Resources are now cached by content, so one copy serves every resource that resolves to it. `exasol cache list` and `exasol diag cache` therefore report the resources sharing an entry instead of a single resource and platform, and show one entry path. With `--json`, the `resourceId`, `platform`, `artifactPath`, and `resolvedPath` fields are replaced by `resourceIds`, `identity`, and `path`.
+- Renamed `exasol cache clean --partial-downloads` to `exasol cache clean --incomplete`, and it now removes entries left behind by an interrupted operation. The previous flag targeted a location nothing wrote to, so it never reclaimed anything.
 
 ## 2.5.0 - 2026-11-18
 

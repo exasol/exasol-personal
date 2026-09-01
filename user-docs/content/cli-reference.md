@@ -575,17 +575,17 @@ Clean cached resources.
 With no selector, this removes artifacts older than the configured retention period.
 Use --invalid to remove artifacts that fail integrity checks.
 Use --all to remove every cached resource.
-Use --partial-downloads to remove staged partial downloads.
+Use --incomplete to remove entries left behind by an interrupted operation.
 Use --dry-run to preview a cleanup without removing files.
 
 Usage:
 	exasol cache clean [flags]
 
 Flags:
-      --all                 Remove all cached resources
-      --dry-run             Preview cleanup without removing files
-      --invalid             Remove cached artifacts that fail integrity checks
-      --partial-downloads   Remove staged partial downloads
+      --all          Remove all cached resources
+      --dry-run      Preview cleanup without removing files
+      --incomplete   Remove entries left behind by an interrupted operation
+      --invalid      Remove cached artifacts that fail integrity checks
 ```
 
 #### `exasol cache list` { data-toc-label="cache list" }
