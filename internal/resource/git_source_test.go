@@ -73,6 +73,29 @@ func TestGitSource_CanFetch_RemoteURLs(t *testing.T) {
 	}
 }
 
+func TestGitSource_TreatsGitPlusSchemesAsRepositories(t *testing.T) {
+	t.Parallel()
+
+	for _, url := range []string{
+		"git+https://example.com/repo",
+		"git+http://example.com/repo",
+		"git+ssh://git@example.com/repo",
+		"git+file:///srv/repo",
+	} {
+		// When
+		handled := (&GitSource{}).Handles(Locator{URL: url})
+		remote := gitRemoteURL(url)
+
+		// Then
+		if !handled {
+			t.Errorf("Handles(%q) = false, want true", url)
+		}
+		if remote != url[len("git+"):] {
+			t.Errorf("gitRemoteURL(%q) = %q, want the git+ prefix removed", url, remote)
+		}
+	}
+}
+
 func TestGitAuth_NilForNonSSHURLs(t *testing.T) {
 	t.Parallel()
 
@@ -92,6 +115,25 @@ func TestGitAuth_NilForNonSSHURLs(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // t.Setenv changes process state.
+func TestGitAuth_SSHURLsRequireTheSSHAgent(t *testing.T) {
+	// Given
+	t.Setenv("SSH_AUTH_SOCK", "")
+
+	for _, rawURL := range []string{
+		"git@example.com:org/repo.git",
+		"git+ssh://git@example.com/org/repo",
+	} {
+		// When
+		_, err := gitAuth(rawURL)
+
+		// Then
+		if err == nil {
+			t.Errorf("gitAuth(%q) expected an SSH agent error", rawURL)
+		}
+	}
+}
+
 func TestGitSource_Fetch_ClonesLocalRepo(t *testing.T) {
 	t.Parallel()
 
@@ -102,7 +144,8 @@ func TestGitSource_Fetch_ClonesLocalRepo(t *testing.T) {
 	cloneDir := filepath.Join(dstDir, "clone")
 	src := &GitSource{}
 
-	if err := src.Fetch(context.Background(), ParseURI(repoDir).Locator, cloneDir); err != nil {
+	loc := ParseURI("git+file://" + repoDir).Locator
+	if err := src.Fetch(context.Background(), loc, cloneDir); err != nil {
 		t.Fatalf("expected clone to succeed, got %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(cloneDir, "README.md")); err != nil {

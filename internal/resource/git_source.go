@@ -6,8 +6,10 @@ package resource
 import (
 	"context"
 	"fmt"
+	neturl "net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	git "github.com/go-git/go-git/v5"
@@ -34,12 +36,29 @@ func (*GitSource) Fetch(ctx context.Context, loc Locator, dstPath string) error 
 		return err
 	}
 
-	refName, commitHash, err := getRefName(ctx, loc.URL, loc.Ref, auth)
+	refName, commitHash, err := getRefName(ctx, gitRemoteURL(loc.URL), loc.Ref, auth)
 	if err != nil {
 		return err
 	}
 
-	return cloneRepo(ctx, loc.URL, dstPath, refName, commitHash, auth)
+	return cloneRepo(ctx, gitRemoteURL(loc.URL), dstPath, refName, commitHash, auth)
+}
+
+// The git+ prefix only marks the location as a repository; git itself does not
+// know the scheme.
+func gitRemoteURL(url string) string {
+	if hasGitPlusScheme(url) {
+		return strings.TrimPrefix(url, "git+")
+	}
+
+	return url
+}
+
+func hasGitPlusScheme(url string) bool {
+	return slices.ContainsFunc(
+		[]string{"git+https://", "git+http://", "git+ssh://", "git+file://"},
+		func(scheme string) bool { return strings.HasPrefix(url, scheme) },
+	)
 }
 
 func cloneRepo(
@@ -79,6 +98,7 @@ func cloneRepo(
 func IsGitSourceURL(url string) bool {
 	return strings.HasPrefix(url, "git@") ||
 		strings.HasPrefix(url, "git://") ||
+		hasGitPlusScheme(url) ||
 		((strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://")) &&
 			strings.HasSuffix(url, ".git"))
 }
@@ -190,7 +210,7 @@ func (*GitSource) Probe(ctx context.Context, loc Locator) (Probe, error) {
 	if err != nil {
 		return Probe{}, err
 	}
-	_, hash, err := getRefName(ctx, loc.URL, loc.Ref, auth)
+	_, hash, err := getRefName(ctx, gitRemoteURL(loc.URL), loc.Ref, auth)
 	if err != nil {
 		return Probe{}, err
 	}
@@ -215,17 +235,21 @@ func isFullCommitSHA(s string) bool {
 	return true
 }
 
-func gitAuth(url string) (transport.AuthMethod, error) {
-	if !strings.HasPrefix(url, "git@") {
+func gitAuth(rawURL string) (transport.AuthMethod, error) {
+	if !strings.HasPrefix(rawURL, "git@") && !strings.HasPrefix(rawURL, "git+ssh://") {
 		return nil, nil //nolint:nilnil
 	}
 
-	if auth, err := gogitssh.NewSSHAgentAuth("git"); err == nil {
+	user := "git"
+	if parsed, err := neturl.Parse(rawURL); err == nil && parsed.User != nil {
+		user = parsed.User.Username()
+	}
+	if auth, err := gogitssh.NewSSHAgentAuth(user); err == nil {
 		return auth, nil
 	}
 
 	return nil, fmt.Errorf(
 		"no SSH credentials available for %s (SSH agent not running)",
-		url,
+		rawURL,
 	)
 }

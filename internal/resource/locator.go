@@ -87,22 +87,24 @@ func splitSubpath(uri string) (rest, subpath string) { //nolint:nonamedreturns
 	return rest, decoded
 }
 
-// splitRef removes an "@ref" suffix. In a git SCP URL (git@host:path) the first
-// @ belongs to the scheme, so a ref separator exists only when a colon appears
-// before the last @.
+// An @ in an SCP-style Git URL before the colon, or in a URL's authority,
+// belongs to the user name.
 func splitRef(rawURL string) (location, ref string) { //nolint:nonamedreturns
-	atIdx := strings.LastIndex(rawURL, "@")
-	if atIdx < 0 {
+	location, ref, found := strings.CutLast(rawURL, "@")
+	if !found {
 		return rawURL, ""
 	}
-	if strings.HasPrefix(rawURL, "git@") && !strings.Contains(rawURL[:atIdx], ":") {
+	if strings.HasPrefix(rawURL, "git@") && !strings.Contains(location, ":") {
+		return rawURL, ""
+	}
+	if _, rest, ok := strings.Cut(location, "://"); ok && !strings.Contains(rest, "/") {
 		return rawURL, ""
 	}
 	// A container image reference names its content with a digest after an @,
 	// which belongs to the reference rather than being a ref suffix.
-	if strings.HasPrefix(rawURL[atIdx+1:], "sha256:") {
+	if strings.HasPrefix(ref, "sha256:") {
 		return rawURL, ""
 	}
 
-	return rawURL[:atIdx], rawURL[atIdx+1:]
+	return location, ref
 }

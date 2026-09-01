@@ -72,6 +72,17 @@ func TestParseURI(t *testing.T) {
 			wantSubpath: "infra/aws",
 		},
 		{
+			name:    "user name in a URL authority is not a ref",
+			uri:     "git+ssh://git@host.example.com/org/repo",
+			wantURL: "git+ssh://git@host.example.com/org/repo",
+		},
+		{
+			name:    "URL with a user name and a ref",
+			uri:     "git+ssh://git@host.example.com/org/repo@main",
+			wantURL: "git+ssh://git@host.example.com/org/repo",
+			wantRef: "main",
+		},
+		{
 			name:    "commit SHA ref",
 			uri:     "https://github.com/org/repo.git@a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
 			wantURL: "https://github.com/org/repo.git",
@@ -123,8 +134,6 @@ func TestParseURI(t *testing.T) {
 	}
 }
 
-// A specification declaring url, ref, and subpath as separate fields must
-// describe the same source as the equivalent command-line shorthand.
 func TestArtifactSpecLocatorMatchesParsedURI(t *testing.T) {
 	t.Parallel()
 
@@ -142,5 +151,29 @@ func TestArtifactSpecLocatorMatchesParsedURI(t *testing.T) {
 	}
 	if fromFields.Subpath != fromURI.Subpath {
 		t.Errorf("subpath from fields = %q, want %q", fromFields.Subpath, fromURI.Subpath)
+	}
+}
+
+func TestCacheKey_RefsOfOneRepositoryStayDistinct(t *testing.T) {
+	t.Parallel()
+
+	repo := "https://example.com/repo.git"
+	first := cacheKeyFor("", Locator{URL: repo, Ref: "v1"}, "repo.git")
+	second := cacheKeyFor("", Locator{URL: repo, Ref: "v2"}, "repo.git")
+
+	if first == second {
+		t.Fatalf("expected distinct keys for distinct refs, both were %q", first)
+	}
+}
+
+func TestCacheKey_RefFieldAndURLSuffixAgree(t *testing.T) {
+	t.Parallel()
+
+	field := ArtifactSpec{URL: "https://example.com/repo.git", Ref: "v1"}
+	suffixed := ArtifactSpec{URL: "https://example.com/repo.git@v1"}
+
+	if got, want := cacheKeyFor("", suffixed.Locator(), "repo.git"),
+		cacheKeyFor("", field.Locator(), "repo.git"); got != want {
+		t.Fatalf("key %q, want %q", got, want)
 	}
 }
