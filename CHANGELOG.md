@@ -23,6 +23,8 @@ Notable user-facing changes to Exasol Personal are documented here.
 ### Changed
 
 - The resource cache of an earlier version is discarded on first use, so its resources are downloaded again when next needed.
+- Preset arguments now match built-in preset names before locations. An unknown plain name lists the available presets; use a path-like argument or URI to resolve an external preset location.
+- An `@` in a non-git preset URI is now part of the location instead of being rejected as a misplaced revision specifier, so a path or URL that genuinely contains one resolves. `exasol init https://example.com/preset.tar.gz@v1.0.0` now reports that it could not fetch that address rather than that `@ref` is only valid on git URLs.
 
 ### Fixed
 
