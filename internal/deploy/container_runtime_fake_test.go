@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -71,6 +72,9 @@ func (fake *containerRuntimeFake) Run(
 	case "run":
 		fake.runCalls++
 		if err := fake.captureEnvironment(args); err != nil {
+			return err
+		}
+		if err := fake.captureVolumes(args); err != nil {
 			return err
 		}
 	case "rm":
@@ -342,6 +346,45 @@ func (fake *containerRuntimeFake) captureEnvironment(args []string) error {
 		return err
 	}
 	fake.lastEnv = string(content)
+
+	return nil
+}
+
+// splitVolume splits a source:target[:options] mount from the right, because a
+// Windows source starts with a drive letter and colon.
+func splitVolume(volume string) fakeVolume {
+	if index := strings.LastIndex(volume, ":"); !strings.HasPrefix(volume[index+1:], "/") {
+		volume = volume[:index]
+	}
+	index := strings.LastIndex(volume, ":")
+
+	return fakeVolume{source: volume[:index], target: volume[index+1:]}
+}
+
+type fakeVolume struct{ source, target string }
+
+// captureVolumes adds the files of bind-mounted folders to what the container
+// carries, as path=content lines relative to each mount.
+func (fake *containerRuntimeFake) captureVolumes(args []string) error {
+	for _, volume := range flagValues(args, "--volume") {
+		source := splitVolume(volume).source
+		folder := os.DirFS(source)
+		err := fs.WalkDir(folder, ".", func(entry string, info fs.DirEntry, err error) error {
+			if err != nil || info.IsDir() {
+				return err
+			}
+			content, err := fs.ReadFile(folder, entry)
+			if err != nil {
+				return err
+			}
+			fake.lastEnv += entry + "=" + string(content) + "\n"
+
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
 
 	return nil
 }

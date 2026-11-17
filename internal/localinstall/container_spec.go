@@ -49,6 +49,12 @@ type Mount struct {
 	Writable bool
 }
 
+// readOnlyBind mounts a launcher-written host folder that the container reads,
+// relabelled so it stays readable under SELinux.
+func readOnlyBind(source, target string) Mount {
+	return Mount{Kind: MountBind, Source: source, Target: target, ReadOnly: true, Relabel: true}
+}
+
 type ContainerSpec struct {
 	Name    string
 	Image   string

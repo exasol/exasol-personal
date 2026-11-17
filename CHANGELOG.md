@@ -4,11 +4,24 @@ Notable user-facing changes to Exasol Personal are documented here.
 
 ## Unreleased
 
+### Added
+
+- Sidecar definitions in `sidecars.yaml` accept Kubernetes secret volumes. A `volumes` entry beside
+  `container` with a `secret` from `exasol-database`, mounted read-only through `volumeMounts`,
+  gives the application database connection values as files, which `podman inspect` and
+  `docker inspect` do not show. Applications that can read the password from a file should receive
+  it this way; passwords passed as environment variables remain visible to container inspection.
+  A sidecar enabled from an earlier catalog template adopts a newer one after
+  `exasol sidecar disable <name> --remove` and `exasol sidecar enable <name>`.
+
 ### Fixed
 
 - On macOS, a sidecar whose host port is already in use no longer leaves the other sidecars
   without host endpoints. Only that sidecar fails, with the port conflict and the
   `exasol sidecar config` commands that select another port.
+
+- A sidecar's definition label, which container inspection shows, no longer contains a hash
+  derived from the database password.
 
 - Launcher commands started at the same time no longer leave a deployment locked after one of
   them moves it from its legacy location, which previously warned to clear the lock with

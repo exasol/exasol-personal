@@ -5,11 +5,16 @@ package localinstall
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path"
+	"path/filepath"
 	"reflect"
 	goruntime "runtime"
 	"slices"
@@ -19,6 +24,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/sidecar"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 )
 
 type sidecarEnvironment struct {
@@ -32,6 +38,10 @@ type sidecarEnvironment struct {
 	startError      error
 	startDiagnostic string
 	removeError     error
+	// The files of the bind-mounted volumes, by path in the container, as they
+	// were when the container was created.
+	mounted     map[string]string
+	mountedMode map[string]os.FileMode
 }
 
 func (environment *sidecarEnvironment) Run(
@@ -43,6 +53,7 @@ func (environment *sidecarEnvironment) Run(
 	if command[1] == "run" {
 		environment.createCalls = append(environment.createCalls, slices.Clone(command))
 		environment.createEnv, environment.createEnvMode = readEnvFileArgument(command)
+		environment.mounted, environment.mountedMode = readVolumeArguments(command)
 		if environment.startError != nil {
 			diagnostic := environment.startDiagnostic
 			if diagnostic == "" {
@@ -89,6 +100,57 @@ func readEnvFileArgument(command []string) (map[string]string, os.FileMode) {
 	return values, info.Mode().Perm()
 }
 
+// splitVolume splits a source:target[:options] mount from the right, because a
+// Windows source starts with a drive letter and colon.
+func splitVolume(volume string) fakeVolume {
+	if index := strings.LastIndex(volume, ":"); !strings.HasPrefix(volume[index+1:], "/") {
+		volume = volume[:index]
+	}
+	index := strings.LastIndex(volume, ":")
+
+	return fakeVolume{source: volume[:index], target: volume[index+1:]}
+}
+
+type fakeVolume struct{ source, target string }
+
+// readVolumeArguments reads the bind-mounted folders, keyed by container path,
+// with an entry for each directory.
+func readVolumeArguments(command []string) (map[string]string, map[string]os.FileMode) {
+	var files map[string]string
+	var modes map[string]os.FileMode
+	for index, argument := range command {
+		if argument != "--volume" || index+1 >= len(command) {
+			continue
+		}
+		volume := splitVolume(command[index+1])
+		source, target := volume.source, volume.target
+		if files == nil {
+			files, modes = map[string]string{}, map[string]os.FileMode{}
+		}
+		folder := os.DirFS(source)
+		_ = fs.WalkDir(folder, ".", func(entry string, info fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			key := path.Join(target, entry)
+			stat, _ := info.Info()
+			modes[key] = stat.Mode().Perm()
+			if !info.IsDir() {
+				content, _ := fs.ReadFile(folder, entry)
+				files[key] = string(content)
+			}
+
+			return nil
+		})
+	}
+
+	return files, modes
+}
+
+func definitionFor(container sidecar.Container) sidecar.Definition {
+	return sidecar.Definition{Container: container}
+}
+
 func newTestSidecarRuntime(t *testing.T, environment *sidecarEnvironment) *SidecarRuntime {
 	t.Helper()
 	runtime, err := NewSidecarRuntime(
@@ -105,7 +167,7 @@ func testFingerprint(
 	t.Helper()
 	resolved, err := sidecar.Resolve(definition, nil)
 	require.NoError(t, err)
-	fingerprint, err := runtime.fingerprint(resolved.Container)
+	fingerprint, err := runtime.fingerprint(resolved, nil)
 	require.NoError(t, err)
 
 	return fingerprint
@@ -124,7 +186,7 @@ func TestSidecarStartupFailureCarriesCauseAndDiagnostic(t *testing.T) {
 		Ports: []sidecar.Port{{ContainerPort: 8080, HostPort: 18080}},
 	}
 	// When
-	err := runtime.Ensure(t.Context(), definition, nil)
+	err := runtime.Ensure(t.Context(), definitionFor(definition), nil)
 	// Then
 	startup, ok := errors.AsType[*sidecar.StartupError](err)
 	require.True(t, ok)
@@ -146,7 +208,7 @@ func TestSidecarOptionalReferenceAbsent(t *testing.T) {
 		}},
 	}}}
 	// When
-	err := runtime.Ensure(context.Background(), definition, nil)
+	err := runtime.Ensure(context.Background(), definitionFor(definition), nil)
 	// Then
 	require.NoError(t, err)
 	require.Len(t, environment.createCalls, 1)
@@ -174,11 +236,15 @@ func TestSidecarRejectsUnrepresentableValue(t *testing.T) {
 				}}},
 			}
 			// When
-			err := runtime.Ensure(context.Background(), definition, sidecar.Secrets{
-				sidecar.DatabaseSecret: {
-					"password": {Value: fixture.password, Sensitive: true},
+			err := runtime.Ensure(
+				context.Background(),
+				definitionFor(definition),
+				sidecar.Secrets{
+					sidecar.DatabaseSecret: {
+						"password": {Value: fixture.password, Sensitive: true},
+					},
 				},
-			})
+			)
 			// Then
 			require.ErrorContains(t, err, "PASSWORD")
 			require.ErrorContains(t, err, "line break")
@@ -202,7 +268,7 @@ func TestSidecarSupportedExecutionSettings(t *testing.T) {
 	}
 	fingerprint := testFingerprint(t, runtime, definition)
 	// When
-	err := runtime.Ensure(context.Background(), definition, nil)
+	err := runtime.Ensure(context.Background(), definitionFor(definition), nil)
 	// Then
 	require.NoError(t, err)
 	want := []string{
@@ -266,7 +332,7 @@ func TestSidecarGuestPublicationPreservesDesiredDefinition(t *testing.T) {
 	}
 	fingerprint := testFingerprint(t, runtime, definition)
 	// When
-	err := runtime.Ensure(t.Context(), definition, nil)
+	err := runtime.Ensure(t.Context(), definitionFor(definition), nil)
 	// Then
 	require.NoError(t, err)
 	args := environment.createCalls[0]
@@ -297,7 +363,11 @@ func TestSidecarImageAndPolicyDefaults(t *testing.T) {
 				RestartPolicy: fixture.policy,
 			}
 			// When
-			err := runtime.Ensure(context.Background(), definition, nil)
+			err := runtime.Ensure(
+				context.Background(),
+				definitionFor(definition),
+				nil,
+			)
 			// Then
 			require.NoError(t, err)
 			args := environment.createCalls[0]
@@ -339,7 +409,11 @@ func TestSidecarReconciliationKeepsOrReplacesOwnedContainer(t *testing.T) {
 			}}}
 			runtime := newTestSidecarRuntime(t, environment)
 			// When
-			err := runtime.Ensure(context.Background(), definition, nil)
+			err := runtime.Ensure(
+				context.Background(),
+				definitionFor(definition),
+				nil,
+			)
 			// Then
 			require.NoError(t, err)
 			if (len(environment.createCalls) == 1) != fixture.recreate {
@@ -388,11 +462,15 @@ func TestSidecarCredentialProtection(t *testing.T) {
 		},
 	}))
 	// When
-	err := runtime.Ensure(context.Background(), definition, sidecar.Secrets{
-		sidecar.DatabaseSecret: {
-			"password": {Value: password, Sensitive: true},
+	err := runtime.Ensure(
+		context.Background(),
+		definitionFor(definition),
+		sidecar.Secrets{
+			sidecar.DatabaseSecret: {
+				"password": {Value: password, Sensitive: true},
+			},
 		},
-	})
+	)
 	// Then
 	if err == nil || strings.Contains(err.Error(), password) ||
 		!strings.Contains(err.Error(), "bind failed") {
@@ -420,9 +498,9 @@ func TestSidecarCreationRetriesAfterRuntimeFailure(t *testing.T) {
 	runtime := newTestSidecarRuntime(t, environment)
 	definition := sidecar.Container{Name: "example", Image: "caddy:2"}
 	// When
-	first := runtime.Ensure(context.Background(), definition, nil)
+	first := runtime.Ensure(context.Background(), definitionFor(definition), nil)
 	environment.startError = nil
-	second := runtime.Ensure(context.Background(), definition, nil)
+	second := runtime.Ensure(context.Background(), definitionFor(definition), nil)
 	// Then
 	if first == nil || second != nil || len(environment.createCalls) != 2 {
 		t.Fatalf(
@@ -464,4 +542,354 @@ func TestSidecarCleanupSelectsOnlyRemovedDefinitions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func passwordVolume() []sidecar.Volume {
+	return []sidecar.Volume{{Name: "database", Secret: &sidecar.SecretVolume{
+		SecretName: sidecar.DatabaseSecret,
+		Items:      []sidecar.KeyToPath{{Key: sidecar.DatabasePasswordKey, Path: "password"}},
+	}}}
+}
+
+func fileDefinition() sidecar.Definition {
+	file := "/run/exasol-database/password"
+
+	return sidecar.Definition{
+		Container: sidecar.Container{
+			Name: "example", Image: "example:1",
+			Env: []sidecar.EnvVar{{Name: "PASSWORD_FILE", Value: &file}},
+			VolumeMounts: []sidecar.VolumeMount{
+				{Name: "database", MountPath: "/run/exasol-database", ReadOnly: true},
+			},
+		},
+		Volumes: passwordVolume(),
+	}
+}
+
+func passwordSecrets(password string) sidecar.Secrets {
+	return sidecar.Secrets{sidecar.DatabaseSecret: {
+		sidecar.DatabasePasswordKey: {Value: password, Sensitive: true},
+	}}
+}
+
+func TestSidecarMountsVolumeFilesReadOnly(t *testing.T) {
+	t.Parallel()
+	// Given
+	password := "disposable-test-password"
+	environment := &sidecarEnvironment{}
+	runtime := newTestSidecarRuntime(t, environment)
+	// When
+	err := runtime.Ensure(t.Context(), fileDefinition(), passwordSecrets(password))
+	// Then
+	require.NoError(t, err)
+	require.Len(t, environment.createCalls, 1)
+	args := environment.createCalls[0]
+	require.NotContains(t, strings.Join(args, " "), password)
+	fileVariable := map[string]string{ //nolint:gosec // A path, not a credential.
+		"PASSWORD_FILE": "/run/exasol-database/password",
+	}
+	require.Equal(t, fileVariable, environment.createEnv)
+	folder := runtime.volumesDir("example").Join("0")
+	require.Contains(t, args, folder.RuntimePath+":/run/exasol-database:ro,Z")
+	require.Equal(t, map[string]string{
+		"/run/exasol-database/password": password,
+	}, environment.mounted)
+	info, err := os.Stat(runtime.EnvDir.HostPath)
+	require.NoError(t, err)
+	if goruntime.GOOS != "windows" {
+		require.Equal(t, map[string]os.FileMode{
+			"/run/exasol-database":          0o755,
+			"/run/exasol-database/password": 0o444,
+		}, environment.mountedMode)
+		require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	}
+	require.DirExists(t, folder.HostPath, "the files stay for container restarts")
+}
+
+func TestSidecarVolumeWithoutItemsProjectsEveryKey(t *testing.T) {
+	t.Parallel()
+	// Given
+	environment := &sidecarEnvironment{}
+	runtime := newTestSidecarRuntime(t, environment)
+	definition := fileDefinition()
+	definition.Volumes[0].Secret.Items = nil
+	secrets := passwordSecrets("secret")
+	secrets[sidecar.DatabaseSecret]["host"] = sidecar.SecretValue{Value: "database"}
+	// When
+	err := runtime.Ensure(t.Context(), definition, secrets)
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{
+		"/run/exasol-database/host":     "database",
+		"/run/exasol-database/password": "secret",
+	}, environment.mounted)
+}
+
+func TestSidecarUnavailableVolumeKey(t *testing.T) {
+	t.Parallel()
+	for _, optional := range []bool{false, true} {
+		t.Run(fmt.Sprint("optional=", optional), func(t *testing.T) {
+			t.Parallel()
+			// Given
+			environment := &sidecarEnvironment{}
+			runtime := newTestSidecarRuntime(t, environment)
+			definition := fileDefinition()
+			definition.Volumes[0].Secret.Optional = optional
+			// When
+			err := runtime.Ensure(t.Context(), definition, sidecar.Secrets{
+				sidecar.DatabaseSecret: {"host": {Value: "database"}},
+			})
+			// Then
+			if optional {
+				require.NoError(t, err)
+				require.Empty(t, environment.mounted)
+			} else {
+				require.ErrorContains(t, err, "required secret exasol-database key password")
+				require.Empty(t, environment.createCalls)
+			}
+		})
+	}
+}
+
+func TestSidecarVolumeDiagnosticsWithholdThePassword(t *testing.T) {
+	t.Parallel()
+	// Given
+	password := "disposable-test-password"
+	environment := &sidecarEnvironment{startError: errors.New(password + " bind failed")}
+	runtime := newTestSidecarRuntime(t, environment)
+	// When
+	err := runtime.Ensure(t.Context(), fileDefinition(), passwordSecrets(password))
+	// Then
+	require.ErrorContains(t, err, "bind failed")
+	require.NotContains(t, err.Error(), password)
+}
+
+func TestSidecarFailedStartRecordsNothing(t *testing.T) {
+	t.Parallel()
+	// Given
+	environment := &sidecarEnvironment{startError: errors.New("image unavailable")}
+	runtime := newTestSidecarRuntime(t, environment)
+	// When
+	err := runtime.Ensure(t.Context(), fileDefinition(), passwordSecrets("secret"))
+	// Then
+	require.Error(t, err)
+	require.NoFileExists(t, runtime.recordPath("example"))
+}
+
+func TestSidecarReplacementDropsThePreviousRecord(t *testing.T) {
+	t.Parallel()
+	// Given
+	definition := fileDefinition()
+	environment := &sidecarEnvironment{startError: errors.New("interrupted")}
+	runtime := newTestSidecarRuntime(t, environment)
+	previous, files, err := resolveDefinition(definition, passwordSecrets("previous-password"))
+	require.NoError(t, err)
+	require.NoError(t, runtime.recordApplied(t.Context(), "example", previous, files))
+	fingerprint, err := runtime.fingerprint(previous, definition.Volumes)
+	require.NoError(t, err)
+	environment.containers = []podmanListing{{
+		ID: "owned-id", State: "running",
+		Labels: map[string]string{
+			sidecarOwnerLabel: "exasol-db-test", SidecarNameLabel: "example",
+			sidecarDefinitionLabel: fingerprint,
+		},
+	}}
+	// When
+	err = runtime.Ensure(t.Context(), definition, passwordSecrets("current-password"))
+	// Then
+	require.Error(t, err)
+	current, err := runtime.appliedCurrent("example", previous, files)
+	require.NoError(t, err)
+	require.False(t, current)
+}
+
+func TestSidecarLabelOmitsSensitiveValues(t *testing.T) {
+	t.Parallel()
+	for name, definition := range map[string]sidecar.Definition{
+		"environment": {Container: sidecar.Container{
+			Name: "example", Image: "example:1",
+			Env: []sidecar.EnvVar{{Name: "PASSWORD", ValueFrom: &sidecar.EnvSource{
+				SecretKeyRef: &sidecar.SecretKeyRef{
+					Name: sidecar.DatabaseSecret, Key: sidecar.DatabasePasswordKey,
+				},
+			}}},
+		}},
+		"volume": fileDefinition(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given
+			runtime := newTestSidecarRuntime(t, &sidecarEnvironment{})
+			label := func(password string) string {
+				resolved, files, err := resolveDefinition(definition, passwordSecrets(password))
+				require.NoError(t, err)
+				require.NotEmpty(t, append(files, sidecar.File{}))
+				fingerprint, err := runtime.fingerprint(resolved, definition.Volumes)
+				require.NoError(t, err)
+
+				return fingerprint
+			}
+			// When
+			first, second := label("first-password"), label("second-password")
+			// Then
+			require.Equal(t, first, second)
+		})
+	}
+}
+
+func TestSidecarLabelKeepsDefinitionsWithoutVolumes(t *testing.T) {
+	t.Parallel()
+	// Given
+	runtime := newTestSidecarRuntime(t, &sidecarEnvironment{})
+	container := sidecar.Container{Name: "example", Image: "caddy:2"}
+	resolved, err := sidecar.Resolve(container, nil)
+	require.NoError(t, err)
+	// When
+	withNone, err := runtime.fingerprint(resolved, nil)
+	require.NoError(t, err)
+	withVolumes, err := runtime.fingerprint(resolved, passwordVolume())
+	require.NoError(t, err)
+	// Then
+	identity, err := yaml.Marshal(container.Defaults())
+	require.NoError(t, err)
+	unchanged := sha256.Sum256(identity)
+	require.Equal(t, hex.EncodeToString(unchanged[:]), withNone)
+	require.NotEqual(t, withNone, withVolumes)
+}
+
+func TestSidecarRotatedSecretReplacesContainer(t *testing.T) {
+	t.Parallel()
+	for _, fixture := range []struct {
+		name, recorded string
+		recreate       bool
+	}{
+		{"current", "current-password", false},
+		{"rotated", "previous-password", true},
+		{"unrecorded", "", true},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			t.Parallel()
+			// Given
+			definition := fileDefinition()
+			secrets := passwordSecrets("current-password")
+			environment := &sidecarEnvironment{}
+			runtime := newTestSidecarRuntime(t, environment)
+			if fixture.recorded != "" {
+				resolved, files, err := resolveDefinition(
+					definition, passwordSecrets(fixture.recorded),
+				)
+				require.NoError(t, err)
+				require.NoError(t, runtime.recordApplied(t.Context(), "example", resolved, files))
+			}
+			resolved, _, err := resolveDefinition(definition, secrets)
+			require.NoError(t, err)
+			fingerprint, err := runtime.fingerprint(resolved, definition.Volumes)
+			require.NoError(t, err)
+			environment.containers = []podmanListing{{
+				ID: "owned-id", State: "running",
+				Labels: map[string]string{
+					sidecarOwnerLabel: "exasol-db-test", SidecarNameLabel: "example",
+					sidecarDefinitionLabel: fingerprint,
+				},
+			}}
+			listed, err := runtime.List(t.Context())
+			require.NoError(t, err)
+			// When
+			matches, matchErr := runtime.Matches(listed[0], definition, secrets)
+			err = runtime.Ensure(t.Context(), definition, secrets)
+			// Then
+			require.NoError(t, matchErr)
+			require.NoError(t, err)
+			require.Equal(t, !fixture.recreate, matches)
+			require.Equal(t, fixture.recreate, len(environment.createCalls) == 1)
+			if fixture.recreate {
+				require.Equal(t, "current-password",
+					environment.mounted["/run/exasol-database/password"])
+			}
+		})
+	}
+}
+
+// writeTestFiles leaves the record and volume folder a started sidecar keeps.
+func writeTestFiles(t *testing.T, runtime *SidecarRuntime, name string) {
+	t.Helper()
+	definition := fileDefinition()
+	resolved, files, err := resolveDefinition(definition, passwordSecrets("secret"))
+	require.NoError(t, err)
+	require.NoError(t, runtime.recordApplied(t.Context(), name, resolved, files))
+	_, err = runtime.writeVolumes(
+		t.Context(), name, definition.Container.VolumeMounts, files,
+	)
+	require.NoError(t, err)
+}
+
+func TestSidecarRemovalDeletesAppliedFiles(t *testing.T) {
+	t.Parallel()
+	// Given
+	environment := &sidecarEnvironment{containers: []podmanListing{{
+		ID: "owned-id", Labels: map[string]string{
+			sidecarOwnerLabel: "exasol-db-test", SidecarNameLabel: "example",
+		},
+	}}}
+	runtime := newTestSidecarRuntime(t, environment)
+	writeTestFiles(t, runtime, "example")
+	// When
+	err := runtime.Remove(t.Context(), "example")
+	// Then
+	require.NoError(t, err)
+	require.NoFileExists(t, runtime.recordPath("example"))
+	require.NoDirExists(t, runtime.volumesDir("example").HostPath)
+}
+
+func TestSidecarDroppedVolumeDeletesAppliedFiles(t *testing.T) {
+	t.Parallel()
+	// Given
+	environment := &sidecarEnvironment{}
+	runtime := newTestSidecarRuntime(t, environment)
+	writeTestFiles(t, runtime, "example")
+	// When
+	err := runtime.Ensure(t.Context(), sidecar.Definition{
+		Container: sidecar.Container{Name: "example", Image: "caddy:2"},
+	}, nil)
+	// Then
+	require.NoError(t, err)
+	require.NoFileExists(t, runtime.recordPath("example"))
+	require.NoDirExists(t, runtime.volumesDir("example").HostPath)
+	require.Nil(t, environment.mounted)
+}
+
+func TestSidecarPruneFilesKeepsDesiredSidecars(t *testing.T) {
+	t.Parallel()
+	// Given
+	runtime := newTestSidecarRuntime(t, &sidecarEnvironment{})
+	for _, name := range []string{"kept", "removed"} {
+		writeTestFiles(t, runtime, name)
+	}
+	other := filepath.Join(runtime.EnvDir.HostPath, "kept.env")
+	require.NoError(t, os.WriteFile(other, nil, 0o600))
+	// When
+	err := runtime.PruneFiles([]string{"kept"})
+	// Then
+	require.NoError(t, err)
+	require.FileExists(t, runtime.recordPath("kept"))
+	require.DirExists(t, runtime.volumesDir("kept").HostPath)
+	require.NoFileExists(t, runtime.recordPath("removed"))
+	require.NoDirExists(t, runtime.volumesDir("removed").HostPath)
+	require.FileExists(t, other)
+}
+
+func TestRuntimePathJoinKeepsEachSidesSeparators(t *testing.T) {
+	t.Parallel()
+	// Given
+	host := filepath.Join(t.TempDir(), "sidecar-env")
+	mapped := RuntimePath{HostPath: host, RuntimePath: "/mnt/host/sidecar-env"}
+	// When
+	identity := IdentityRuntimePath(host).Join("mcp.volumes", "0")
+	virtual := mapped.Join("mcp.volumes", "0")
+	// Then
+	want := filepath.Join(host, "mcp.volumes", "0")
+	require.Equal(t, RuntimePath{HostPath: want, RuntimePath: want}, identity)
+	require.Equal(t, RuntimePath{
+		HostPath: want, RuntimePath: "/mnt/host/sidecar-env/mcp.volumes/0",
+	}, virtual)
 }

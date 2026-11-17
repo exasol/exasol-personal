@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -24,33 +23,41 @@ func noCleanup() {
 	// Always safe to defer, whether or not a file was written.
 }
 
+// prepareEnvDir creates the directory beside the deployment that holds a
+// sidecar's environment file, applied record, and volume folders. Volume
+// files rely on it to keep other host users out, whatever mode it was created
+// with.
+func prepareEnvDir(directory RuntimePath) error {
+	if directory.HostPath == "" || directory.RuntimePath == "" {
+		return errors.New("sidecar runtime was created without an environment directory")
+	}
+	if err := os.MkdirAll(directory.HostPath, envDirMode); err != nil {
+		return fmt.Errorf("prepare environment directory: %w", err)
+	}
+	if err := os.Chmod(directory.HostPath, envDirMode); err != nil {
+		return fmt.Errorf("prepare environment directory: %w", err)
+	}
+
+	return nil
+}
+
 // Beside the deployment, so a runtime behind a VM boundary reaches it too.
 func envFile(directory RuntimePath, name string, values map[string]string) (
 	RuntimePath, func(), error,
 ) {
-	if directory.HostPath == "" || directory.RuntimePath == "" {
-		return RuntimePath{}, noCleanup, errors.New(
-			"sidecar runtime was created without an environment directory",
-		)
-	}
 	content, err := formatEnvFile(values)
 	if err != nil {
 		return RuntimePath{}, noCleanup, err
 	}
-	if err := os.MkdirAll(directory.HostPath, envDirMode); err != nil {
-		return RuntimePath{}, noCleanup, fmt.Errorf("prepare environment directory: %w", err)
+	if err := prepareEnvDir(directory); err != nil {
+		return RuntimePath{}, noCleanup, err
 	}
-	hostPath := filepath.Join(directory.HostPath, name+".env")
-	if err := os.WriteFile(hostPath, content, envFileMode); err != nil {
+	path := directory.Join(name + ".env")
+	if err := os.WriteFile(path.HostPath, content, envFileMode); err != nil {
 		return RuntimePath{}, noCleanup, fmt.Errorf("write environment file: %w", err)
 	}
 
-	path := RuntimePath{
-		HostPath:    hostPath,
-		RuntimePath: directory.RuntimePath + "/" + name + ".env",
-	}
-
-	return path, func() { _ = os.Remove(hostPath) }, nil
+	return path, func() { _ = os.Remove(path.HostPath) }, nil
 }
 
 func formatEnvFile(values map[string]string) ([]byte, error) {
