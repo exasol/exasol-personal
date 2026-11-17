@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	posixpath "path"
 	"path/filepath"
 )
 
@@ -21,6 +22,20 @@ type RuntimePath struct {
 
 func IdentityRuntimePath(path string) RuntimePath {
 	return RuntimePath{HostPath: path, RuntimePath: path}
+}
+
+// Join keeps each side's separators: an identity path uses the host's, and a
+// path behind a virtual machine boundary stays a POSIX path.
+func (runtimePath RuntimePath) Join(elements ...string) RuntimePath {
+	joined := RuntimePath{
+		HostPath:    filepath.Join(append([]string{runtimePath.HostPath}, elements...)...),
+		RuntimePath: posixpath.Join(append([]string{runtimePath.RuntimePath}, elements...)...),
+	}
+	if runtimePath.RuntimePath == runtimePath.HostPath {
+		joined.RuntimePath = joined.HostPath
+	}
+
+	return joined
 }
 
 // CommandRunner runs a command on the host a runtime executes against.

@@ -378,10 +378,9 @@ func nanoRunSpec(startConfig StartConfig, options nanoRunOptions) ContainerSpec 
 		spec.NetworkAlias = sidecar.DatabaseAlias
 	}
 	if options.bootstrap {
-		spec.Mounts = append(spec.Mounts, Mount{
-			Kind: MountBind, Source: startConfig.BootstrapDir,
-			Target: nanoBootstrapMountPath, ReadOnly: true, Relabel: true,
-		})
+		spec.Mounts = append(
+			spec.Mounts, readOnlyBind(startConfig.BootstrapDir, nanoBootstrapMountPath),
+		)
 	}
 	for _, slc := range options.slcs {
 		// Writable works around containers that ship no directory skeleton: the UDF
