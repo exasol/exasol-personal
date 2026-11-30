@@ -380,6 +380,12 @@ type stubExecResult struct {
 func (*stubDatabase) Connect(context.Context) error { return nil }
 func (*stubDatabase) Close() error                  { return nil }
 
+func (*stubDatabase) CreateTableFromLocalParquet(
+	context.Context, *generaltypes.LocalParquetTable,
+) (int64, error) {
+	return 0, errors.New("unexpected CreateTableFromLocalParquet call")
+}
+
 func (db *stubDatabase) Exec(
 	_ context.Context,
 	query string,

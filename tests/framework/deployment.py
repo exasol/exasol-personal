@@ -273,6 +273,17 @@ class Deployment:
             **kwargs,
         )
 
+    def import_file(
+        self,
+        *args: str,
+        **kwargs: Unpack[SubprocessRunKwargs],
+    ) -> CompletedProcess[str]:
+        return self.launcher.import_file(
+            self.deployment_dir.name,
+            *args,
+            **kwargs,
+        )
+
     def status(self, *args: str) -> CompletedProcess[str]:
         return self.launcher.status(self.deployment_dir.name, *args)
 

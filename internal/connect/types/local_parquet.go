@@ -5,6 +5,7 @@ package types
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"unicode"
 )
@@ -17,10 +18,21 @@ var ErrUnsupportedLocalParquetTable = errors.New(
 )
 
 type LocalParquetTable struct {
-	Schema  string
-	Table   string
-	Path    string
-	Replace bool
+	Schema           string
+	Table            string
+	Path             string
+	Replace          bool
+	UpperCaseColumns bool
+}
+
+type TableExistsError struct {
+	Table string
+}
+
+func (e *TableExistsError) Error() string {
+	return fmt.Sprintf(
+		"table %s already exists; use CREATE OR REPLACE TABLE to replace it", e.Table,
+	)
 }
 
 const (

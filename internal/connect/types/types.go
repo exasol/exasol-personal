@@ -26,6 +26,7 @@ type Databaser interface {
 	// Exec runs query and returns its result. maxRows caps the number of rows
 	// retrieved and returned; a value of 0 means unlimited.
 	Exec(ctx context.Context, query string, maxRows int) (QueryResulter, error)
+	CreateTableFromLocalParquet(ctx context.Context, table *LocalParquetTable) (int64, error)
 	Close() error
 }
 
