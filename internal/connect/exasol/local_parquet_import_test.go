@@ -22,13 +22,15 @@ import (
 // fakeSessionConn is a driver connection that answers table-existence queries
 // and records every executed statement.
 type fakeSessionConn struct {
-	tableExists bool
-	failOn      string
-	cancelAfter string
-	cancel      context.CancelFunc
-	statements  []string
-	tableQuery  []driver.NamedValue
-	closed      bool
+	tableExists   bool
+	schemaMissing bool
+	schemaQuery   []driver.NamedValue
+	failOn        string
+	cancelAfter   string
+	cancel        context.CancelFunc
+	statements    []string
+	tableQuery    []driver.NamedValue
+	closed        bool
 }
 
 func (*fakeSessionConn) Prepare(string) (driver.Stmt, error) { return nil, errTest }
@@ -64,6 +66,15 @@ func (f *fakeSessionConn) ExecContext(
 func (f *fakeSessionConn) QueryContext(
 	_ context.Context, query string, args []driver.NamedValue,
 ) (driver.Rows, error) {
+	if strings.Contains(query, "EXA_SCHEMAS") {
+		f.schemaQuery = args
+		count := int64(1)
+		if f.schemaMissing {
+			count = 0
+		}
+
+		return &fakeRows{columns: []string{"COUNT"}, data: [][]driver.Value{{count}}}, nil
+	}
 	if !strings.Contains(query, "EXA_ALL_TABLES") {
 		return nil, errTest
 	}
@@ -385,4 +396,151 @@ func TestExecRequiresSessionConnectionForLocalParquetTable(t *testing.T) {
 	require.ErrorIs(t, err, errNoSessionConnection)
 	require.Empty(t, harness.calls)
 	require.Zero(t, fakeConnector.ExecCallCount())
+}
+
+func salesTable(path string, replace bool) *generaltypes.LocalParquetTable {
+	return &generaltypes.LocalParquetTable{
+		Schema: "DEMO", Table: "SALES", Path: path, Replace: replace,
+	}
+}
+
+func TestCreateTableFromLocalParquetCreatesTableInExistingSchema(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	harness := newParquetImportHarness(t, &fakeSessionConn{})
+	path := writeParquetFile(t)
+
+	// When
+	rows, err := harness.database.CreateTableFromLocalParquet(t.Context(), salesTable(path, false))
+
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, int64(3), rows)
+	require.Equal(t, "DEMO", harness.session.schemaQuery[0].Value)
+	require.Equal(
+		t,
+		connection.ParquetImportOptions{ColumnNames: connection.RawParquetNames},
+		harness.calls[0].options,
+	)
+	staging := harness.staging(t)
+	require.Equal(t, path, harness.calls[0].filePath)
+	require.Equal(t, []string{
+		"IMPORT",
+		copyFrom(`CREATE TABLE "DEMO"."SALES"`, staging),
+		"DROP TABLE IF EXISTS " + staging,
+	}, harness.session.statements)
+	require.False(t, harness.session.closed)
+}
+
+func TestCreateTableFromLocalParquetUpperCasesColumnsOnRequest(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	harness := newParquetImportHarness(t, &fakeSessionConn{})
+	table := salesTable(writeParquetFile(t), false)
+	table.UpperCaseColumns = true
+
+	// When
+	_, err := harness.database.CreateTableFromLocalParquet(t.Context(), table)
+
+	// Then
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		connection.ParquetImportOptions{ColumnNames: connection.UpperSnakeCase},
+		harness.calls[0].options,
+	)
+}
+
+func TestCreateTableFromLocalParquetKeepsQuotedNames(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	harness := newParquetImportHarness(t, &fakeSessionConn{})
+	table := &generaltypes.LocalParquetTable{
+		Schema: "demo", Table: "Sales 2024", Path: writeParquetFile(t), Replace: true,
+	}
+
+	// When
+	_, err := harness.database.CreateTableFromLocalParquet(t.Context(), table)
+
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, "demo", harness.session.schemaQuery[0].Value)
+	require.Equal(t, "demo", harness.calls[0].schema)
+	require.Contains(t, harness.session.statements,
+		copyFrom(`CREATE OR REPLACE TABLE "demo"."Sales 2024"`,
+			`"demo"."`+harness.calls[0].table+`"`))
+}
+
+func TestCreateTableFromLocalParquetRejectsMissingSchema(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	harness := newParquetImportHarness(t, &fakeSessionConn{schemaMissing: true})
+	path := writeParquetFile(t)
+
+	// When
+	_, err := harness.database.CreateTableFromLocalParquet(t.Context(), salesTable(path, true))
+
+	// Then
+	require.EqualError(
+		t, err, `schema "DEMO" does not exist; create it first with CREATE SCHEMA "DEMO"`,
+	)
+	require.Empty(t, harness.calls)
+	require.Empty(t, harness.session.statements)
+}
+
+func TestCreateTableFromLocalParquetReportsExistingTable(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	harness := newParquetImportHarness(t, &fakeSessionConn{tableExists: true})
+	path := writeParquetFile(t)
+
+	// When
+	_, err := harness.database.CreateTableFromLocalParquet(t.Context(), salesTable(path, false))
+
+	// Then
+	var exists *generaltypes.TableExistsError
+	require.ErrorAs(t, err, &exists)
+	require.Equal(t, `"DEMO"."SALES"`, exists.Table)
+	require.Empty(t, harness.calls)
+	require.Empty(t, harness.session.statements)
+}
+
+func TestCreateTableFromLocalParquetRejectsUnusablePathBeforeQuerying(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	harness := newParquetImportHarness(t, &fakeSessionConn{})
+
+	// When
+	_, err := harness.database.CreateTableFromLocalParquet(
+		t.Context(), salesTable("/data/sales(2024).parquet", false),
+	)
+
+	// Then
+	require.ErrorContains(t, err, "may only contain ASCII letters")
+	require.Nil(t, harness.session.schemaQuery)
+	require.Empty(t, harness.calls)
+}
+
+func TestCreateTableFromLocalParquetRequiresSessionConnection(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	fakeConnector := &typesfakes.FakeExasolConnector{}
+	fakeConnector.QueryContextReturns(nil, errTest)
+	harness := newParquetImportHarness(t, fakeConnector)
+
+	// When
+	_, err := harness.database.CreateTableFromLocalParquet(
+		t.Context(), salesTable(writeParquetFile(t), false),
+	)
+
+	// Then
+	require.ErrorIs(t, err, errNoSessionConnection)
+	require.Empty(t, harness.calls)
 }

@@ -14,6 +14,13 @@ Notable user-facing changes to Exasol Personal are documented here.
   A sidecar enabled from an earlier catalog template adopts a newer one after
   `exasol sidecar disable <name> --remove` and `exasol sidecar enable <name>`.
 
+- Added `exasol import`, which creates a table from a local Parquet file with columns taken from the
+  file, without writing SQL. `--replace` replaces an existing table, `--upper-case-columns` names
+  columns in upper case, double-quoted names in `--table` keep their case, and on Windows paths
+  may use `\` separators.
+
+  Example: `exasol import sales.parquet --table DEMO.SALES --replace`
+
 ### Fixed
 
 - On macOS, a sidecar whose host port is already in use no longer leaves the other sidecars
