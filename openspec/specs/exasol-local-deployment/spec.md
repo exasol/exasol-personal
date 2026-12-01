@@ -38,13 +38,13 @@ The system SHALL provide the standard local deployment option through a VM-backe
 
 The system SHALL own host-side Nano data, the macOS VM runtime disk, and the
 managed deployment share inside the deployment directory, and SHALL resolve the
-Exasol Local VM runner through the resource manager on every use rather than
+Exasol Local VM runner through the resource resolver on every use rather than
 maintaining a per-deployment copy of it.
 
 #### Scenario: Runner is resolved without a per-deployment copy
 
 - **WHEN** the launcher initializes or starts a local deployment
-- **THEN** it resolves the Exasol Local runner through the resource manager and invokes it directly from the resolved location, without copying it into the deployment directory
+- **THEN** it resolves the Exasol Local runner through the resource resolver and invokes it directly from the resolved location, without copying it into the deployment directory
 
 #### Scenario: Missing version marker is initialized
 
