@@ -44,9 +44,10 @@ def test_help_describes_table_and_path_rules(exasol_path: str) -> None:
     # When the import help is rendered
     proc = run_command([exasol_path, "import", "--help"])
 
-    # Then it documents the table form, replace and the supported path characters
+    # Then it documents the table form, replace, append and the path characters
     assert "<schema>.<table>" in proc.stdout
     assert "--replace" in proc.stdout
+    assert "--append" in proc.stdout
     assert "double quotes" in proc.stdout
     assert ": < > / . _ - ~" in proc.stdout
 
@@ -61,6 +62,27 @@ def test_table_flag_is_required(exasol_path: str, tmp_path: Path) -> None:
     # Then it names the missing flag
     assert proc.returncode != 0
     assert "--table is required" in proc.stderr
+
+
+def test_append_and_replace_are_exclusive(exasol_path: str, tmp_path: Path) -> None:
+    # Given an initialized deployment directory
+    deployment_dir = _initialized_deployment(exasol_path, tmp_path)
+
+    # When import runs with both --append and --replace
+    proc = _run_import(
+        exasol_path,
+        deployment_dir,
+        "sales.parquet",
+        "--table",
+        "DEMO.SALES",
+        "--append",
+        "--replace",
+    )
+
+    # Then it fails naming both flags
+    assert proc.returncode != 0
+    assert "append" in proc.stderr
+    assert "replace" in proc.stderr
 
 
 def test_file_argument_is_required(exasol_path: str, tmp_path: Path) -> None:

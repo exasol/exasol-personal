@@ -56,11 +56,20 @@ PowerShell 5.1 removes the inner quotes, so there place `--%` before the flags a
 create it with `exasol connect -c "CREATE SCHEMA DEMO"`. To import as another database user, pass
 `--username` and `--password`.
 
-The command imports the file the same way as the SQL statement below, so the same staging table,
-privileges and, by default, column naming apply. The file path contains only ASCII letters,
-digits, spaces and `: < > / . _ - ~`, and on Windows also `\`, so administrative shares such as
-`\\server\C$` are not supported. If a folder name contains other characters, run the command from
-that folder and pass only the file name; if the file name does, rename or copy the file.
+With `--append`, the file's rows are added to an existing table, and the table is created if it
+does not exist; `--append` cannot be combined with `--replace`. When appending to an existing
+table, columns are matched by position, not by name: the file must have the same number of columns
+as the table, in the same order, otherwise values land in the wrong column when the types fit.
+Column names, and so `--upper-case-columns`, play no part there. Running the same append again adds
+the rows again, so check the table before retrying. Appending to an existing table needs only the
+`IMPORT` privilege and the right to insert into the table.
+
+Except when appending to an existing table, the command imports the file the same way as the SQL
+statement below, so the same staging table, privileges and, by default, column naming apply. The
+file path contains only ASCII letters, digits, spaces and `: < > / . _ - ~`, and on Windows also
+`\`, so administrative shares such as `\\server\C$` are not supported. If a folder name contains
+other characters, run the command from that folder and pass only the file name; if the file name
+does, rename or copy the file.
 
 ### Import with SQL
 

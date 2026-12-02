@@ -19,6 +19,7 @@ type ImportOpts struct {
 	Schema                     string
 	Table                      string
 	Replace                    bool
+	Append                     bool
 	UpperCaseColumns           bool
 }
 
@@ -28,7 +29,7 @@ type ImportResult struct {
 	RowsImported int64  `json:"rowsImported"`
 }
 
-// ImportParquet creates a table from a local Parquet file.
+// ImportParquet creates or appends to a table from a local Parquet file.
 func ImportParquet(
 	ctx context.Context,
 	opts *ImportOpts,
@@ -58,6 +59,7 @@ func createImportedTable(
 		Table:            opts.Table,
 		Path:             filepath.ToSlash(opts.Path),
 		Replace:          opts.Replace,
+		Append:           opts.Append,
 		UpperCaseColumns: opts.UpperCaseColumns,
 	})
 	if err != nil {

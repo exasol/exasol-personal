@@ -213,12 +213,144 @@ def test_import_without_replace_keeps_existing_table(
     # When the file is imported without --replace
     error = _import_error(reusable_live_deployment, str(path), "--table", f"{schema}.T")
 
-    # Then the error names --replace and the table keeps its rows
+    # Then the error names --replace and --append and the table keeps its rows
     assert f'table "{schema}"."T" already exists; use --replace' in error
+    assert "--append" in error
     assert _csv_rows(
         reusable_live_deployment,
         f"SELECT old_column FROM {schema}.T;",  # noqa: S608 - test-generated identifier
     ) == [["kept"]]
+
+
+def test_import_append_adds_rows_by_column_position(
+    reusable_live_deployment: Deployment, schema: str, tmp_path: Path
+) -> None:
+    """--append adds the rows to an existing table, matching columns by position."""
+    # Given a table with the file's column count and order, but other column names
+    path = _parquet_file(tmp_path)
+    reusable_live_deployment.connect(
+        "--command",
+        f"CREATE TABLE {schema}.T (ORDER_ID DECIMAL(19,0), LABEL VARCHAR(20)); "  # noqa: S608 - test-generated identifier
+        f"INSERT INTO {schema}.T VALUES (0, 'old');",
+        capture_output=True,
+    )
+
+    # When the file is imported with --append
+    proc = reusable_live_deployment.import_file(
+        str(path), "--table", f"{schema}.T", "--append", capture_output=True
+    )
+
+    # Then the table keeps its row and contains the file's rows by position
+    assert f"Imported 3 rows into {schema}.T." in proc.stdout
+    assert _csv_rows(
+        reusable_live_deployment,
+        f"SELECT ORDER_ID, LABEL FROM {schema}.T ORDER BY ORDER_ID;",  # noqa: S608 - test-generated identifier
+    ) == [["0", "old"], ["1", "alpha"], ["2", "beta"], ["3", "gamma"]]
+
+
+def test_import_append_creates_missing_table(
+    reusable_live_deployment: Deployment, schema: str, tmp_path: Path
+) -> None:
+    """--append creates a table that does not exist."""
+    # Given a local Parquet file and no table
+    path = _parquet_file(tmp_path)
+
+    # When the file is imported with --append
+    reusable_live_deployment.import_file(
+        str(path), "--table", f"{schema}.T", "--append", capture_output=True
+    )
+
+    # Then the table contains the file's rows
+    assert (
+        _csv_rows(
+            reusable_live_deployment,
+            f'SELECT "name" FROM {schema}.T ORDER BY "id";',  # noqa: S608 - test-generated identifier
+        )
+        == _FIXTURE_NAMES
+    )
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        pytest.param('"id" DECIMAL(19,0)', id="column-count"),
+        pytest.param('"id" DECIMAL(19,0), "name" DECIMAL(19,0)', id="column-type"),
+    ],
+)
+def test_failed_append_keeps_existing_table(
+    reusable_live_deployment: Deployment, schema: str, tmp_path: Path, columns: str
+) -> None:
+    """--append into a table that does not fit the file fails and keeps the table."""
+    # Given a table whose column count or types do not fit the file
+    path = _parquet_file(tmp_path)
+    reusable_live_deployment.connect(
+        "--command",
+        f"CREATE TABLE {schema}.T ({columns}); "  # noqa: S608 - test-generated identifier
+        f'INSERT INTO {schema}.T ("id") VALUES (0);',
+        capture_output=True,
+    )
+
+    # When the file is imported with --append
+    error = _import_error(
+        reusable_live_deployment, str(path), "--table", f"{schema}.T", "--append"
+    )
+
+    # Then the error names the table and the column rules, and the table is unchanged
+    assert f'could not append to table "{schema}"."T"; the file must have' in error
+    assert _csv_rows(
+        reusable_live_deployment,
+        "SELECT TABLE_NAME FROM SYS.EXA_ALL_TABLES "  # noqa: S608 - test-generated identifier
+        f"WHERE TABLE_SCHEMA = '{schema}';",
+    ) == [["T"]]
+    assert _csv_rows(
+        reusable_live_deployment,
+        f'SELECT "id" FROM {schema}.T;',  # noqa: S608 - test-generated identifier
+    ) == [["0"]]
+
+
+def test_import_append_as_user_with_insert_privilege(
+    reusable_live_deployment: Deployment, schema: str, tmp_path: Path
+) -> None:
+    """A user who may only insert into another user's table can append to it."""
+    # Given a user with IMPORT and INSERT on an existing table, but no CREATE rights
+    path = _parquet_file(tmp_path)
+    user = f"IMPORT_APPENDER_{uuid.uuid4().hex[:8].upper()}"
+    password = f"Append{user[-8:]}"
+    try:
+        reusable_live_deployment.connect(
+            "--command",
+            f'CREATE TABLE {schema}.T ("id" DECIMAL(19,0), "name" VARCHAR(20)); '
+            f'CREATE USER {user} IDENTIFIED BY "{password}"; '
+            f"GRANT CREATE SESSION, IMPORT TO {user}; "
+            f"GRANT INSERT ON {schema}.T TO {user};",
+            capture_output=True,
+        )
+
+        # When the user appends the file
+        reusable_live_deployment.import_file(
+            str(path),
+            "--table",
+            f"{schema}.T",
+            "--append",
+            "-u",
+            user,
+            "-p",
+            password,
+            capture_output=True,
+        )
+
+        # Then the table contains the file's rows
+        assert (
+            _csv_rows(
+                reusable_live_deployment,
+                f'SELECT "name" FROM {schema}.T ORDER BY "id";',  # noqa: S608 - test-generated identifier
+            )
+            == _FIXTURE_NAMES
+        )
+    finally:
+        reusable_live_deployment.connect(
+            "--command", f"DROP USER IF EXISTS {user};", capture_output=True
+        )
 
 
 def test_import_into_missing_schema_names_create_schema(

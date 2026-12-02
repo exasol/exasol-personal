@@ -22,6 +22,7 @@ type LocalParquetTable struct {
 	Table            string
 	Path             string
 	Replace          bool
+	Append           bool
 	UpperCaseColumns bool
 }
 

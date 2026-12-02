@@ -55,6 +55,23 @@ func TestImportParquetCreatesTheRequestedTable(t *testing.T) {
 	require.Empty(t, database.queries)
 }
 
+func TestImportParquetAppendsOnRequest(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	database := &parquetTableDatabase{rows: 3}
+	opts := &ImportOpts{Path: "sales.parquet", Schema: "DEMO", Table: "SALES", Append: true}
+
+	// When
+	_, err := createImportedTable(t.Context(), database, opts)
+
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, []generaltypes.LocalParquetTable{{
+		Schema: "DEMO", Table: "SALES", Path: "sales.parquet", Append: true,
+	}}, database.tables)
+}
+
 func TestImportParquetReturnsTheImportError(t *testing.T) {
 	t.Parallel()
 
