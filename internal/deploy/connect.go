@@ -43,6 +43,35 @@ func WorkflowStatePermitsConnect(deployment config.DeploymentDir) error {
 }
 
 func Connect(ctx context.Context, opts *connect.Opts, deployment config.DeploymentDir) error {
+	return withConnectableDeployment(ctx, deployment,
+		func(deployment config.DeploymentDir, connectionInfo *config.ConnectionInfo) error {
+			return connect.Connect(ctx, opts, deployment, connectionInfo)
+		})
+}
+
+// ImportParquet creates a table from a local Parquet file in a running deployment.
+func ImportParquet(
+	ctx context.Context,
+	opts *connect.ImportOpts,
+	deployment config.DeploymentDir,
+) (connect.ImportResult, error) {
+	var result connect.ImportResult
+	err := withConnectableDeployment(ctx, deployment,
+		func(deployment config.DeploymentDir, connectionInfo *config.ConnectionInfo) error {
+			var err error
+			result, err = connect.ImportParquet(ctx, opts, deployment, connectionInfo)
+
+			return err
+		})
+
+	return result, err
+}
+
+func withConnectableDeployment(
+	ctx context.Context,
+	deployment config.DeploymentDir,
+	run func(config.DeploymentDir, *config.ConnectionInfo) error,
+) error {
 	err := withDeploymentSharedLock(ctx, deployment,
 		func(deployment config.DeploymentDir) error {
 			slog.Debug("establishing connection to Exasol DB")
@@ -56,7 +85,7 @@ func Connect(ctx context.Context, opts *connect.Opts, deployment config.Deployme
 				return err
 			}
 
-			if err := connect.Connect(ctx, opts, deployment, connectionInfo); err != nil {
+			if err := run(deployment, connectionInfo); err != nil {
 				manager := runtimeartifacts.FromContext(ctx)
 
 				selectedRuntime, runtimeErr := newLocalRuntime(ctx, deployment, manager)

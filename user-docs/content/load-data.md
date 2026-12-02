@@ -37,8 +37,43 @@ Exasol infers the table schemas from the Parquet files.
 
 ## Import a local Parquet file
 
-`exasol connect` creates a table from a Parquet file on your computer, with column names and types
+`exasol import` creates a table from a Parquet file on your computer, with column names and types
 taken from the file:
+
+```bash
+exasol import sales.parquet --table DEMO.SALES
+```
+
+Add `--replace` to replace an existing table, and `--json` for a machine-readable result. Columns
+keep the names from the file; with `--upper-case-columns` they are upper-cased and characters
+other than ASCII letters and digits become `_`, for example `order-id` becomes `ORDER_ID`, so
+queries need no quotes except for reserved words such as `"ORDER"`. Nested (struct) columns are
+not supported. Unquoted names in `--table` are upper-cased; enclose a name in double quotes to
+keep its case. A quoted table name may also contain special characters, for example
+`--table 'DEMO."Sales 2024"'`; a schema name may contain only letters, digits and `_`. Windows
+PowerShell 5.1 removes the inner quotes, so there place `--%` before the flags and escape them:
+`exasol import sales.parquet --% --table "DEMO.\"Sales 2024\""`. The schema must already exist;
+create it with `exasol connect -c "CREATE SCHEMA DEMO"`. To import as another database user, pass
+`--username` and `--password`.
+
+With `--append`, the file's rows are added to an existing table, and the table is created if it
+does not exist; `--append` cannot be combined with `--replace`. When appending to an existing
+table, columns are matched by position, not by name: the file must have the same number of columns
+as the table, in the same order, otherwise values land in the wrong column when the types fit.
+Column names, and so `--upper-case-columns`, play no part there. Running the same append again adds
+the rows again, so check the table before retrying. Appending to an existing table needs only the
+`IMPORT` privilege and the right to insert into the table.
+
+Except when appending to an existing table, the command imports the file the same way as the SQL
+statement below, so the same staging table, privileges and, by default, column naming apply. The
+file path contains only ASCII letters, digits, spaces and `: < > / . _ - ~`, and on Windows also
+`\`, so administrative shares such as `\\server\C$` are not supported. If a folder name contains
+other characters, run the command from that folder and pass only the file name; if the file name
+does, rename or copy the file.
+
+### Import with SQL
+
+`exasol connect` also creates a table from a local Parquet file:
 
 ```sql
 CREATE OR REPLACE TABLE DEMO.SALES AS (
@@ -63,8 +98,9 @@ The statement has these limitations:
   example, text columns may be created as `VARCHAR(2000000)`.
 - Other statements, such as `CREATE TABLE ... AS SELECT ... FROM (IMPORT FROM LOCAL PARQUET ...)`,
   are rejected.
-- In a schema you do not own, you also need to insert into, select from and drop tables there,
-  for example through the `INSERT ANY TABLE`, `SELECT ANY TABLE` and `DROP ANY TABLE` privileges.
+- You need the `IMPORT` and `CREATE TABLE` system privileges. In a schema you do not own, you also
+  need to create, insert into, select from and drop tables there, for example through the
+  `CREATE ANY TABLE`, `INSERT ANY TABLE`, `SELECT ANY TABLE` and `DROP ANY TABLE` privileges.
 
 See [Load data](https://docs.exasol.com/db/latest/loading_data.htm) for the other supported import
 methods.
