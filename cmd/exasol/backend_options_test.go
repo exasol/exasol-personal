@@ -45,7 +45,7 @@ func TestInstallBackendOptions_TofuPresetOffersLockfileOption(t *testing.T) {
 	cmd := newBackendOptionTestCommand()
 
 	err := prepareInstallBackendOptionFlags(
-		testManagerContext(t),
+		testResolverContext(t),
 		cmd,
 		[]string{"install", testTofuPresetName, "--tofu-update-lockfile"},
 	)
@@ -72,7 +72,7 @@ func TestInstallBackendOptions_LocalPresetOffersNoLockfileOption(t *testing.T) {
 	cmd := newBackendOptionTestCommand()
 
 	err := prepareInstallBackendOptionFlags(
-		testManagerContext(t),
+		testResolverContext(t),
 		cmd,
 		[]string{"install", testLocalPresetName},
 	)
@@ -87,7 +87,7 @@ func TestInstallBackendOptions_LocalPresetOffersNoLockfileOption(t *testing.T) {
 //nolint:paralleltest
 func TestInstallBackendOptions_LocalPresetRejectsLockfileOption(t *testing.T) {
 	err := prepareInstallBackendOptionFlags(
-		testManagerContext(t),
+		testResolverContext(t),
 		newBackendOptionTestCommand(),
 		[]string{"install", testLocalPresetName, "--tofu-update-lockfile"},
 	)
@@ -111,7 +111,7 @@ func TestInstallBackendOptions_HelpRendersDespiteUnsupportedOption(t *testing.T)
 	cmd := newBackendOptionTestCommand()
 
 	err := prepareInstallBackendOptionFlags(
-		testManagerContext(t),
+		testResolverContext(t),
 		cmd,
 		[]string{"install", testLocalPresetName, "--tofu-update-lockfile", "--help"},
 	)
@@ -131,7 +131,7 @@ func TestInstallBackendOptions_OptionBeforePresetOffersNothing(t *testing.T) {
 	cmd := newBackendOptionTestCommand()
 
 	err := prepareInstallBackendOptionFlags(
-		testManagerContext(t),
+		testResolverContext(t),
 		cmd,
 		[]string{"install", "--tofu-update-lockfile", testTofuPresetName},
 	)
@@ -150,7 +150,7 @@ func TestInstallBackendOptions_RenderUnderTheirOwnHelpHeading(t *testing.T) {
 	cmd := newBackendOptionTestCommand()
 
 	if err := prepareInstallBackendOptionFlags(
-		testManagerContext(t),
+		testResolverContext(t),
 		cmd,
 		[]string{"install", testTofuPresetName},
 	); err != nil {
@@ -180,7 +180,7 @@ func TestInstallBackendOptions_LocalPresetRendersNoHelpHeading(t *testing.T) {
 	cmd := newBackendOptionTestCommand()
 
 	if err := prepareInstallBackendOptionFlags(
-		testManagerContext(t),
+		testResolverContext(t),
 		cmd,
 		[]string{"install", testLocalPresetName},
 	); err != nil {
@@ -198,7 +198,7 @@ func TestInstallBackendOptions_UnknownPresetStaysSilent(t *testing.T) {
 	cmd := newBackendOptionTestCommand()
 
 	if err := prepareInstallBackendOptionFlags(
-		testManagerContext(t),
+		testResolverContext(t),
 		cmd,
 		[]string{"install", "no-such-preset"},
 	); err != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/deploy"
 	"github.com/exasol/exasol-personal/internal/directorymutex"
 	"github.com/exasol/exasol-personal/internal/launcherpaths"
+	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/util"
 	"github.com/spf13/cobra"
 )
@@ -47,6 +48,7 @@ func runStartupMigration(ctx context.Context, out io.Writer) []pathMigrationDefe
 			launcherpaths.ResourceConfigFilePath,
 		),
 		deleteLegacyCache,
+		func() (string, error) { return discardOutdatedCache(ctx) },
 		moveLegacyFileStep(
 			"SQL history",
 			launcherpaths.LegacyHistoryFilePath,
@@ -350,6 +352,19 @@ func deleteLegacyCache() (string, error) {
 	}
 
 	return "Deleted legacy resource cache at " + legacyRoot, nil
+}
+
+func discardOutdatedCache(ctx context.Context) (string, error) {
+	cache, err := resource.NewDefaultCache()
+	if err != nil {
+		return "", err
+	}
+	discarded, err := cache.DiscardOutdated(ctx)
+	if err != nil || !discarded {
+		return "", err
+	}
+
+	return "Deleted resource cache of an earlier version at " + cache.Root(), nil
 }
 
 // migrate moves source to destination with a single rename, so an

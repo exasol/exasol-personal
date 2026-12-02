@@ -126,7 +126,7 @@ func TestStatus_ReportsStoppedLocalDeploymentWithRecoveryGuidance(t *testing.T) 
 	installFakePodmanStatus(t, fakePodmanContainerMissing)
 
 	// When
-	status, err := Status(testManagerContext(t), deployment)
+	status, err := Status(testResolverContext(t), deployment)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
@@ -148,7 +148,7 @@ func TestStatus_ReportsUnreachableDatabaseWithRecoveryGuidance(t *testing.T) {
 	installFakePodmanStatus(t, fakePodmanContainerRunning)
 
 	// When
-	status, err := Status(testManagerContext(t), deployment)
+	status, err := Status(testResolverContext(t), deployment)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)

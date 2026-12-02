@@ -163,7 +163,7 @@ def _env_without_launcher_cache(tmp_path: Path) -> dict[str, str]:
 def test_presets_list_reports_all_built_in_presets_without_cache(
     exasol_path: str, tmp_path: Path
 ) -> None:
-    # Given a launcher with no runtime-artifact cache
+    # Given a launcher with no resource cache
     env = _env_without_launcher_cache(tmp_path)
 
     # When the presets are listed as text and as JSON
