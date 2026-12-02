@@ -6,6 +6,7 @@ package deploy
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/exasol/exasol-personal/internal/bucketfs"
 	"github.com/exasol/exasol-personal/internal/config"
@@ -16,13 +17,15 @@ var (
 	ErrBucketFSDeploymentStopped = errors.New(
 		"the deployment is stopped; run `exasol start` first",
 	)
-	ErrBucketFSNotSupported = errors.New(
-		"BucketFS file access is not supported for this deployment",
+	ErrBucketFSNoCredentials = errors.New(
+		"no credentials for this bucket are stored in secrets.json; " +
+			"only buckets whose credentials the launcher stored can be used",
 	)
 )
 
 // WithBucket runs function with access to bucket in the deployment. Local
-// deployments are accessed through their data directory, also while stopped.
+// deployments are accessed through their data directory, also while stopped;
+// cloud deployments through the BucketFS HTTPS service of their first node.
 func WithBucket(
 	ctx context.Context,
 	deployment config.DeploymentDir,
@@ -50,7 +53,45 @@ func openBucket(deployment config.DeploymentDir, bucket bucketfs.Bucket) (bucket
 		return bucketfs.NewLocalBackend(localruntime.DataDir(deployment), bucket), nil
 	}
 
-	return nil, ErrBucketFSNotSupported
+	return openCloudBucket(deployment, bucket)
+}
+
+func openCloudBucket(
+	deployment config.DeploymentDir,
+	bucket bucketfs.Bucket,
+) (bucketfs.Backend, error) {
+	secrets, err := config.ReadSecrets(deployment)
+	if err != nil {
+		return nil, err
+	}
+	credentials, ok := secrets.BucketFS[bucket.Service].Buckets[bucket.Name]
+	if !ok || bucket.Service != bucketfs.DefaultService {
+		return nil, fmt.Errorf("bucket %s: %w", bucket, ErrBucketFSNoCredentials)
+	}
+
+	connection, err := config.ResolveConnectionInfo(deployment)
+	if err != nil {
+		return nil, err
+	}
+	if connection.Host == "" {
+		return nil, errors.New("deployment connection host is missing")
+	}
+
+	return bucketfs.NewHTTPBackend(bucketfs.HTTPConfig{
+		Host:   connection.Host,
+		Port:   bucketfs.DefaultServicePort,
+		Bucket: bucket,
+		Read: bucketfs.Credential{
+			Username: credentials.Read.Username,
+			Password: credentials.Read.Password,
+		},
+		Write: bucketfs.Credential{
+			Username: credentials.Write.Username,
+			Password: credentials.Write.Password,
+		},
+		CertFingerprint:    connection.CertFingerprint,
+		InsecureSkipVerify: connection.InsecureSkipCertValidation,
+	})
 }
 
 func bucketFSStatePermitsAccess(deployment config.DeploymentDir, local bool) error {
