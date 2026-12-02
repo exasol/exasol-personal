@@ -328,6 +328,11 @@ func SharedDir(deployment config.DeploymentDir) string {
 	return newVMRuntimePaths(deployment).SharedDir
 }
 
+// DataDir returns the host directory that the database container uses as /exa.
+func DataDir(deployment config.DeploymentDir) string {
+	return filepath.Join(newRuntimePaths(deployment).WorkDir, nanoDataDirName)
+}
+
 // CredentialMarkerPath returns where the launcher records that the local
 // database password was generated.
 func CredentialMarkerPath(deployment config.DeploymentDir) string {

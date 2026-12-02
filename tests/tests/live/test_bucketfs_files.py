@@ -1,0 +1,140 @@
+# Copyright 2026 Exasol AG
+# SPDX-License-Identifier: MIT
+
+"""BucketFS file commands against real deployments, checked through UDFs."""
+
+import textwrap
+import time
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from subprocess import CompletedProcess
+from typing import Final
+
+import pytest
+
+from framework.deployment import Deployment, DeploymentManager
+
+pytestmark = pytest.mark.openspec("bucketfs-file-management")
+
+SCHEMA: Final = "BUCKETFS_FILES_TEST"
+MISSING: Final = "MISSING-FILE"
+VISIBILITY_TIMEOUT_SECONDS: Final = 60
+
+
+@pytest.fixture(scope="module")
+def local_bucketfs_deployment(
+    deployment_manager: DeploymentManager,
+) -> Iterator[Deployment]:
+    deployment = deployment_manager.local()
+    try:
+        deployment.launcher.run_command(
+            "slc",
+            deployment.deployment_dir.name,
+            "install",
+            "python3",
+            "--auto-approve",
+        )
+        yield deployment
+    finally:
+        deployment_manager.release(deployment)
+
+
+def _bucketfs(deployment: Deployment, *args: str) -> CompletedProcess[str]:
+    return deployment.launcher.run_command(
+        "filesystem", deployment.deployment_dir.name, *args, capture_output=True
+    )
+
+
+def _read_through_udf(deployment: Deployment, path: str) -> str:
+    """Return the connect output of a UDF reading the file at an in-database path."""
+    script = textwrap.dedent(
+        f"""\
+        CREATE SCHEMA IF NOT EXISTS {SCHEMA};
+        OPEN SCHEMA {SCHEMA};
+        CREATE OR REPLACE PYTHON3 SCALAR SCRIPT read_file(p VARCHAR(2000))
+        RETURNS VARCHAR(2000) AS
+        def run(ctx):
+            try:
+                with open(ctx.p) as f:
+                    return f.read()
+            except OSError:
+                return '{MISSING}'
+        /
+        SELECT read_file('{path}');
+        """
+    )
+    return deployment.connect(input=script, capture_output=True).stdout
+
+
+def _wait_until_udf_reads(deployment: Deployment, path: str, expected: str) -> None:
+    """Poll until a UDF reads the expected content; new buckets appear with a delay."""
+    deadline = time.monotonic() + VISIBILITY_TIMEOUT_SECONDS
+    while True:
+        output = _read_through_udf(deployment, path)
+        if expected in output:
+            return
+        if time.monotonic() > deadline:
+            pytest.fail(f"UDF did not read {expected!r} at {path}: {output}")
+        time.sleep(2)
+
+
+@pytest.mark.providers("local")
+@pytest.mark.platform("linux-amd64", "macos-arm64", "windows-amd64")
+def test_local_upload_is_readable_by_udfs_and_round_trips(
+    local_bucketfs_deployment: Deployment, tmp_path: Path
+) -> None:
+    # Given a local file with unique content
+    marker = f"bucketfs-{uuid.uuid4().hex}"
+    source = tmp_path / "marker.txt"
+    source.write_text(marker)
+
+    # When it is uploaded
+    upload = _bucketfs(local_bucketfs_deployment, "upload", str(source), "live/")
+    path = upload.stdout.strip()
+
+    # Then a UDF reads it at the printed path
+    assert path == "/buckets/bfsdefault/default/live/marker.txt"
+    _wait_until_udf_reads(local_bucketfs_deployment, path, marker)
+
+    # When it is downloaded
+    target = tmp_path / "copy.txt"
+    _bucketfs(local_bucketfs_deployment, "download", path, str(target))
+
+    # Then the content is identical
+    assert target.read_text() == marker
+
+    # When it is deleted
+    _bucketfs(local_bucketfs_deployment, "rm", path)
+
+    # Then UDFs no longer find it
+    _wait_until_udf_reads(local_bucketfs_deployment, path, MISSING)
+
+
+@pytest.mark.providers("local")
+@pytest.mark.platform("linux-amd64", "macos-arm64", "windows-amd64")
+def test_local_upload_while_stopped_is_readable_after_start(
+    local_bucketfs_deployment: Deployment, tmp_path: Path
+) -> None:
+    # Given a stopped local deployment
+    marker = f"bucketfs-{uuid.uuid4().hex}"
+    source = tmp_path / "stopped.txt"
+    source.write_text(marker)
+    local_bucketfs_deployment.stop()
+
+    try:
+        # When a file is uploaded to a new bucket
+        upload = _bucketfs(
+            local_bucketfs_deployment,
+            "upload",
+            str(source),
+            "--bucket",
+            "bfsdefault/stopped",
+        )
+    finally:
+        local_bucketfs_deployment.start()
+
+    # Then a UDF reads it after the start
+    path = upload.stdout.strip()
+    assert path == "/buckets/bfsdefault/stopped/stopped.txt"
+    _wait_until_udf_reads(local_bucketfs_deployment, path, marker)
