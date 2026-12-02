@@ -15,11 +15,12 @@ Notable user-facing changes to Exasol Personal are documented here.
   `exasol sidecar disable <name> --remove` and `exasol sidecar enable <name>`.
 
 - Added `exasol import`, which creates a table from a local Parquet file with columns taken from the
-  file, without writing SQL. `--replace` replaces an existing table, `--upper-case-columns` names
-  columns in upper case, double-quoted names in `--table` keep their case, and on Windows paths
-  may use `\` separators.
+  file, without writing SQL. `--replace` replaces an existing table, `--append` adds the rows to an
+  existing table with columns matched by position, `--upper-case-columns` names columns in upper
+  case, double-quoted names in `--table` keep their case, and on Windows paths may use `\`
+  separators.
 
-  Example: `exasol import sales.parquet --table DEMO.SALES --replace`
+  Example: `exasol import sales.parquet --table DEMO.SALES --append`
 
 ### Fixed
 

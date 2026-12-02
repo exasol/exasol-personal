@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestImportCommandErrorNamesReplaceFlagForExistingTable(t *testing.T) {
+func TestImportCommandErrorNamesReplaceAndAppendFlagsForExistingTable(t *testing.T) {
 	t.Parallel()
 
 	// Given
@@ -22,9 +22,8 @@ func TestImportCommandErrorNamesReplaceFlagForExistingTable(t *testing.T) {
 	reported := importCommandError(err)
 
 	// Then
-	require.EqualError(
-		t, reported, `table "DEMO"."SALES" already exists; use --replace to replace it`,
-	)
+	require.EqualError(t, reported, `table "DEMO"."SALES" already exists; `+
+		`use --replace to replace it or --append to add the rows`)
 }
 
 func TestImportCommandErrorKeepsOtherErrors(t *testing.T) {

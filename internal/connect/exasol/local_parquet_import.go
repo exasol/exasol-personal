@@ -74,8 +74,8 @@ func (db *Database) execLocalParquetTable(
 	return statementOnlyQueryResult(generaltypes.StatementTypeCreate, rows), err
 }
 
-// CreateTableFromLocalParquet creates the table in an existing schema and
-// returns the number of imported rows.
+// CreateTableFromLocalParquet creates the table in an existing schema, or appends
+// to an existing table, and returns the number of imported rows.
 func (db *Database) CreateTableFromLocalParquet(
 	ctx context.Context,
 	table *generaltypes.LocalParquetTable,
@@ -117,7 +117,8 @@ func (db *Database) localParquetPool(path string) (*sql.DB, error) {
 	return pool, nil
 }
 
-// Staged because the driver keeps its table on failure; the user's own CREATE finishes it.
+// Creating is staged because the driver keeps its table on failure; the user's own CREATE
+// finishes it.
 func (db *Database) createTableFromParquet(
 	ctx context.Context,
 	pool *sql.DB,
@@ -129,6 +130,9 @@ func (db *Database) createTableFromParquet(
 		exists, err := tableExists(ctx, pool, table.Schema, table.Table)
 		if err != nil {
 			return 0, err
+		}
+		if exists && table.Append {
+			return appendFromParquet(ctx, pool, target, table.Path)
 		}
 		if exists {
 			return 0, &generaltypes.TableExistsError{Table: target}
@@ -172,6 +176,32 @@ func (db *Database) createTableFromParquet(
 	}
 
 	return rows, nil
+}
+
+// Columns match by position.
+func appendFromParquet(ctx context.Context, pool *sql.DB, target, path string) (int64, error) {
+	//nolint:gosec // quoted identifier; checkParquetPath admits no quotes in the path
+	result, err := pool.ExecContext(
+		ctx, "IMPORT INTO "+target+" FROM LOCAL PARQUET FILE '"+path+"'",
+	)
+	if err != nil {
+		return 0, appendError(target, err)
+	}
+
+	return result.RowsAffected()
+}
+
+func appendError(target string, err error) error {
+	structured := generaltypes.StructuredSQLErrorFromError(err)
+	if strings.HasPrefix(structured.ErrorCode, "ETL-") {
+		return fmt.Errorf(
+			"could not append to table %s; the file must have the same number of columns "+
+				"as the table, in the same order, with values that fit the column types: %s",
+			target, structured.Message,
+		)
+	}
+
+	return fmt.Errorf("could not append to table %s: %s", target, structured.Message)
 }
 
 func dropStagingTable(ctx context.Context, pool *sql.DB, staging string) error {
