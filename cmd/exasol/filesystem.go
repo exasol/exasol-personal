@@ -26,7 +26,9 @@ bfsdefault/default. A path in the form SQL and UDFs use,
 /buckets/<service>/<bucket>/<path>, selects its own bucket.
 
 Local deployments store buckets in the deployment directory, so these commands
-also work while the database is stopped, and any bucket name can be used.`
+also work while the database is stopped, and any bucket name can be used. Cloud
+deployments are accessed through the BucketFS HTTPS service with the
+credentials stored in secrets.json, which cover bfsdefault/default.`
 )
 
 type filesystemOptions struct {

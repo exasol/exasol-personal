@@ -318,6 +318,64 @@ def test_malformed_bucket_option_is_rejected(
     assert "use <service>/<bucket>" in result.stderr
 
 
+@pytest.fixture
+def saved_cloud(exasol_path: str, tmp_path: Path) -> Path:
+    """Return a cloud deployment recorded as running at an unresolvable address."""
+    deployment = tmp_path / "cloud"
+    run_command(
+        [
+            exasol_path,
+            "init",
+            "aws",
+            "--deployment-dir",
+            str(deployment),
+            "--no-launcher-version-check",
+        ]
+    )
+    _set_workflow_state(deployment, "running")
+    (deployment / "deployment.json").write_text(
+        json.dumps(
+            {
+                "backend": "tofu",
+                "connection": {
+                    "host": "bucketfs.invalid",
+                    "dbPort": 8563,
+                    "certFingerprint": "AB" * 32,
+                },
+            }
+        )
+    )
+    (deployment / "secrets.json").write_text(json.dumps({"dbPassword": "example"}))
+
+    return deployment
+
+
+def test_cloud_bucket_without_stored_credentials_is_refused(
+    exasol_path: str, saved_cloud: Path
+) -> None:
+    # When a bucket is listed whose credentials secrets.json does not hold
+    result = _bucketfs(exasol_path, saved_cloud, "ls")
+
+    # Then the command fails before contacting the deployment
+    assert result.returncode != 0
+    assert "bucket bfsdefault/default: no credentials" in result.stderr
+    assert "bucketfs.invalid" not in result.stderr
+
+
+def test_stopped_cloud_deployment_is_refused(
+    exasol_path: str, saved_cloud: Path
+) -> None:
+    # Given a stopped cloud deployment
+    _set_workflow_state(saved_cloud, "stopped")
+
+    # When
+    result = _bucketfs(exasol_path, saved_cloud, "ls")
+
+    # Then
+    assert result.returncode != 0
+    assert "run `exasol start` first" in result.stderr
+
+
 def test_fs_alias_runs_the_filesystem_command(
     exasol_path: str, saved_local: Path, tmp_path: Path
 ) -> None:
