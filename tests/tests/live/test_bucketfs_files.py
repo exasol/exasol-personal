@@ -4,10 +4,12 @@
 """BucketFS file commands against real deployments, checked through UDFs."""
 
 import io
+import json
 import tarfile
 import textwrap
 import time
 import uuid
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -178,3 +180,52 @@ def test_local_archive_members_are_readable_by_udfs(
 
     # Then UDFs no longer find the member
     _wait_until_udf_reads(local_bucketfs_deployment, member, MISSING)
+
+
+@pytest.mark.providers("aws", "azure", "exoscale")
+def test_cloud_files_and_archive_members_are_readable_by_udfs(
+    reusable_live_deployment: Deployment, tmp_path: Path
+) -> None:
+    # Given a file and an archive with unique content
+    marker = f"bucketfs-{uuid.uuid4().hex}"
+    directory = f"bucketfs-test-{uuid.uuid4().hex}"
+    source = tmp_path / "marker.txt"
+    source.write_text(marker)
+    archive = tmp_path / "lib.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("inner/a.txt", marker)
+
+    # When both are uploaded
+    path = _bucketfs(
+        reusable_live_deployment, "upload", str(source), f"{directory}/"
+    ).stdout.strip()
+    _bucketfs(reusable_live_deployment, "upload", str(archive), f"{directory}/")
+
+    try:
+        # Then UDFs read the file and the archive member
+        assert path == f"/buckets/bfsdefault/default/{directory}/marker.txt"
+        _wait_until_udf_reads(reusable_live_deployment, path, marker)
+        member = f"/buckets/bfsdefault/default/{directory}/lib/inner/a.txt"
+        _wait_until_udf_reads(reusable_live_deployment, member, marker)
+
+        # And the listing shows the uploaded files only
+        listing = _bucketfs(reusable_live_deployment, "ls", directory, "--json")
+        assert json.loads(listing.stdout) == [
+            {"path": f"{directory}/lib.zip"},
+            {"path": f"{directory}/marker.txt"},
+        ]
+
+        # When the file is downloaded
+        target = tmp_path / "copy.txt"
+        _bucketfs(reusable_live_deployment, "download", path, str(target))
+
+        # Then the content is identical
+        assert target.read_text() == marker
+    finally:
+        # When both are deleted
+        _bucketfs(reusable_live_deployment, "rm", path)
+        _bucketfs(reusable_live_deployment, "rm", f"{directory}/lib.zip")
+
+    # Then they are no longer listed
+    listing = _bucketfs(reusable_live_deployment, "ls", directory)
+    assert listing.stdout.strip() == ""
