@@ -22,7 +22,7 @@ const (
 var (
 	ErrInvalidBucket = errors.New("invalid bucket")
 	ErrInvalidPath   = errors.New("invalid bucket path")
-	ErrSystemPath    = errors.New("path is managed by the database")
+	ErrSystemPath    = errors.New("the database manages this path")
 )
 
 var (
@@ -66,30 +66,9 @@ func ParseBucket(selector string) (Bucket, error) {
 // A path in the in-database form /buckets/<service>/<bucket>/<path> selects its own
 // bucket, which must match the selected bucket when the selection was explicit.
 func ResolvePath(selected Bucket, explicit bool, arg string) (Bucket, string, error) {
-	bucket := selected
-	path := arg
-
-	if rest, found := strings.CutPrefix(arg, inDatabaseRoot); found {
-		parts := strings.SplitN(rest, "/", inDatabasePathParts)
-		if len(parts) < inDatabasePathParts {
-			return Bucket{}, "", fmt.Errorf(
-				"%w %q: use /buckets/<service>/<bucket>/<path>", ErrInvalidPath, arg,
-			)
-		}
-
-		parsed, err := ParseBucket(parts[0] + "/" + parts[1])
-		if err != nil {
-			return Bucket{}, "", err
-		}
-		if explicit && parsed != selected {
-			return Bucket{}, "", fmt.Errorf(
-				"%w %q: it belongs to bucket %s, but --bucket selects %s",
-				ErrInvalidPath, arg, parsed, selected,
-			)
-		}
-
-		bucket = parsed
-		path = parts[2]
+	bucket, path, err := splitInDatabasePath(selected, explicit, arg)
+	if err != nil {
+		return Bucket{}, "", err
 	}
 
 	cleaned, err := CleanPath(path)
@@ -98,6 +77,53 @@ func ResolvePath(selected Bucket, explicit bool, arg string) (Bucket, string, er
 	}
 
 	return bucket, cleaned, nil
+}
+
+// ResolvePrefix is ResolvePath for an optional listing prefix, which may also
+// name a whole bucket as /buckets/<service>/<bucket>.
+func ResolvePrefix(selected Bucket, explicit bool, arg string) (Bucket, string, error) {
+	bucket, prefix, err := splitInDatabasePath(selected, explicit, strings.TrimSuffix(arg, "/"))
+	if err != nil {
+		return Bucket{}, "", err
+	}
+
+	cleaned, err := CleanPrefix(prefix)
+	if err != nil {
+		return Bucket{}, "", err
+	}
+
+	return bucket, cleaned, nil
+}
+
+func splitInDatabasePath(selected Bucket, explicit bool, arg string) (Bucket, string, error) {
+	rest, found := strings.CutPrefix(arg, inDatabaseRoot)
+	if !found {
+		return selected, arg, nil
+	}
+
+	parts := strings.SplitN(rest, "/", inDatabasePathParts)
+	if len(parts) < inDatabasePathParts-1 {
+		return Bucket{}, "", fmt.Errorf(
+			"%w %q: use /buckets/<service>/<bucket>/<path>", ErrInvalidPath, arg,
+		)
+	}
+
+	parsed, err := ParseBucket(parts[0] + "/" + parts[1])
+	if err != nil {
+		return Bucket{}, "", err
+	}
+	if explicit && parsed != selected {
+		return Bucket{}, "", fmt.Errorf(
+			"%w %q: it belongs to bucket %s, but --bucket selects %s",
+			ErrInvalidPath, arg, parsed, selected,
+		)
+	}
+
+	if len(parts) < inDatabasePathParts {
+		return parsed, "", nil
+	}
+
+	return parsed, parts[2], nil
 }
 
 // CleanPath validates a bucket-relative file path and removes a leading "./".
