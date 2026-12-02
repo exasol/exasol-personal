@@ -3,6 +3,8 @@
 
 """BucketFS file commands against real deployments, checked through UDFs."""
 
+import io
+import tarfile
 import textwrap
 import time
 import uuid
@@ -138,3 +140,41 @@ def test_local_upload_while_stopped_is_readable_after_start(
     path = upload.stdout.strip()
     assert path == "/buckets/bfsdefault/stopped/stopped.txt"
     _wait_until_udf_reads(local_bucketfs_deployment, path, marker)
+
+
+def _write_tar_gz(target: Path, members: dict[str, str]) -> None:
+    with tarfile.open(target, "w:gz") as archive:
+        for name, content in members.items():
+            data = content.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = 0o644
+            archive.addfile(info, io.BytesIO(data))
+
+
+@pytest.mark.providers("local")
+@pytest.mark.platform("linux-amd64", "macos-arm64", "windows-amd64")
+def test_local_archive_members_are_readable_by_udfs(
+    local_bucketfs_deployment: Deployment, tmp_path: Path
+) -> None:
+    # Given an archive with a member holding unique content
+    marker = f"bucketfs-{uuid.uuid4().hex}"
+    archive = tmp_path / "lib.tar.gz"
+    _write_tar_gz(archive, {"inner/a.txt": marker})
+
+    # When it is uploaded
+    _bucketfs(local_bucketfs_deployment, "upload", str(archive), "archives/")
+
+    # Then a UDF reads the member below the archive's base name
+    member = "/buckets/bfsdefault/default/archives/lib/inner/a.txt"
+    _wait_until_udf_reads(local_bucketfs_deployment, member, marker)
+
+    # And the listing shows only the archive
+    listing = _bucketfs(local_bucketfs_deployment, "ls", "archives")
+    assert listing.stdout.splitlines() == ["archives/lib.tar.gz"]
+
+    # When the archive is deleted
+    _bucketfs(local_bucketfs_deployment, "rm", "archives/lib.tar.gz")
+
+    # Then UDFs no longer find the member
+    _wait_until_udf_reads(local_bucketfs_deployment, member, MISSING)

@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,7 +52,14 @@ func (backend *LocalBackend) List(_ context.Context) ([]string, error) {
 
 			return err
 		}
-		if !entry.Type().IsRegular() || strings.HasPrefix(entry.Name(), tempFilePrefix) {
+		if strings.HasPrefix(entry.Name(), tempFilePrefix) {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+
+			return nil
+		}
+		if !entry.Type().IsRegular() {
 			return nil
 		}
 
@@ -68,7 +76,32 @@ func (backend *LocalBackend) List(_ context.Context) ([]string, error) {
 	}
 	slices.Sort(paths)
 
-	return paths, nil
+	return withoutExtractedMembers(paths), nil
+}
+
+// withoutExtractedMembers hides the files extracted from archives, matching the
+// cloud listing, which shows only the archives.
+func withoutExtractedMembers(paths []string) []string {
+	extracted := []string{}
+	for _, path := range paths {
+		if dir, ok := extractionDir(path); ok {
+			extracted = append(extracted, dir)
+		}
+	}
+
+	return slices.DeleteFunc(paths, func(path string) bool {
+		return slices.ContainsFunc(extracted, func(dir string) bool {
+			return strings.HasPrefix(path, dir+"/")
+		})
+	})
+}
+
+// extractionDir returns the bucket-relative directory an archive is extracted into.
+func extractionDir(path string) (string, bool) {
+	dir, name := pathpkg.Split(path)
+	base, _, ok := archiveBaseName(name)
+
+	return dir + base, ok
 }
 
 func (backend *LocalBackend) Put(
@@ -81,11 +114,39 @@ func (backend *LocalBackend) Put(
 	if info, err := os.Stat(target); err == nil && info.IsDir() {
 		return fmt.Errorf("cannot replace directory %s with a file", path)
 	}
+	extractTo := ""
+	if dir, ok := extractionDir(path); ok {
+		extractTo = backend.filePath(dir)
+		if info, err := os.Stat(extractTo); err == nil && !info.IsDir() {
+			return fmt.Errorf("cannot extract %s: a file named %s exists", path, dir)
+		}
+	}
 	if err := backend.ensureDir(filepath.Dir(target)); err != nil {
 		return err
 	}
 
-	return writeFileAtomically(ctx, target, content)
+	tempPath, err := writeTempFile(ctx, filepath.Dir(target), content)
+	if err != nil {
+		return fmt.Errorf("failed to write %s: %w", path, err)
+	}
+	defer os.Remove(tempPath)
+
+	if extractTo == "" {
+		return os.Rename(tempPath, target)
+	}
+
+	_, format, _ := archiveBaseName(filepath.Base(target))
+	staging, err := extractArchive(ctx, tempPath, format, filepath.Dir(target))
+	if err != nil {
+		return fmt.Errorf("cannot extract %s: %w", path, err)
+	}
+	defer os.RemoveAll(staging)
+
+	if err := os.Rename(tempPath, target); err != nil {
+		return err
+	}
+
+	return replaceDir(staging, extractTo)
 }
 
 func (backend *LocalBackend) Get(_ context.Context, path string, dest io.Writer) error {
@@ -117,8 +178,18 @@ func (backend *LocalBackend) Delete(_ context.Context, path string) error {
 	if info.IsDir() {
 		return fmt.Errorf("%w: %s", ErrNotFound, path)
 	}
+	if err := os.Remove(target); err != nil {
+		return err
+	}
 
-	return os.Remove(target)
+	if dir, ok := extractionDir(path); ok {
+		extracted := backend.filePath(dir)
+		if info, err := os.Lstat(extracted); err == nil && info.IsDir() {
+			return os.RemoveAll(extracted)
+		}
+	}
+
+	return nil
 }
 
 func (backend *LocalBackend) filePath(path string) string {
@@ -151,37 +222,28 @@ func (backend *LocalBackend) ensureDir(dir string) error {
 	return nil
 }
 
-// writeFileAtomically streams content into a temporary file next to target and
-// renames it into place, so readers never see a partial file.
-func writeFileAtomically(ctx context.Context, target string, content io.Reader) error {
-	temp, err := os.CreateTemp(filepath.Dir(target), tempFilePrefix+"*")
+// writeTempFile streams content into a new temporary file in dir, so the caller
+// can rename it into place and readers never see a partial file.
+func writeTempFile(ctx context.Context, dir string, content io.Reader) (string, error) {
+	temp, err := os.CreateTemp(dir, tempFilePrefix+"*")
 	if err != nil {
-		return fmt.Errorf("failed to create a temporary file for %s: %w", target, err)
+		return "", err
 	}
-	tempPath := temp.Name()
-	committed := false
-	defer func() {
-		if !committed {
-			_ = temp.Close()
-			_ = os.Remove(tempPath)
-		}
-	}()
 
-	if _, err := copyContext(ctx, temp, content); err != nil {
-		return fmt.Errorf("failed to write %s: %w", target, err)
+	_, err = copyContext(ctx, temp, content)
+	if err == nil {
+		err = temp.Chmod(localFileMode)
 	}
-	if err := temp.Chmod(localFileMode); err != nil {
-		return err
+	if closeErr := temp.Close(); err == nil {
+		err = closeErr
 	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tempPath, target); err != nil {
-		return fmt.Errorf("failed to replace %s: %w", target, err)
-	}
-	committed = true
+	if err != nil {
+		_ = os.Remove(temp.Name())
 
-	return nil
+		return "", err
+	}
+
+	return temp.Name(), nil
 }
 
 func notFoundOr(path string, err error) error {
