@@ -68,6 +68,7 @@ Additional Commands:
 	connect     Open an SQL connection to a running database
 	deployments Manage launcher-managed deployment directories
 	diag        Diagnostic tools for an active deployment
+	filesystem  Manage files in BucketFS [aliases: fs]
 	info        Prints information about your Exasol deployment.
 	mcp         Connect AI agents to the database through the Exasol MCP server
 	presets     Manage embedded presets
@@ -879,6 +880,115 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
+```
+
+### `exasol filesystem` { data-toc-label="filesystem" }
+
+```text
+Manage files in BucketFS
+
+List, upload, download, and delete files in a BucketFS bucket of the deployment.
+Paths are relative to the bucket selected with --bucket, which defaults to
+bfsdefault/default. A path in the form SQL and UDFs use,
+/buckets/<service>/<bucket>/<path>, selects its own bucket.
+
+Local deployments store buckets in the deployment directory, so these commands
+also work while the database is stopped, and any bucket name can be used.
+
+Usage:
+	exasol filesystem [command] [flags]
+
+Aliases:
+	filesystem, fs
+
+Additional Commands:
+	download                      Download a file from a bucket
+	ls                            List files in a bucket
+	rm                            Delete a file from a bucket
+	upload                        Upload a file to a bucket
+```
+
+#### `exasol filesystem download` { data-toc-label="filesystem download" }
+
+```text
+Download the file at <path> in a bucket to <local-file>, replacing an existing
+file once the download completes. Without <local-file>, or when it is a
+directory, the file keeps its name.
+
+Usage:
+	exasol filesystem download <path> [<local-file>] [flags]
+
+Flags:
+      --bucket string              Bucket to use, as <service>/<bucket> (default "bfsdefault/default")
+  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path   Override the deployment directory selected automatically
+
+Examples:
+  exasol filesystem download vs/adapter.jar
+  exasol filesystem download /buckets/bfsdefault/default/vs/adapter.jar ./backup.jar
+```
+
+#### `exasol filesystem ls` { data-toc-label="filesystem ls" }
+
+```text
+List the files in a bucket, or the files at or below <path>.
+
+Files the database installs below EXASolution-<version>/ are hidden
+unless --all is given.
+
+Usage:
+	exasol filesystem ls [<path>] [flags]
+
+Flags:
+      --all                        Include files the database installs below EXASolution-<version>/
+      --bucket string              Bucket to use, as <service>/<bucket> (default "bfsdefault/default")
+  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path   Override the deployment directory selected automatically
+  -j, --json                       Output in JSON format
+
+Examples:
+  exasol filesystem ls
+  exasol filesystem ls vs
+  exasol filesystem ls --json /buckets/bfsdefault/default
+```
+
+#### `exasol filesystem rm` { data-toc-label="filesystem rm" }
+
+```text
+Delete the file at <path> in a bucket.
+
+Usage:
+	exasol filesystem rm <path> [flags]
+
+Flags:
+      --bucket string              Bucket to use, as <service>/<bucket> (default "bfsdefault/default")
+  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path   Override the deployment directory selected automatically
+
+Examples:
+  exasol filesystem rm vs/adapter.jar
+```
+
+#### `exasol filesystem upload` { data-toc-label="filesystem upload" }
+
+```text
+Upload a local file to <path> in a bucket, replacing an existing file.
+
+Without <path>, or with a <path> ending in '/', the file keeps its name.
+The command prints the path under which SQL and UDFs read the file.
+
+Usage:
+	exasol filesystem upload <local-file> [<path>] [flags]
+
+Flags:
+      --bucket string              Bucket to use, as <service>/<bucket> (default "bfsdefault/default")
+  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path   Override the deployment directory selected automatically
+
+Examples:
+  exasol filesystem upload ./adapter.jar
+  exasol filesystem upload ./adapter.jar vs/
+  exasol filesystem upload ./driver.jar jdbc/driver.jar --bucket bfsdefault/libs
 ```
 
 ### `exasol info` { data-toc-label="info" }

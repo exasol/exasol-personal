@@ -1,0 +1,293 @@
+// Copyright 2026 Exasol AG
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/exasol/exasol-personal/internal/bucketfs"
+	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/spf13/cobra"
+)
+
+const (
+	bucketFlagName = "bucket"
+
+	filesystemCmdShortDesc = "Manage files in BucketFS"
+	filesystemCmdLongDesc  = filesystemCmdShortDesc + `
+
+List, upload, download, and delete files in a BucketFS bucket of the deployment.
+Paths are relative to the bucket selected with --bucket, which defaults to
+bfsdefault/default. A path in the form SQL and UDFs use,
+/buckets/<service>/<bucket>/<path>, selects its own bucket.
+
+Local deployments store buckets in the deployment directory, so these commands
+also work while the database is stopped, and any bucket name can be used.`
+)
+
+type filesystemOptions struct {
+	Bucket string
+	All    bool
+}
+
+var filesystemOpts = filesystemOptions{}
+
+var filesystemCmd = &cobra.Command{
+	Use:     "filesystem",
+	Aliases: []string{"fs"},
+	Short:   filesystemCmdShortDesc,
+	Long:    filesystemCmdLongDesc,
+	Args:    cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		return cmd.Help()
+	},
+}
+
+var filesystemListCmd = &cobra.Command{
+	Use:   "ls [<path>]",
+	Short: "List files in a bucket",
+	Long: "List the files in a bucket, or the files at or below <path>.\n\n" +
+		"Files the database installs below EXASolution-<version>/ are hidden\n" +
+		"unless --all is given.",
+	Example: `  exasol filesystem ls
+  exasol filesystem ls vs
+  exasol filesystem ls --json /buckets/bfsdefault/default`,
+	Args:         cobra.MaximumNArgs(1),
+	SilenceUsage: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		arg := ""
+		if len(args) > 0 {
+			arg = args[0]
+		}
+		bucket, prefix, err := resolveBucketfsArg(cmd, arg, bucketfs.ResolvePrefix)
+		if err != nil {
+			return err
+		}
+
+		var paths []string
+		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket,
+			func(backend bucketfs.Backend) error {
+				all, err := backend.List(cmd.Context())
+				paths = filterListing(all, prefix, filesystemOpts.All)
+
+				return err
+			})
+		if err != nil {
+			return err
+		}
+
+		return renderBucketfsListing(paths)
+	},
+}
+
+var filesystemUploadCmd = &cobra.Command{
+	Use:   "upload <local-file> [<path>]",
+	Short: "Upload a file to a bucket",
+	Long: "Upload a local file to <path> in a bucket, replacing an existing file.\n\n" +
+		"Without <path>, or with a <path> ending in '/', the file keeps its name.\n" +
+		"The command prints the path under which SQL and UDFs read the file.",
+	Example: `  exasol filesystem upload ./adapter.jar
+  exasol filesystem upload ./adapter.jar vs/
+  exasol filesystem upload ./driver.jar jdbc/driver.jar --bucket bfsdefault/libs`,
+	Args:         cobra.RangeArgs(1, 2), //nolint:mnd
+	SilenceUsage: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		source := args[0]
+		target := ""
+		if len(args) > 1 {
+			target = args[1]
+		}
+		if target == "" || strings.HasSuffix(target, "/") {
+			target += filepath.Base(source)
+		}
+
+		bucket, path, err := resolveBucketfsArg(cmd, target, bucketfs.ResolvePath)
+		if err != nil {
+			return err
+		}
+		if err := refuseSystemPath(path); err != nil {
+			return err
+		}
+
+		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket,
+			func(backend bucketfs.Backend) error {
+				return bucketfs.UploadFile(cmd.Context(), backend, source, path)
+			})
+		if err != nil {
+			return err
+		}
+
+		addTerminalOutput(bucket.InDatabasePath(path))
+
+		return nil
+	},
+}
+
+var filesystemDownloadCmd = &cobra.Command{
+	Use:   "download <path> [<local-file>]",
+	Short: "Download a file from a bucket",
+	Long: "Download the file at <path> in a bucket to <local-file>, replacing an existing\n" +
+		"file once the download completes. Without <local-file>, or when it is a\n" +
+		"directory, the file keeps its name.",
+	Example: `  exasol filesystem download vs/adapter.jar
+  exasol filesystem download /buckets/bfsdefault/default/vs/adapter.jar ./backup.jar`,
+	Args:         cobra.RangeArgs(1, 2), //nolint:mnd
+	SilenceUsage: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		target := "."
+		if len(args) > 1 {
+			target = args[1]
+		}
+
+		bucket, path, err := resolveBucketfsArg(cmd, args[0], bucketfs.ResolvePath)
+		if err != nil {
+			return err
+		}
+
+		var written string
+		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket,
+			func(backend bucketfs.Backend) error {
+				var downloadErr error
+				written, downloadErr = bucketfs.DownloadFile(cmd.Context(), backend, path, target)
+
+				return downloadErr
+			})
+		if err != nil {
+			return describeBucketfsError(err, bucket, path)
+		}
+
+		addTerminalOutput(fmt.Sprintf("Downloaded %s to %s", bucket.InDatabasePath(path), written))
+
+		return nil
+	},
+}
+
+var filesystemRemoveCmd = &cobra.Command{
+	Use:          "rm <path>",
+	Short:        "Delete a file from a bucket",
+	Long:         "Delete the file at <path> in a bucket.",
+	Example:      `  exasol filesystem rm vs/adapter.jar`,
+	Args:         cobra.ExactArgs(1),
+	SilenceUsage: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		bucket, path, err := resolveBucketfsArg(cmd, args[0], bucketfs.ResolvePath)
+		if err != nil {
+			return err
+		}
+		if err := refuseSystemPath(path); err != nil {
+			return err
+		}
+
+		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket,
+			func(backend bucketfs.Backend) error {
+				return backend.Delete(cmd.Context(), path)
+			})
+		if err != nil {
+			return describeBucketfsError(err, bucket, path)
+		}
+
+		addTerminalOutput("Deleted " + bucket.InDatabasePath(path))
+
+		return nil
+	},
+}
+
+type filesystemResolver func(
+	selected bucketfs.Bucket, explicit bool, arg string,
+) (bucketfs.Bucket, string, error)
+
+func resolveBucketfsArg(
+	cmd *cobra.Command,
+	arg string,
+	resolve filesystemResolver,
+) (bucketfs.Bucket, string, error) {
+	selected, err := bucketfs.ParseBucket(filesystemOpts.Bucket)
+	if err != nil {
+		return bucketfs.Bucket{}, "", err
+	}
+
+	return resolve(selected, cmd.Flags().Changed(bucketFlagName), arg)
+}
+
+func refuseSystemPath(path string) error {
+	if bucketfs.IsSystemPath(path) {
+		return fmt.Errorf("cannot change %s: %w", path, bucketfs.ErrSystemPath)
+	}
+
+	return nil
+}
+
+func describeBucketfsError(err error, bucket bucketfs.Bucket, path string) error {
+	if errors.Is(err, bucketfs.ErrNotFound) {
+		return fmt.Errorf("%s does not exist in bucket %s", path, bucket)
+	}
+
+	return err
+}
+
+func filterListing(paths []string, prefix string, includeSystem bool) []string {
+	filtered := []string{}
+	for _, path := range paths {
+		if !bucketfs.HasPrefix(path, prefix) {
+			continue
+		}
+		if !includeSystem && bucketfs.IsSystemPath(path) {
+			continue
+		}
+		filtered = append(filtered, path)
+	}
+
+	return filtered
+}
+
+type filesystemListJSONItem struct {
+	Path string `json:"path"`
+}
+
+func renderBucketfsListing(paths []string) error {
+	if commonFlags.OutputJson {
+		items := make([]filesystemListJSONItem, 0, len(paths))
+		for _, path := range paths {
+			items = append(items, filesystemListJSONItem{Path: path})
+		}
+
+		return addJSONTerminalOutput(items)
+	}
+
+	addTerminalOutput(strings.Join(paths, "\n"))
+
+	return nil
+}
+
+func registerBucketFlag(cmd *cobra.Command) {
+	cmd.Flags().StringVar(
+		&filesystemOpts.Bucket,
+		bucketFlagName,
+		bucketfs.DefaultBucketID().String(),
+		"Bucket to use, as <service>/<bucket>",
+	)
+}
+
+// nolint: gochecknoinits
+func init() {
+	for _, cmd := range []*cobra.Command{
+		filesystemListCmd, filesystemUploadCmd, filesystemDownloadCmd, filesystemRemoveCmd,
+	} {
+		requireDefaultDeploymentCompatibility(cmd)
+		requireInitializedDeploymentDir(cmd)
+		registerDeploymentDirFlag(cmd, commonFlags)
+		registerBucketFlag(cmd)
+		filesystemCmd.AddCommand(cmd)
+	}
+	registerOutputFlags(filesystemListCmd, commonFlags)
+	filesystemListCmd.Flags().BoolVar(
+		&filesystemOpts.All, "all", false,
+		"Include files the database installs below EXASolution-<version>/",
+	)
+
+	rootCmd.AddCommand(filesystemCmd)
+}

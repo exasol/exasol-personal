@@ -15,8 +15,11 @@ import (
 // UploadFile streams the local file at source to path in the bucket.
 func UploadFile(ctx context.Context, backend Backend, source, path string) error {
 	file, err := os.Open(source)
+	if pathErr := (*fs.PathError)(nil); errors.As(err, &pathErr) {
+		return fmt.Errorf("cannot read local file %s: %w", source, pathErr.Err)
+	}
 	if err != nil {
-		return fmt.Errorf("cannot read local file %s: %w", source, err)
+		return err
 	}
 	defer file.Close()
 

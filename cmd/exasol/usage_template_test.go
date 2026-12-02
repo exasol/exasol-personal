@@ -47,3 +47,45 @@ func TestInfrastructureVariableFlagsTitle_FallsBackWhenLabelUnknown(t *testing.T
 		t.Fatalf("did not expect usage to contain preset label header, got:\n%s", usage)
 	}
 }
+
+func TestUsageListsAliasesOnlyForCommandsThatHaveThem(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	aliased := &cobra.Command{Use: "filesystem", Aliases: []string{"fs"}}
+	aliased.SetUsageTemplate(customUsageTemplate)
+	plain := &cobra.Command{Use: "status"}
+	plain.SetUsageTemplate(customUsageTemplate)
+
+	// When
+	aliasedUsage := aliased.UsageString()
+	plainUsage := plain.UsageString()
+
+	// Then
+	if !strings.Contains(aliasedUsage, "Aliases:\n\tfilesystem, fs\n") {
+		t.Fatalf("expected usage to list the aliases, got:\n%s", aliasedUsage)
+	}
+	if strings.Contains(plainUsage, "Aliases:") {
+		t.Fatalf("did not expect usage to list aliases, got:\n%s", plainUsage)
+	}
+}
+
+func TestUsageListsSubcommandsWithTheirAliases(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	parent := &cobra.Command{Use: "exasol"}
+	parent.AddCommand(&cobra.Command{
+		Use: "filesystem", Aliases: []string{"fs"}, Short: "Manage files",
+		Run: func(*cobra.Command, []string) {},
+	})
+	parent.SetUsageTemplate(customUsageTemplate)
+
+	// When
+	usage := parent.UsageString()
+
+	// Then
+	if !strings.Contains(usage, "\tfilesystem  Manage files [aliases: fs]\n") {
+		t.Fatalf("expected usage to list the command with its alias, got:\n%s", usage)
+	}
+}

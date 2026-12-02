@@ -162,6 +162,40 @@ func TestCleanPrefixAllowsTheWholeBucketAndDirectories(t *testing.T) {
 	}
 }
 
+func TestResolvePrefixAcceptsAWholeBucketInDatabasePath(t *testing.T) {
+	t.Parallel()
+
+	testCases := map[string]string{
+		"/buckets/bfsdefault/libs":     "",
+		"/buckets/bfsdefault/libs/":    "",
+		"/buckets/bfsdefault/libs/vs":  "vs",
+		"/buckets/bfsdefault/libs/vs/": "vs",
+	}
+	for arg, want := range testCases {
+		t.Run(arg, func(t *testing.T) {
+			t.Parallel()
+
+			// When
+			bucket, prefix, err := ResolvePrefix(DefaultBucketID(), false, arg)
+
+			// Then
+			require.NoError(t, err)
+			assert.Equal(t, Bucket{Service: "bfsdefault", Name: "libs"}, bucket)
+			assert.Equal(t, want, prefix)
+		})
+	}
+}
+
+func TestResolvePrefixRejectsAServiceWithoutBucket(t *testing.T) {
+	t.Parallel()
+
+	// When
+	_, _, err := ResolvePrefix(DefaultBucketID(), false, "/buckets/bfsdefault")
+
+	// Then
+	require.ErrorIs(t, err, ErrInvalidPath)
+}
+
 func TestCleanPrefixRejectsTraversal(t *testing.T) {
 	t.Parallel()
 
