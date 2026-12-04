@@ -36,11 +36,11 @@ func (*logMatch) Freeze()               {}
 func (*logMatch) Truth() starlark.Bool  { return starlark.True }
 func (*logMatch) Hash() (uint32, error) { return 0, errors.New("unhashable: log.match") }
 
-func logModule() starlark.Value {
+func logModule(mask *secretMask) starlark.Value {
 	return module("log", starlark.StringDict{
 		"match": starlark.NewBuiltin("log.match", newLogMatch),
-		"info":  starlark.NewBuiltin("log.info", logAt(slog.LevelInfo)),
-		"warn":  starlark.NewBuiltin("log.warn", logAt(slog.LevelWarn)),
+		"info":  starlark.NewBuiltin("log.info", logAt(slog.LevelInfo, mask)),
+		"warn":  starlark.NewBuiltin("log.warn", logAt(slog.LevelWarn, mask)),
 	})
 }
 
@@ -70,7 +70,7 @@ func newLogMatch(
 }
 
 //nolint:contextcheck // The operation context travels with the script thread.
-func logAt(level slog.Level) func(
+func logAt(level slog.Level, mask *secretMask) func(
 	*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple,
 ) (starlark.Value, error) {
 	return func(
@@ -83,7 +83,7 @@ func logAt(level slog.Level) func(
 		); err != nil {
 			return nil, err
 		}
-		slog.Log(ContextOf(thread), level, message)
+		slog.Log(ContextOf(thread), level, mask.apply(message))
 
 		return starlark.None, nil
 	}

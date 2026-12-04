@@ -22,6 +22,7 @@ const failureOutputLines = 20
 
 type commandRunner struct {
 	output io.Writer
+	mask   *secretMask
 }
 
 type commandResult struct {
@@ -98,17 +99,19 @@ func (c *commandRunner) execute(
 ) (commandResult, error) {
 	var stdout, stderr bytes.Buffer
 	output := &lockedWriter{writer: c.output}
-	cmd.Stdout = io.MultiWriter(&stdout, output, stdoutLog)
-	cmd.Stderr = io.MultiWriter(&stderr, output, stderrLog)
+	stdoutShown := &maskingWriter{mask: c.mask, writer: io.MultiWriter(output, stdoutLog)}
+	stderrShown := &maskingWriter{mask: c.mask, writer: io.MultiWriter(output, stderrLog)}
+	cmd.Stdout = io.MultiWriter(&stdout, stdoutShown)
+	cmd.Stderr = io.MultiWriter(&stderr, stderrShown)
 
-	err := cmd.Run()
+	err := errors.Join(cmd.Run(), stdoutShown.flush(), stderrShown.flush())
 	result := commandResult{
 		code:   cmd.ProcessState.ExitCode(),
 		stdout: stdout.String(),
 		stderr: stderr.String(),
 	}
 	if err != nil {
-		return result, commandFailure(cmd.Args[0], err, result.stderr)
+		return result, commandFailure(cmd.Args[0], err, c.mask.apply(result.stderr))
 	}
 
 	return result, nil

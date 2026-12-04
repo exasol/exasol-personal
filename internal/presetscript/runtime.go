@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,9 +32,10 @@ type Preset struct {
 
 // Runtime evaluates the scripts of a deployment's presets.
 type Runtime struct {
-	presets  map[string]Preset
-	launcher starlark.StringDict
-	modules  map[string]*moduleEntry
+	presets     map[string]Preset
+	launcher    starlark.StringDict
+	predeclared starlark.StringDict
+	modules     map[string]*moduleEntry
 }
 
 type moduleEntry struct {
@@ -49,10 +51,17 @@ func New(deploymentPresets []Preset, launcher starlark.StringDict) *Runtime {
 		byName[preset.Name] = preset
 	}
 
+	scriptBuiltins := maps.Clone(predeclared)
+	// The launcher's print masks secrets in what scripts print.
+	if printBuiltin, ok := launcher["print"]; ok {
+		scriptBuiltins["print"] = printBuiltin
+	}
+
 	return &Runtime{
-		presets:  byName,
-		launcher: launcher,
-		modules:  map[string]*moduleEntry{},
+		presets:     byName,
+		launcher:    launcher,
+		predeclared: scriptBuiltins,
+		modules:     map[string]*moduleEntry{},
 	}
 }
 
@@ -173,7 +182,7 @@ func (r *Runtime) loadFile(
 	r.modules[path] = nil
 	stop := cancelOnDone(ctx, thread)
 	defer stop()
-	globals, err := starlark.ExecFileOptions(fileOptions, thread, path, source, predeclared)
+	globals, err := starlark.ExecFileOptions(fileOptions, thread, path, source, r.predeclared)
 	r.modules[path] = &moduleEntry{globals: globals, err: err}
 
 	return globals, err

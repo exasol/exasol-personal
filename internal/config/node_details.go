@@ -6,6 +6,7 @@ package config
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 
 const (
 	nodeDetailsFileName    = "deployment.json"
+	nodeDetailsFileMode    = 0o600
 	ConnectionInstruction  = "connection-instructions.txt"
 	primaryNodeName        = "n11"
 	defaultUsername        = "sys"
@@ -140,10 +142,15 @@ func WriteDeploymentInfo(deploymentDir string, info *DeploymentInfo) error {
 	normalized := *info
 	normalizeDeploymentInfo(&normalized)
 
-	return writeConfig(
-		&normalized,
+	data, err := json.Marshal(&normalized)
+	if err != nil {
+		return fmt.Errorf("failed to encode deployment info: %w", err)
+	}
+
+	return WriteFileAtomically(
 		filepath.Join(deploymentDir, nodeDetailsFileName),
-		"deployment info",
+		data,
+		nodeDetailsFileMode,
 	)
 }
 

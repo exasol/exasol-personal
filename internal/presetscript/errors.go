@@ -38,11 +38,21 @@ func cancelOnDone(ctx context.Context, thread *starlark.Thread) func() bool {
 // fail replaces the Starlark builtin so the user sees only the script's
 // message.
 func fail(
-	_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple,
+	_ *starlark.Thread, builtin *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple,
 ) (starlark.Value, error) {
-	sep := " "
-	if err := starlark.UnpackArgs("fail", nil, kwargs, "sep?", &sep); err != nil {
+	message, err := joinArgs(builtin.Name(), args, kwargs)
+	if err != nil {
 		return nil, err
+	}
+
+	return nil, errors.New(message)
+}
+
+// joinArgs formats arguments the way Starlark's print does.
+func joinArgs(name string, args starlark.Tuple, kwargs []starlark.Tuple) (string, error) {
+	sep := " "
+	if err := starlark.UnpackArgs(name, nil, kwargs, "sep?", &sep); err != nil {
+		return "", err
 	}
 
 	parts := make([]string, 0, len(args))
@@ -54,5 +64,5 @@ func fail(
 		parts = append(parts, text)
 	}
 
-	return nil, errors.New(strings.Join(parts, sep))
+	return strings.Join(parts, sep), nil
 }

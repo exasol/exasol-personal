@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/exasol/exasol-personal/internal/config"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 )
@@ -17,7 +18,8 @@ import (
 // script.
 type Env struct {
 	// Output receives the output of commands that scripts run.
-	Output io.Writer
+	Output     io.Writer
+	Deployment config.DeploymentDir
 }
 
 // Launcher returns the module scripts load with `load("@launcher", ...)`.
@@ -25,13 +27,17 @@ func Launcher(env Env) starlark.StringDict {
 	if env.Output == nil {
 		env.Output = io.Discard
 	}
-	commands := &commandRunner{output: env.Output}
+	mask := &secretMask{}
+	commands := &commandRunner{output: env.Output, mask: mask}
+	deployment := &deploymentModule{dir: env.Deployment, mask: mask}
 
 	return starlark.StringDict{
-		"run":      starlark.NewBuiltin("run", commands.run),
-		"log":      logModule(),
-		"resource": starlark.NewBuiltin("resource", resolveResource),
-		"wait":     waitModule(),
+		"run":        starlark.NewBuiltin("run", commands.run),
+		"log":        logModule(mask),
+		"print":      starlark.NewBuiltin("print", mask.printBuiltin),
+		"deployment": deployment.value(),
+		"resource":   starlark.NewBuiltin("resource", resolveResource),
+		"wait":       waitModule(),
 		"host": module("host", starlark.StringDict{
 			"os":   starlark.String(runtime.GOOS),
 			"arch": starlark.String(runtime.GOARCH),
