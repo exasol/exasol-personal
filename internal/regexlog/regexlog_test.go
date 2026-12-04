@@ -1,19 +1,18 @@
 // Copyright 2026 Exasol AG
 // SPDX-License-Identifier: MIT
 
-package task_runner_test
+package regexlog_test
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
 	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/task_runner"
-	"github.com/exasol/exasol-personal/internal/util"
+	"github.com/exasol/exasol-personal/internal/regexlog"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,6 +27,7 @@ func writeRegexLogger(t *testing.T, regexLogger io.Writer, data []byte) {
 type patternSpec struct {
 	regex   string
 	message string
+	level   slog.Level
 }
 
 type writeExpectation struct {
@@ -43,22 +43,35 @@ type regexLoggerTestCase struct {
 	writes   []writeExpectation
 }
 
-func buildRegexLogs(patterns []patternSpec) []*presets.RegexLog {
-	logs := make([]*presets.RegexLog, len(patterns))
+func buildPatterns(patterns []patternSpec) []regexlog.Pattern {
+	built := make([]regexlog.Pattern, len(patterns))
 	for i, p := range patterns {
-		logs[i] = &presets.RegexLog{
-			Regex:         p.regex,
-			Message:       p.message,
-			CompiledRegex: regexp.MustCompile(p.regex),
+		built[i] = regexlog.Pattern{
+			Regex:   regexp.MustCompile(p.regex),
+			Message: p.message,
+			Level:   p.level,
 		}
 	}
 
-	return logs
+	return built
 }
 
+// recordHandler collects the records the default logger handles.
+type recordHandler struct{ records []slog.Record }
+
+func (*recordHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *recordHandler) Handle(_ context.Context, record slog.Record) error {
+	h.records = append(h.records, record)
+
+	return nil
+}
+
+func (h *recordHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *recordHandler) WithGroup(string) slog.Handler      { return h }
+
 //nolint:paralleltest // Not parallel due to overriding slog
-func TestRegexLogger(t *testing.T) {
-	// slog.SetLogLoggerLevel(slog.LevelDebug)
+func TestWriter(t *testing.T) {
 	cases := []regexLoggerTestCase{
 		{
 			name: "waitsForFullLine",
@@ -134,6 +147,30 @@ func TestRegexLogger(t *testing.T) {
 			},
 		},
 		{
+			name: "stripsCarriageReturn",
+			patterns: []patternSpec{{
+				regex:   `^STEP: (.+)$`,
+				message: "$1",
+			}},
+			writes: []writeExpectation{
+				{
+					data:        "STEP: Installing\r\n",
+					wantWrapped: "STEP: Installing\r\n",
+					wantLog:     "Installing",
+				},
+			},
+		},
+		{
+			name: "substitutesGroupsAboveNine",
+			patterns: []patternSpec{{
+				regex:   `(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)`,
+				message: "$10$1",
+			}},
+			writes: []writeExpectation{
+				{data: "abcdefghij\n", wantWrapped: "abcdefghij\n", wantLog: "ja"},
+			},
+		},
+		{
 			name: "addsNodePrefix",
 			node: "n11",
 			patterns: []patternSpec{{
@@ -153,23 +190,20 @@ func TestRegexLogger(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			var wrapped bytes.Buffer
-			logsChan := make(chan slog.Record, 100)
+			handler := &recordHandler{}
+			original := slog.Default()
+			slog.SetDefault(slog.New(handler))
+			defer slog.SetDefault(original)
 
-			restore := ReplaceLogger(t, logsChan)
-			defer restore()
-
-			patterns := buildRegexLogs(testCase.patterns)
-
-			var regexWriter task_runner.RegexLogger
+			prefix := ""
 			if testCase.node != "" {
-				regexWriter = task_runner.NewRegexLoggerWithNode(patterns, testCase.node)
-			} else {
-				regexWriter = task_runner.NewRegexLogger(patterns)
+				prefix = "host(" + testCase.node + "): "
 			}
+			writer := io.MultiWriter(
+				regexlog.NewWriter(buildPatterns(testCase.patterns), prefix),
+				&wrapped,
+			)
 
-			writer := util.CombineWriters(regexWriter, &wrapped)
-
-			logOutput := ""
 			for resultIndex, write := range testCase.writes {
 				writeRegexLogger(t, writer, []byte(write.data))
 
@@ -180,18 +214,39 @@ func TestRegexLogger(t *testing.T) {
 					"wrapped output mismatch after write %d",
 					resultIndex,
 				)
-				DrainChannelNoBlock(logsChan, func(record slog.Record) {
-					logOutput += record.Message
-				})
+				var logOutput strings.Builder
+				for _, record := range handler.records {
+					logOutput.WriteString(record.Message)
+				}
 
 				require.Equalf(
 					t,
 					write.wantLog,
-					logOutput,
+					logOutput.String(),
 					"log output mismatch after write %d",
 					resultIndex,
 				)
 			}
 		})
 	}
+}
+
+//nolint:paralleltest // Replaces the process-wide default logger.
+func TestWriterLogsAtPatternLevel(t *testing.T) {
+	// Given
+	handler := &recordHandler{}
+	original := slog.Default()
+	slog.SetDefault(slog.New(handler))
+	defer slog.SetDefault(original)
+	writer := regexlog.NewWriter(buildPatterns([]patternSpec{
+		{regex: "ERROR: (.+)", message: "$1", level: slog.LevelError},
+	}), "")
+
+	// When
+	writeRegexLogger(t, writer, []byte("ERROR: disk full\n"))
+
+	// Then
+	require.Len(t, handler.records, 1)
+	require.Equal(t, slog.LevelError, handler.records[0].Level)
+	require.Equal(t, "disk full", handler.records[0].Message)
 }

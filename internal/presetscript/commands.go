@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
@@ -50,9 +51,11 @@ func (c *commandRunner) run(
 		env     *starlark.Dict
 		check   = true
 		cwd     string
+		logs    *starlark.List
 	)
 	if err := starlark.UnpackArgs(builtin.Name(), args, kwargs,
 		"command", &command, "shell?", &shell, "env?", &env, "check?", &check, "cwd?", &cwd,
+		"log?", &logs,
 	); err != nil {
 		return nil, err
 	}
@@ -68,8 +71,19 @@ func (c *commandRunner) run(
 	if cwd == "" {
 		cwd = PresetOf(thread).Dir
 	}
+	stdoutLog, err := logWriter(builtin.Name(), logs, "")
+	if err != nil {
+		return nil, err
+	}
+	stderrLog, err := logWriter(builtin.Name(), logs, "")
+	if err != nil {
+		return nil, err
+	}
 
-	result, err := c.execute(thread, argv, environment, cwd)
+	cmd := exec.CommandContext(ContextOf(thread), argv[0], argv[1:]...)
+	cmd.Dir = cwd
+	cmd.Env = environment
+	result, err := c.execute(cmd, stdoutLog, stderrLog)
 	if err != nil && (check || !isExitError(err)) {
 		return nil, err
 	}
@@ -77,15 +91,15 @@ func (c *commandRunner) run(
 	return result.value(), nil
 }
 
+// execute runs cmd with separate writers per stream, since the streams are
+// copied concurrently.
 func (c *commandRunner) execute(
-	thread *starlark.Thread, argv, environment []string, cwd string,
+	cmd *exec.Cmd, stdoutLog, stderrLog io.Writer,
 ) (commandResult, error) {
 	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ContextOf(thread), argv[0], argv[1:]...)
-	cmd.Dir = cwd
-	cmd.Env = environment
-	cmd.Stdout = io.MultiWriter(&stdout, c.output)
-	cmd.Stderr = io.MultiWriter(&stderr, c.output)
+	output := &lockedWriter{writer: c.output}
+	cmd.Stdout = io.MultiWriter(&stdout, output, stdoutLog)
+	cmd.Stderr = io.MultiWriter(&stderr, output, stderrLog)
 
 	err := cmd.Run()
 	result := commandResult{
@@ -94,7 +108,7 @@ func (c *commandRunner) execute(
 		stderr: stderr.String(),
 	}
 	if err != nil {
-		return result, commandFailure(argv[0], err, result.stderr)
+		return result, commandFailure(cmd.Args[0], err, result.stderr)
 	}
 
 	return result, nil
@@ -165,4 +179,16 @@ func commandFailure(name string, err error, stderr string) error {
 	}
 
 	return fmt.Errorf("command %s failed: %w\n%s", name, err, tail)
+}
+
+type lockedWriter struct {
+	mutex  sync.Mutex
+	writer io.Writer
+}
+
+func (w *lockedWriter) Write(data []byte) (int, error) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
+	return w.writer.Write(data)
 }

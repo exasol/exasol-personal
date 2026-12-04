@@ -26,7 +26,7 @@ func setThreadState(ctx context.Context, thread *starlark.Thread, preset Preset)
 func ContextOf(thread *starlark.Thread) context.Context {
 	ctx, ok := thread.Local(contextKey).(context.Context)
 	if !ok {
-		return context.Background()
+		panic("preset script thread without an operation context")
 	}
 
 	return ctx

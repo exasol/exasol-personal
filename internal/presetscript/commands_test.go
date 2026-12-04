@@ -19,23 +19,27 @@ import (
 	"go.starlark.net/starlark"
 )
 
+func launcherWith(rec *recorder) starlark.StringDict {
+	modules := rec.module()
+	maps.Copy(modules, Launcher(Env{}))
+
+	return modules
+}
+
 // runScript runs deploy(ctx) of a preset script with ctx["helper"] naming the
 // test binary, and returns what the script stored with record().
 func runScript(ctx context.Context, t *testing.T, script string) ([]string, error) {
 	t.Helper()
 
 	rec := &recorder{}
-	launcher := Launcher(Env{})
-	modules := rec.module()
-	maps.Copy(modules, launcher)
-	preset := writePreset(t, "a", "load(\"@launcher\", \"record\", \"run\", \"host\", \"path\")\n"+
-		script)
+	preset := writePreset(t, "a", `load("@launcher", "record", "run", "host", "path", "log")
+`+script)
 	value := starlark.NewDict(1)
 	if err := value.SetKey(starlark.String("helper"), starlark.String(os.Args[0])); err != nil {
 		t.Fatalf("build ctx: %v", err)
 	}
 
-	err := New([]Preset{preset}, modules).Call(ctx, "a", "deploy", value)
+	err := New([]Preset{preset}, launcherWith(rec)).Call(ctx, "a", "deploy", value)
 
 	return rec.calls, err
 }

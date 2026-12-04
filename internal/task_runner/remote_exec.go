@@ -16,6 +16,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/presets"
+	"github.com/exasol/exasol-personal/internal/regexlog"
 	"github.com/exasol/exasol-personal/internal/remote"
 	"github.com/exasol/exasol-personal/internal/util"
 )
@@ -63,7 +64,9 @@ func (s *TaskRunnerImpl) runTaskRemoteExec(
 
 		scriptResults = make(map[string]error)
 		for _, node := range nodes {
-			regexLogger := NewRegexLoggerWithNode(remoteExec.RegexLog, node.Name)
+			regexLogger := regexlog.NewWriter(
+				regexPatterns(remoteExec.RegexLog), "host("+node.Name+"): ",
+			)
 			taskOut := util.CombineWriters(regexLogger, out)
 			taskOutErr := util.CombineWriters(regexLogger, outErr)
 

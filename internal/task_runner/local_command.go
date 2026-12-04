@@ -11,6 +11,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/presets"
+	"github.com/exasol/exasol-personal/internal/regexlog"
 	"github.com/exasol/exasol-personal/internal/util"
 )
 
@@ -57,7 +58,7 @@ func (s *TaskRunnerImpl) runLocalCommand(
 
 	slog.Debug("running local command", "command", localCommand, "nodeGlob", localCommand.Node)
 
-	regexLogger := NewRegexLogger(localCommand.RegexLog)
+	regexLogger := regexlog.NewWriter(regexPatterns(localCommand.RegexLog), "")
 	taskOut := util.CombineWriters(regexLogger, out)
 	taskOutErr := util.CombineWriters(regexLogger, outErr)
 
@@ -105,4 +106,18 @@ func (s *TaskRunnerImpl) runLocalCommand(
 	}
 
 	return nil
+}
+
+// regexPatterns converts manifest log patterns, which are compiled when the
+// manifest is read.
+func regexPatterns(logs []*presets.RegexLog) []regexlog.Pattern {
+	patterns := make([]regexlog.Pattern, len(logs))
+	for index, log := range logs {
+		patterns[index] = regexlog.Pattern{Regex: log.CompiledRegex, Message: log.Message}
+		if log.LogAsError {
+			patterns[index].Level = slog.LevelError
+		}
+	}
+
+	return patterns
 }

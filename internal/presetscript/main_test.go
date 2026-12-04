@@ -28,6 +28,10 @@ func runHelper(mode string, args []string) int {
 		_, _ = os.Stdout.WriteString(strings.Join(args, "\n"))
 	case "env":
 		_, _ = os.Stdout.WriteString(os.Getenv(args[0]))
+	case "lines":
+		for _, line := range args {
+			_, _ = os.Stdout.WriteString(line + "\r\n")
+		}
 	case "exit":
 		code, _ := strconv.Atoi(args[0])
 		_, _ = os.Stderr.WriteString("helper failed")
