@@ -5,6 +5,7 @@ package presetscript
 
 import (
 	"context"
+	"embed"
 	"errors"
 	"fmt"
 	"maps"
@@ -21,7 +22,15 @@ import (
 const (
 	ScriptFilename = "preset.star"
 	launcherModule = "@launcher"
+	librariesDir   = "libraries"
 )
+
+// launcherLibraries are the lifecycle libraries scripts load as
+//
+//	@launcher//<file>.
+//
+//go:embed libraries/*.star
+var launcherLibraries embed.FS
 
 // Preset is one preset or dependency as it is stored in the deployment.
 type Preset struct {
@@ -105,7 +114,9 @@ func (r *Runtime) presetGlobals(
 		return starlark.StringDict{}, nil
 	}
 
-	globals, err := r.loadFile(ctx, preset.Name, path)
+	globals, err := r.loadFile(ctx, preset.Name, path, func() ([]byte, error) {
+		return os.ReadFile(path)
+	})
 
 	return globals, scriptError(ctx, preset.Name, "load", err)
 }
@@ -136,6 +147,16 @@ func (r *Runtime) load(
 	if module == launcherModule {
 		return r.launcher, nil
 	}
+	if file, ok := strings.CutPrefix(module, launcherModule+"//"); ok {
+		return r.loadFile(ctx, owner, module, func() ([]byte, error) {
+			source, err := launcherLibraries.ReadFile(librariesDir + "/" + file)
+			if err != nil {
+				return nil, fmt.Errorf("load %q: no such launcher library", module)
+			}
+
+			return source, nil
+		})
+	}
 
 	name, file, ok := strings.Cut(strings.TrimPrefix(module, "@"), "//")
 	if !ok || !strings.HasPrefix(module, "@") || !filepath.IsLocal(file) {
@@ -149,7 +170,9 @@ func (r *Runtime) load(
 		)
 	}
 
-	return r.loadFile(ctx, name, filepath.Join(r.presets[name].Dir, filepath.FromSlash(file)))
+	filePath := filepath.Join(r.presets[name].Dir, filepath.FromSlash(file))
+
+	return r.loadFile(ctx, name, filePath, func() ([]byte, error) { return os.ReadFile(filePath) })
 }
 
 func (r *Runtime) declares(owner, name string) bool {
@@ -161,7 +184,7 @@ func (r *Runtime) declares(owner, name string) bool {
 // loadFile executes a script file once and caches its globals, owned by the
 // preset whose dependencies the file's loads resolve against.
 func (r *Runtime) loadFile(
-	ctx context.Context, owner, path string,
+	ctx context.Context, owner, path string, read func() ([]byte, error),
 ) (starlark.StringDict, error) {
 	if entry, ok := r.modules[path]; ok {
 		if entry == nil {
@@ -170,7 +193,7 @@ func (r *Runtime) loadFile(
 
 		return entry.globals, entry.err
 	}
-	source, err := os.ReadFile(path)
+	source, err := read()
 	if err != nil {
 		return nil, err
 	}
@@ -189,9 +212,11 @@ func (r *Runtime) loadFile(
 }
 
 var fileOptions = &syntax.FileOptions{
-	Set:             true,
-	While:           true,
-	TopLevelControl: true,
-	GlobalReassign:  true,
-	Recursion:       true,
+	// A preset exposes the lifecycle functions it loads from a library.
+	LoadBindsGlobally: true,
+	Set:               true,
+	While:             true,
+	TopLevelControl:   true,
+	GlobalReassign:    true,
+	Recursion:         true,
 }
