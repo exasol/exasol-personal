@@ -20,6 +20,7 @@ type Env struct {
 	// Output receives the output of commands that scripts run.
 	Output     io.Writer
 	Deployment config.DeploymentDir
+	Local      Local
 }
 
 // Launcher returns the module scripts load with `load("@launcher", ...)`.
@@ -39,6 +40,7 @@ func Launcher(env Env) starlark.StringDict {
 		"deployment": deployment.value(),
 		"node":       nodeModule(commands, env.Deployment),
 		"tofu":       tofuModule(commands),
+		"local":      localModule(env.Local),
 		"resource":   starlark.NewBuiltin("resource", resolveResource),
 		"wait":       waitModule(),
 		"host": module("host", starlark.StringDict{
