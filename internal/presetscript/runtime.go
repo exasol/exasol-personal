@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/exasol/exasol-personal/internal/presets"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 )
@@ -40,11 +41,11 @@ type moduleEntry struct {
 	err     error
 }
 
-// New creates a runtime for presets. launcher is the module scripts load with
+// New creates a runtime for the given presets. launcher is the module scripts load with
 // `load("@launcher", ...)`.
-func New(presets []Preset, launcher starlark.StringDict) *Runtime {
-	byName := make(map[string]Preset, len(presets))
-	for _, preset := range presets {
+func New(deploymentPresets []Preset, launcher starlark.StringDict) *Runtime {
+	byName := make(map[string]Preset, len(deploymentPresets))
+	for _, preset := range deploymentPresets {
 		byName[preset.Name] = preset
 	}
 
@@ -76,7 +77,10 @@ func (r *Runtime) Call(
 		return nil
 	}
 
-	thread := r.newThread(ctx, preset.Name)
+	thread, err := r.newThread(ctx, preset.Name)
+	if err != nil {
+		return err
+	}
 	stop := cancelOnDone(ctx, thread)
 	defer stop()
 	_, err = starlark.Call(thread, callable, starlark.Tuple{value}, nil)
@@ -97,16 +101,24 @@ func (r *Runtime) presetGlobals(
 	return globals, scriptError(ctx, preset.Name, "load", err)
 }
 
-func (r *Runtime) newThread(ctx context.Context, owner string) *starlark.Thread {
+// newThread runs code owned by a preset, with that preset's resources layered
+// over the launcher's.
+func (r *Runtime) newThread(ctx context.Context, owner string) (*starlark.Thread, error) {
+	preset := r.presets[owner]
+	presetContext, err := presets.LayerContext(ctx, preset.Dir, preset.Name)
+	if err != nil {
+		return nil, err
+	}
+
 	thread := &starlark.Thread{
 		Name: owner,
 		Load: func(thread *starlark.Thread, module string) (starlark.StringDict, error) {
 			return r.load(ctx, ownerOf(thread), module)
 		},
 	}
-	setThreadState(ctx, thread, r.presets[owner])
+	setThreadState(presetContext, thread, preset)
 
-	return thread
+	return thread, nil
 }
 
 func (r *Runtime) load(
@@ -149,16 +161,16 @@ func (r *Runtime) loadFile(
 
 		return entry.globals, entry.err
 	}
-	r.modules[path] = nil
-
 	source, err := os.ReadFile(path)
 	if err != nil {
-		delete(r.modules, path)
-
+		return nil, err
+	}
+	thread, err := r.newThread(ctx, owner)
+	if err != nil {
 		return nil, err
 	}
 
-	thread := r.newThread(ctx, owner)
+	r.modules[path] = nil
 	stop := cancelOnDone(ctx, thread)
 	defer stop()
 	globals, err := starlark.ExecFileOptions(fileOptions, thread, path, source, predeclared)

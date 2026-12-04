@@ -28,8 +28,10 @@ func Launcher(env Env) starlark.StringDict {
 	commands := &commandRunner{output: env.Output}
 
 	return starlark.StringDict{
-		"run": starlark.NewBuiltin("run", commands.run),
-		"log": logModule(),
+		"run":      starlark.NewBuiltin("run", commands.run),
+		"log":      logModule(),
+		"resource": starlark.NewBuiltin("resource", resolveResource),
+		"wait":     waitModule(),
 		"host": module("host", starlark.StringDict{
 			"os":   starlark.String(runtime.GOOS),
 			"arch": starlark.String(runtime.GOARCH),

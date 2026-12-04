@@ -32,7 +32,7 @@ func runScript(ctx context.Context, t *testing.T, script string) ([]string, erro
 	t.Helper()
 
 	rec := &recorder{}
-	preset := writePreset(t, "a", `load("@launcher", "record", "run", "host", "path", "log")
+	preset := writePreset(t, "a", `load("@launcher", "record", "run", "host", "path", "log", "wait")
 `+script)
 	value := starlark.NewDict(1)
 	if err := value.SetKey(starlark.String("helper"), starlark.String(os.Args[0])); err != nil {

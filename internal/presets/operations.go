@@ -32,26 +32,35 @@ func ResourceContext(
 		return nil, "", err
 	}
 
+	layered, err := LayerContext(ctx, dir, preset.Label())
+	if err != nil {
+		return nil, "", err
+	}
+
+	return layered, dir, nil
+}
+
+// LayerContext layers the resource specification of the preset in dir, if it
+// ships one, over the resources of ctx.
+func LayerContext(ctx context.Context, dir, label string) (context.Context, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, resourceSpecFilename))
 	if errors.Is(err, os.ErrNotExist) {
-		return ctx, dir, nil
+		return ctx, nil
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf(
-			"read resource specification for preset %q: %w", preset.Label(), err,
-		)
+		return nil, fmt.Errorf("read resource specification for preset %q: %w", label, err)
 	}
 
 	spec, err := resource.ParseSpec(raw)
 	if err != nil {
 		slog.Warn("ignoring invalid preset resource specification",
-			"preset", preset.Label(), "error", err)
+			"preset", label, "error", err)
 
-		return ctx, dir, nil
+		return ctx, nil
 	}
-	spec = normalizePresetResourceSpec(spec, dir, preset.Label())
+	spec = normalizePresetResourceSpec(spec, dir, label)
 
-	return resource.NewContext(ctx, resource.FromContext(ctx).Layer(spec)), dir, nil
+	return resource.NewContext(ctx, resource.FromContext(ctx).Layer(spec)), nil
 }
 
 func normalizePresetResourceSpec(
