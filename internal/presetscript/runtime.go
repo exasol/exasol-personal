@@ -76,9 +76,12 @@ func (r *Runtime) Call(
 		return nil
 	}
 
-	_, err = starlark.Call(r.newThread(ctx, preset.Name), callable, starlark.Tuple{value}, nil)
+	thread := r.newThread(ctx, preset.Name)
+	stop := cancelOnDone(ctx, thread)
+	defer stop()
+	_, err = starlark.Call(thread, callable, starlark.Tuple{value}, nil)
 
-	return err
+	return scriptError(ctx, preset.Name, function, err)
 }
 
 func (r *Runtime) presetGlobals(
@@ -89,7 +92,9 @@ func (r *Runtime) presetGlobals(
 		return starlark.StringDict{}, nil
 	}
 
-	return r.loadFile(ctx, preset.Name, path)
+	globals, err := r.loadFile(ctx, preset.Name, path)
+
+	return globals, scriptError(ctx, preset.Name, "load", err)
 }
 
 func (r *Runtime) newThread(ctx context.Context, owner string) *starlark.Thread {
@@ -153,9 +158,10 @@ func (r *Runtime) loadFile(
 		return nil, err
 	}
 
-	globals, err := starlark.ExecFileOptions(
-		fileOptions, r.newThread(ctx, owner), path, source, predeclared,
-	)
+	thread := r.newThread(ctx, owner)
+	stop := cancelOnDone(ctx, thread)
+	defer stop()
+	globals, err := starlark.ExecFileOptions(fileOptions, thread, path, source, predeclared)
 	r.modules[path] = &moduleEntry{globals: globals, err: err}
 
 	return globals, err

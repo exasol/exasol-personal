@@ -14,7 +14,7 @@ const (
 	presetKey  = "presetscript.preset"
 )
 
-var predeclared = starlark.StringDict{}
+var predeclared = starlark.StringDict{"fail": starlark.NewBuiltin("fail", fail)}
 
 func setThreadState(ctx context.Context, thread *starlark.Thread, preset Preset) {
 	thread.SetLocal(contextKey, ctx)
