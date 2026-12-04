@@ -28,7 +28,8 @@ func Launcher(env Env) starlark.StringDict {
 		env.Output = io.Discard
 	}
 	mask := &secretMask{}
-	commands := &commandRunner{output: env.Output, mask: mask}
+	// Commands on several nodes write to the output at the same time.
+	commands := &commandRunner{output: &lockedWriter{writer: env.Output}, mask: mask}
 	deployment := &deploymentModule{dir: env.Deployment, mask: mask}
 
 	return starlark.StringDict{
@@ -36,6 +37,7 @@ func Launcher(env Env) starlark.StringDict {
 		"log":        logModule(mask),
 		"print":      starlark.NewBuiltin("print", mask.printBuiltin),
 		"deployment": deployment.value(),
+		"node":       nodeModule(commands, env.Deployment),
 		"resource":   starlark.NewBuiltin("resource", resolveResource),
 		"wait":       waitModule(),
 		"host": module("host", starlark.StringDict{

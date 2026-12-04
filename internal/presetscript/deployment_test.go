@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,18 +18,27 @@ import (
 	"go.starlark.net/starlark"
 )
 
+type presetFile struct{ name, content string }
+
+func withPresetFile(name, content string) presetFile {
+	return presetFile{name, content}
+}
+
 // runDeploymentScript runs deploy(ctx) of a script against the deployment in
 // dir, and returns what the script stored with record().
 func runDeploymentScript(
-	t *testing.T, dir string, output io.Writer, script string,
+	t *testing.T, dir string, output io.Writer, script string, files ...presetFile,
 ) ([]string, error) {
 	t.Helper()
 
 	rec := &recorder{}
 	launcher := rec.module()
 	maps.Copy(launcher, Launcher(Env{Output: output, Deployment: config.NewDeploymentDir(dir)}))
-	preset := writePreset(t, "a", `load("@launcher", "record", "run", "deployment")
+	preset := writePreset(t, "a", `load("@launcher", "record", "run", "deployment", "node", "log")
 `+script)
+	for _, file := range files {
+		writeFile(t, filepath.Join(preset.Dir, file.name), file.content)
+	}
 	value := starlark.NewDict(1)
 	if err := value.SetKey(starlark.String("helper"), starlark.String(os.Args[0])); err != nil {
 		t.Fatalf("build ctx: %v", err)

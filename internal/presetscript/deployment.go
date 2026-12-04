@@ -49,7 +49,7 @@ func (d *deploymentModule) setNode(
 		return nil, fmt.Errorf("%s: node name must not be empty", builtin.Name())
 	}
 
-	info, err := d.readInfo()
+	info, err := readDeploymentInfo(d.dir)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +116,7 @@ func (d *deploymentModule) setCommand(
 		return nil, fmt.Errorf("%s: %w", builtin.Name(), err)
 	}
 
-	info, err := d.readInfo()
+	info, err := readDeploymentInfo(d.dir)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (d *deploymentModule) nodes(
 	if err := starlark.UnpackArgs(builtin.Name(), args, kwargs); err != nil {
 		return nil, err
 	}
-	info, err := d.readInfo()
+	info, err := readDeploymentInfo(d.dir)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (d *deploymentModule) node(
 	if err := starlark.UnpackArgs(builtin.Name(), args, kwargs, "name", &name); err != nil {
 		return nil, err
 	}
-	info, err := d.readInfo()
+	info, err := readDeploymentInfo(d.dir)
 	if err != nil {
 		return nil, err
 	}
@@ -169,9 +169,9 @@ func (d *deploymentModule) node(
 	return toStarlark(thread, node)
 }
 
-func (d *deploymentModule) readInfo() (*config.DeploymentInfo, error) {
+func readDeploymentInfo(dir config.DeploymentDir) (*config.DeploymentInfo, error) {
 	info := &config.DeploymentInfo{}
-	if err := readJSON(d.dir.NodeDetailsPath(), info); err != nil {
+	if err := readJSON(dir.NodeDetailsPath(), info); err != nil {
 		return nil, err
 	}
 

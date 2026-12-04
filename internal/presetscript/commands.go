@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/exasol/exasol-personal/internal/remote"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 )
@@ -81,10 +82,14 @@ func (c *commandRunner) run(
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ContextOf(thread), argv[0], argv[1:]...)
-	cmd.Dir = cwd
-	cmd.Env = environment
-	result, err := c.execute(cmd, stdoutLog, stderrLog)
+	result, err := c.capture(argv[0], stdoutLog, stderrLog, func(stdout, stderr io.Writer) error {
+		cmd := exec.CommandContext(ContextOf(thread), argv[0], argv[1:]...)
+		cmd.Dir = cwd
+		cmd.Env = environment
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+
+		return cmd.Run()
+	})
 	if err != nil && (check || !isExitError(err)) {
 		return nil, err
 	}
@@ -92,26 +97,25 @@ func (c *commandRunner) run(
 	return result.value(), nil
 }
 
-// execute runs cmd with separate writers per stream, since the streams are
-// copied concurrently.
-func (c *commandRunner) execute(
-	cmd *exec.Cmd, stdoutLog, stderrLog io.Writer,
+// capture runs a command with separate writers per stream, since the streams
+// are copied concurrently. The script gets the output unmasked, while what is
+// shown and logged is masked.
+func (c *commandRunner) capture(
+	name string, stdoutLog, stderrLog io.Writer, run func(stdout, stderr io.Writer) error,
 ) (commandResult, error) {
 	var stdout, stderr bytes.Buffer
-	output := &lockedWriter{writer: c.output}
-	stdoutShown := &maskingWriter{mask: c.mask, writer: io.MultiWriter(output, stdoutLog)}
-	stderrShown := &maskingWriter{mask: c.mask, writer: io.MultiWriter(output, stderrLog)}
-	cmd.Stdout = io.MultiWriter(&stdout, stdoutShown)
-	cmd.Stderr = io.MultiWriter(&stderr, stderrShown)
+	stdoutShown := &maskingWriter{mask: c.mask, writer: io.MultiWriter(c.output, stdoutLog)}
+	stderrShown := &maskingWriter{mask: c.mask, writer: io.MultiWriter(c.output, stderrLog)}
 
-	err := errors.Join(cmd.Run(), stdoutShown.flush(), stderrShown.flush())
+	runErr := run(io.MultiWriter(&stdout, stdoutShown), io.MultiWriter(&stderr, stderrShown))
+	err := errors.Join(runErr, stdoutShown.flush(), stderrShown.flush())
 	result := commandResult{
-		code:   cmd.ProcessState.ExitCode(),
+		code:   exitCode(runErr),
 		stdout: stdout.String(),
 		stderr: stderr.String(),
 	}
 	if err != nil {
-		return result, commandFailure(cmd.Args[0], err, c.mask.apply(result.stderr))
+		return result, commandFailure(name, err, c.mask.apply(result.stderr))
 	}
 
 	return result, nil
@@ -169,9 +173,31 @@ func commandEnv(env *starlark.Dict) ([]string, error) {
 }
 
 func isExitError(err error) bool {
-	_, ok := errors.AsType[*exec.ExitError](err)
+	_, ok := exitStatus(err)
 
 	return ok
+}
+
+func exitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	if code, ok := exitStatus(err); ok {
+		return code
+	}
+
+	return -1
+}
+
+func exitStatus(err error) (int, bool) {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exitErr.ExitCode(), true
+	}
+	if exitErr, ok := errors.AsType[*remote.ExitError](err); ok {
+		return exitErr.ExitStatus(), true
+	}
+
+	return 0, false
 }
 
 func commandFailure(name string, err error, stderr string) error {
