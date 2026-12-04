@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/resource"
@@ -26,6 +27,7 @@ type Manifest struct {
 	Compatibility *Compatibility          `yaml:"compatibility,omitempty"`
 	Variables     map[string]*VariableDef `yaml:"variables,omitempty"`
 	Dependencies  []string                `yaml:"dependencies,omitempty"`
+	Defaults      []string                `yaml:"defaults,omitempty"`
 }
 
 // ReadManifest reads the manifest of the preset in dir. A preset without a
@@ -47,6 +49,12 @@ func ReadManifest(dir string) (*Manifest, error) {
 		if _, err := variable.EffectiveType(); err != nil {
 			return nil, fmt.Errorf("variable %q in %q: %w", name, dir, err)
 		}
+		for _, platform := range variable.Platforms {
+			if !slices.Contains(platforms, platform) {
+				return nil, fmt.Errorf("variable %q in %q: %w %q, want one of %s",
+					name, dir, ErrUnknownPlatform, platform, strings.Join(platforms, ", "))
+			}
+		}
 	}
 
 	return &manifest, nil
@@ -55,6 +63,9 @@ func ReadManifest(dir string) (*Manifest, error) {
 var (
 	ErrInvalidPresetName   = errors.New("invalid preset name")
 	ErrDuplicatePresetName = errors.New("duplicate preset name")
+	ErrUnknownPlatform     = errors.New("unknown platform")
+
+	platforms = []string{"darwin", "linux", "windows"}
 
 	presetNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	archiveSuffixes   = []string{".tar.gz", ".tgz", ".zip"}

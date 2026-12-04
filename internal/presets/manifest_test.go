@@ -97,6 +97,7 @@ variables:
     description: Number of nodes.
     default: 1
 dependencies: [hetzner-network]
+defaults: [ubuntu]
 `
 	if err := os.WriteFile(
 		filepath.Join(dir, ManifestFilename),
@@ -115,7 +116,8 @@ dependencies: [hetzner-network]
 	if parsed.Name != "AWS" || parsed.Description != "Deploys on AWS." ||
 		!slices.Equal(parsed.Compatibility.Provides, []string{"ubuntu"}) ||
 		parsed.Variables["cluster_size"].Default != 1 ||
-		!slices.Equal(parsed.Dependencies, []string{"hetzner-network"}) {
+		!slices.Equal(parsed.Dependencies, []string{"hetzner-network"}) ||
+		!slices.Equal(parsed.Defaults, []string{"ubuntu"}) {
 		t.Fatalf("manifest = %+v, want every field parsed", parsed)
 	}
 }
@@ -129,5 +131,25 @@ func TestReadManifestWithoutFileIsEmpty(t *testing.T) {
 	// Then
 	if err != nil || parsed.Description != "" || len(parsed.Dependencies) != 0 {
 		t.Fatalf("manifest = %+v, %v; want an empty manifest", parsed, err)
+	}
+}
+
+func TestReadManifestRejectsUnknownPlatform(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	dir := t.TempDir()
+	manifest := "variables:\n  ports:\n    default: x\n    platforms: [macos]\n"
+	path := filepath.Join(dir, ManifestFilename)
+	if err := os.WriteFile(path, []byte(manifest), 0o600); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+
+	// When
+	_, err := ReadManifest(dir)
+
+	// Then
+	if !errors.Is(err, ErrUnknownPlatform) || !strings.Contains(err.Error(), `"macos"`) {
+		t.Fatalf("error = %v, want one naming platform macos", err)
 	}
 }

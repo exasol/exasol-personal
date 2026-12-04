@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -57,6 +58,12 @@ type VariableDef struct {
 	Description string `yaml:"description"`
 	Type        string `yaml:"type"`
 	Default     any    `yaml:"default"`
+	// Platforms holds `runtime.GOOS` values. Empty means every platform.
+	Platforms []string `yaml:"platforms,omitempty"`
+}
+
+func (d *VariableDef) AppliesTo(platform string) bool {
+	return len(d.Platforms) == 0 || slices.Contains(d.Platforms, platform)
 }
 
 var ErrInvalidInstallationVariable = errors.New("invalid installation variable")

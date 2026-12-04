@@ -166,3 +166,42 @@ func TestExpandDependenciesFailsOnDuplicateSelection(t *testing.T) {
 		t.Fatalf("error = %v, want %v", err, ErrDuplicatePresetName)
 	}
 }
+
+func defaultsResolver() func(string) (Member, error) {
+	return func(name string) (Member, error) {
+		return Member{Name: name, Manifest: &Manifest{}}, nil
+	}
+}
+
+func TestWithDefaultsCompletesSinglePreset(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	selected := []Member{{Name: "a", Manifest: &Manifest{Defaults: []string{"b"}}}}
+
+	// When
+	members, err := WithDefaults(selected, defaultsResolver())
+
+	// Then
+	if err != nil || !slices.Equal(memberNames(members), []string{"a", "b"}) {
+		t.Fatalf("members = %q, %v; want a, b", memberNames(members), err)
+	}
+}
+
+func TestWithDefaultsKeepsSeveralSelectedPresets(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	selected := []Member{
+		{Name: "a", Manifest: &Manifest{Defaults: []string{"b"}}},
+		{Name: "c", Manifest: &Manifest{}},
+	}
+
+	// When
+	members, err := WithDefaults(selected, defaultsResolver())
+
+	// Then
+	if err != nil || !slices.Equal(memberNames(members), []string{"a", "c"}) {
+		t.Fatalf("members = %q, %v; want a, c", memberNames(members), err)
+	}
+}

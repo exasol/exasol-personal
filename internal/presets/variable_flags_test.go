@@ -33,7 +33,7 @@ func TestVariableFlagsKeepUniqueVariableName(t *testing.T) {
 	members := []Member{variableMember("aws", "cluster_size"), variableMember("ubuntu")}
 
 	// When
-	flags := VariableFlags(members)
+	flags := VariableFlags(members, "linux")
 
 	// Then
 	if got := flagNames(flags); !slices.Equal(got, []string{"aws:cluster_size=cluster-size"}) {
@@ -51,7 +51,7 @@ func TestVariableFlagsPrefixCollidingVariables(t *testing.T) {
 	}
 
 	// When
-	flags := VariableFlags(members)
+	flags := VariableFlags(members, "linux")
 
 	// Then
 	want := []string{
@@ -59,6 +59,26 @@ func TestVariableFlagsPrefixCollidingVariables(t *testing.T) {
 		"aws:version=aws.version",
 		"monitoring:version=monitoring.version",
 	}
+	if got := flagNames(flags); !slices.Equal(got, want) {
+		t.Fatalf("flags = %q, want %q", got, want)
+	}
+}
+
+func TestVariableFlagsSkipVariableForAnotherPlatform(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	members := []Member{
+		variableMember("local", "ports", "memory_mb"),
+		variableMember("other", "memory_mb"),
+	}
+	members[0].Manifest.Variables["memory_mb"].Platforms = []string{"darwin"}
+
+	// When
+	flags := VariableFlags(members, "linux")
+
+	// Then
+	want := []string{"local:ports=ports", "other:memory_mb=memory-mb"}
 	if got := flagNames(flags); !slices.Equal(got, want) {
 		t.Fatalf("flags = %q, want %q", got, want)
 	}

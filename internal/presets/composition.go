@@ -27,6 +27,32 @@ type Member struct {
 	Manifest *Manifest
 }
 
+// WithDefaults completes a preset selected alone with its default presets.
+// Several selected presets already name the whole deployment.
+func WithDefaults(
+	selected []Member, resolve func(name string) (Member, error),
+) ([]Member, error) {
+	if len(selected) != 1 {
+		return selected, nil
+	}
+
+	members := slices.Clone(selected)
+	for _, name := range selected[0].Manifest.Defaults {
+		member, err := resolve(name)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"default preset %q of preset %q: %w",
+				name,
+				selected[0].Name,
+				err,
+			)
+		}
+		members = append(members, member)
+	}
+
+	return members, nil
+}
+
 // ExpandDependencies inserts every dependency before the preset that declares
 // it. A dependency keeps the first position it appears at.
 func ExpandDependencies(ctx context.Context, selected []Member) ([]Member, error) {
