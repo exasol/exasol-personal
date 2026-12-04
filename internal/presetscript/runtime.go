@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
@@ -103,13 +105,31 @@ func (r *Runtime) newThread(ctx context.Context, owner string) *starlark.Thread 
 }
 
 func (r *Runtime) load(
-	_ context.Context, _, module string,
+	ctx context.Context, owner, module string,
 ) (starlark.StringDict, error) {
 	if module == launcherModule {
 		return r.launcher, nil
 	}
 
-	return nil, fmt.Errorf("load %q: modules are named @launcher", module)
+	name, file, ok := strings.Cut(strings.TrimPrefix(module, "@"), "//")
+	if !ok || !strings.HasPrefix(module, "@") || !filepath.IsLocal(file) {
+		return nil, fmt.Errorf(
+			"load %q: modules are named @launcher or @<dependency>//<file>", module,
+		)
+	}
+	if !r.declares(owner, name) {
+		return nil, fmt.Errorf(
+			"load %q: %q is not a declared dependency of preset %q", module, name, owner,
+		)
+	}
+
+	return r.loadFile(ctx, name, filepath.Join(r.presets[name].Dir, filepath.FromSlash(file)))
+}
+
+func (r *Runtime) declares(owner, name string) bool {
+	_, known := r.presets[name]
+
+	return known && slices.Contains(r.presets[owner].Dependencies, name)
 }
 
 // loadFile executes a script file once and caches its globals, owned by the

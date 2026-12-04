@@ -6,12 +6,13 @@ package presetscript
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"go.starlark.net/starlark"
 )
 
-func writePreset(t *testing.T, name, script string) Preset {
+func writePreset(t *testing.T, name, script string, dependencies ...string) Preset {
 	t.Helper()
 
 	dir := filepath.Join(t.TempDir(), name)
@@ -22,7 +23,7 @@ func writePreset(t *testing.T, name, script string) Preset {
 		writeFile(t, filepath.Join(dir, ScriptFilename), script)
 	}
 
-	return Preset{Name: name, Dir: dir}
+	return Preset{Name: name, Dir: dir, Dependencies: dependencies}
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -152,5 +153,56 @@ def install(ctx):
 		if rec.calls[index] != want[index] {
 			t.Fatalf("calls = %v, want %v", rec.calls, want)
 		}
+	}
+}
+
+func TestCallLoadsFileFromDeclaredDependency(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	rec := &recorder{}
+	library := writePreset(t, "lib", "")
+	writeFile(t, filepath.Join(library.Dir, "steps", "common.star"), `
+load("@launcher", "record")
+
+def greet(name):
+    record("hello " + name)
+`)
+	preset := writePreset(t, "app", `
+load("@lib//steps/common.star", "greet")
+
+def deploy(ctx):
+    greet("app")
+`, "lib")
+	runtime := New([]Preset{library, preset}, rec.module())
+
+	// When
+	err := runtime.Call(t.Context(), "app", "deploy", starlark.None)
+	// Then
+	if err != nil {
+		t.Fatalf("call deploy: %v", err)
+	}
+	if len(rec.calls) != 1 || rec.calls[0] != "hello app" {
+		t.Fatalf("calls = %v, want [hello app]", rec.calls)
+	}
+}
+
+func TestCallFailsToLoadFromUndeclaredDependency(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	library := writePreset(t, "lib", "")
+	writeFile(t, filepath.Join(library.Dir, "common.star"), "value = 1\n")
+	preset := writePreset(t, "app", `
+load("@lib//common.star", "value")
+`)
+	runtime := New([]Preset{library, preset}, starlark.StringDict{})
+
+	// When
+	err := runtime.Call(t.Context(), "app", "deploy", starlark.None)
+
+	// Then
+	if err == nil || !strings.Contains(err.Error(), `"lib" is not a declared dependency`) {
+		t.Fatalf("error = %v, want one naming the undeclared dependency", err)
 	}
 }
