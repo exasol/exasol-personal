@@ -39,6 +39,7 @@ type DeploymentInfo struct {
 	VpcId            string                    `json:"vpcId,omitempty"`
 	SubnetId         string                    `json:"subnetId,omitempty"`
 	Nodes            map[string]DeploymentNode `json:"nodes,omitempty"`
+	Commands         map[string]NodeCommand    `json:"commands,omitempty"`
 	Connection       *DeploymentConnection     `json:"connection,omitempty"`
 }
 
@@ -51,6 +52,27 @@ type DeploymentNode struct {
 	PublicIp         string             `json:"publicIp,omitempty"`
 	Ssh              DeploymentSSH      `json:"ssh,omitzero"`
 	TlsCert          string             `json:"tlsCert,omitempty"`
+	Access           *NodeAccess        `json:"access,omitempty"`
+}
+
+// NodeAccess is how the launcher reaches a node. Kind selects which of the
+// other fields apply.
+type NodeAccess struct {
+	Kind       string   `json:"kind"`
+	User       string   `json:"user,omitempty"`
+	Port       string   `json:"port,omitempty"`
+	KeyFile    string   `json:"keyFile,omitempty"`
+	Resource   string   `json:"resource,omitempty"`
+	Executable string   `json:"executable,omitempty"`
+	Shell      []string `json:"shell,omitempty"`
+	Exec       []string `json:"exec,omitempty"`
+}
+
+// NodeCommand is a command that runs on a node through the node's access.
+type NodeCommand struct {
+	Node string   `json:"node"`
+	Argv []string `json:"argv"`
+	Tty  bool     `json:"tty,omitempty"`
 }
 
 type DeploymentDatabase struct {

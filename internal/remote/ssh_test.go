@@ -12,7 +12,7 @@ func TestShellCommandPreservesArguments(t *testing.T) {
 	args := []string{"printf", "%s\\n", "two words", "it's", "", "$HOME"}
 
 	// When
-	actual := shellCommand(args)
+	actual := ShellCommand(args)
 
 	// Then
 	want := `'printf' '%s\n' 'two words' 'it'"'"'s' '' '$HOME'`

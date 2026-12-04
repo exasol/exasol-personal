@@ -132,10 +132,12 @@ func (s *SSHRemote) RunCommand(
 	stop := context.AfterFunc(ctx, func() { _ = session.Close() })
 	defer stop()
 
-	return session.Run(shellCommand(command))
+	return session.Run(ShellCommand(command))
 }
 
-func shellCommand(args []string) string {
+// ShellCommand quotes args for a POSIX shell, so they reach the remote command
+// unchanged.
+func ShellCommand(args []string) string {
 	quoted := make([]string, len(args))
 	for i, arg := range args {
 		quoted[i] = "'" + strings.ReplaceAll(arg, "'", "'\"'\"'") + "'"

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/config"
+	"github.com/exasol/exasol-personal/internal/nodeaccess"
 	starlarkjson "go.starlark.net/lib/json"
 	"go.starlark.net/starlark"
 )
@@ -27,6 +28,7 @@ func (d *deploymentModule) value() starlark.Value {
 		"set_node":    starlark.NewBuiltin("deployment.set_node", d.setNode),
 		"nodes":       starlark.NewBuiltin("deployment.nodes", d.nodes),
 		"node":        starlark.NewBuiltin("deployment.node", d.node),
+		"set_command": starlark.NewBuiltin("deployment.set_command", d.setCommand),
 		"set_secrets": starlark.NewBuiltin("deployment.set_secrets", d.setSecrets),
 		"secrets":     starlark.NewBuiltin("deployment.secrets", d.secrets),
 	})
@@ -84,8 +86,49 @@ func validateNode(node config.DeploymentNode) error {
 			return fmt.Errorf("%s needs a host: set publicIp, privateIp or dnsName", field)
 		}
 	}
+	if node.Access != nil {
+		if err := nodeaccess.Validate(node.Access); err != nil {
+			return fmt.Errorf("access: %w", err)
+		}
+	}
 
 	return nil
+}
+
+// setCommand publishes a command that runs on a node through the node's
+// access, such as the command behind `exasol shell container`.
+func (d *deploymentModule) setCommand(
+	_ *starlark.Thread, builtin *starlark.Builtin,
+	args starlark.Tuple, kwargs []starlark.Tuple,
+) (starlark.Value, error) {
+	var (
+		name, node string
+		argv       *starlark.List
+		tty        bool
+	)
+	if err := starlark.UnpackArgs(builtin.Name(), args, kwargs,
+		"name", &name, "node", &node, "argv", &argv, "tty?", &tty,
+	); err != nil {
+		return nil, err
+	}
+	command, err := commandArgv(argv, false, "")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", builtin.Name(), err)
+	}
+
+	info, err := d.readInfo()
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := info.Nodes[node]; !ok {
+		return nil, fmt.Errorf("%s: the deployment has no node %q", builtin.Name(), node)
+	}
+	if info.Commands == nil {
+		info.Commands = map[string]config.NodeCommand{}
+	}
+	info.Commands[name] = config.NodeCommand{Node: node, Argv: command, Tty: tty}
+
+	return starlark.None, config.WriteDeploymentInfo(d.dir.Root(), info)
 }
 
 func (d *deploymentModule) nodes(

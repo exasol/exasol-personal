@@ -123,6 +123,33 @@ def deploy(ctx):
 	}
 }
 
+func TestSetCommandPublishesCommandForNode(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	dir := t.TempDir()
+
+	// When
+	_, err := runDeploymentScript(t, dir, nil, `
+def deploy(ctx):
+    deployment.set_node("n11", access = {"kind": "command", "executable": "docker"})
+    deployment.set_command("container", "n11", ["c4", "connect"], tty = True)
+`)
+	// Then
+	if err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	info, err := config.ReadDeploymentInfo(config.NewDeploymentDir(dir))
+	if err != nil {
+		t.Fatalf("read deployment info: %v", err)
+	}
+	command := info.Commands["container"]
+	if command.Node != "n11" || !slices.Equal(command.Argv, []string{"c4", "connect"}) ||
+		!command.Tty {
+		t.Fatalf("container command = %+v, want the published command", command)
+	}
+}
+
 func TestSecretsReadsSecretsAfterUpdate(t *testing.T) {
 	t.Parallel()
 
