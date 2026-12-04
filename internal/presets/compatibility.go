@@ -4,9 +4,13 @@
 package presets
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 )
+
+var ErrUnmetRequirement = errors.New("unmet preset requirement")
 
 // Compatibility declares directional preset-composition metadata.
 //
@@ -36,4 +40,36 @@ func normalizedCapabilities(values []string) []string {
 	slices.Sort(result)
 
 	return result
+}
+
+// CheckCompatibility requires every member's requirements to be provided by
+// the other members of the deployment.
+func CheckCompatibility(members []Member) error {
+	for index, member := range members {
+		if member.Manifest.Compatibility == nil {
+			continue
+		}
+
+		provided := map[string]bool{}
+		for other, candidate := range members {
+			if other == index || candidate.Manifest.Compatibility == nil {
+				continue
+			}
+			provides := candidate.Manifest.Compatibility.Provides
+			for _, capability := range normalizedCapabilities(provides) {
+				provided[capability] = true
+			}
+		}
+
+		for _, required := range normalizedCapabilities(member.Manifest.Compatibility.Requires) {
+			if !provided[required] {
+				return fmt.Errorf(
+					"%w: preset %q requires %q, which no other preset of the deployment provides",
+					ErrUnmetRequirement, member.Name, required,
+				)
+			}
+		}
+	}
+
+	return nil
 }
