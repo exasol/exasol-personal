@@ -38,6 +38,7 @@ func Launcher(env Env) starlark.StringDict {
 		"print":      starlark.NewBuiltin("print", mask.printBuiltin),
 		"deployment": deployment.value(),
 		"node":       nodeModule(commands, env.Deployment),
+		"tofu":       tofuModule(commands),
 		"resource":   starlark.NewBuiltin("resource", resolveResource),
 		"wait":       waitModule(),
 		"host": module("host", starlark.StringDict{

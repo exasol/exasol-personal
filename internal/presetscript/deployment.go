@@ -272,17 +272,26 @@ func decodeKwargs(thread *starlark.Thread, kwargs []starlark.Tuple, target any) 
 			return err
 		}
 	}
-	encoded, err := starlark.Call(thread, starlarkjson.Module.Members["encode"],
-		starlark.Tuple{fields}, nil)
+	encoded, err := encodeJSON(thread, fields)
 	if err != nil {
 		return err
 	}
 
-	text, _ := starlark.AsString(encoded)
-	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder := json.NewDecoder(strings.NewReader(encoded))
 	decoder.DisallowUnknownFields()
 
 	return decoder.Decode(target)
+}
+
+func encodeJSON(thread *starlark.Thread, value starlark.Value) (string, error) {
+	encoded, err := starlark.Call(thread, starlarkjson.Module.Members["encode"],
+		starlark.Tuple{value}, nil)
+	if err != nil {
+		return "", err
+	}
+	text, _ := starlark.AsString(encoded)
+
+	return text, nil
 }
 
 func toStarlark(thread *starlark.Thread, value any) (starlark.Value, error) {
