@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/exasol/exasol-personal/assets/resources"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
 )
 
@@ -113,7 +114,8 @@ type config struct {
 }
 
 func main() {
-	if err := run(context.Background(), os.Args[1:]); err != nil {
+	ctx := locking.NewContext(context.Background(), locking.NewOSLocker())
+	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
 	}

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localruntime"
@@ -47,83 +46,21 @@ type StatusOutput struct {
 	Error         string `json:"error,omitempty"`
 }
 
+// Status returns the current deployment status, including whether the
+// database accepts connections.
 func Status(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 ) (*StatusOutput, error) {
-	return statusWithGetter(ctx, deployment, GetStatusWithLock)
-}
-
-func StatusUnsafe(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-) (*StatusOutput, error) {
-	return statusWithGetter(ctx, deployment, GetStatus)
-}
-
-type statusGetter func(ctx context.Context,
-	deployment config.DeploymentDir,
-	checkConnection bool,
-) (*StatusOutput, error)
-
-func statusWithGetter(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	getStatus statusGetter,
-) (*StatusOutput, error) {
 	slog.Debug("reading deployment status")
 
-	status, err := getStatus(ctx, deployment, true)
+	status, err := GetStatus(ctx, deployment, true)
 	if err != nil || status == nil {
 		return nil, err
 	}
 	status.DeploymentDir = deployment.Root()
 
 	return status, nil
-}
-
-func GetStatusWithLock(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	checkConnection bool,
-) (*StatusOutput, error) {
-	var status *StatusOutput
-	err := withDeploymentSharedLock(ctx, deployment, func(deployment config.DeploymentDir) error {
-		var getErr error
-		status, getErr = GetStatus(ctx, deployment, checkConnection)
-
-		return getErr
-	})
-	if err != nil {
-		return statusFromLockError(err)
-	}
-
-	return status, nil
-}
-
-func statusFromLockError(err error) (*StatusOutput, error) {
-	if errors.Is(err, os.ErrNotExist) {
-		return notInitializedStatus(), nil
-	}
-	if errors.Is(err, ErrDeploymentDirectoryLocked) {
-		return operationInProgressStatus(deploymentLockMessage(err)), nil
-	}
-	if errors.Is(err, context.Canceled) {
-		return nil, err
-	}
-
-	return nil, err
-}
-
-func operationInProgressStatus(lockMessage string) *StatusOutput {
-	if lockMessage == "" {
-		lockMessage = lockUnavailableMessage
-	}
-
-	return &StatusOutput{
-		Status:  StatusOperationInProgress,
-		Message: lockMessage,
-	}
 }
 
 // GetStatus returns the current deployment status.

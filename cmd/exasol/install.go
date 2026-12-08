@@ -8,6 +8,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/spf13/cobra"
 )
@@ -57,6 +58,8 @@ func init() {
 	registerInitFlags(installCmd, commonFlags)
 	registerDeploymentDirFlag(installCmd, commonFlags)
 	registerVerboseFlag(installCmd, commonFlags)
+	requireDeploymentLock(installCmd, locking.Exclusive)
+	createDeploymentDirBeforeLock(installCmd)
 	rootCmd.AddCommand(installCmd)
 }
 

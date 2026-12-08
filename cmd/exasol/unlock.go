@@ -4,18 +4,22 @@
 package main
 
 import (
-	"github.com/exasol/exasol-personal/internal/directorymutex"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
-const unlockCmdShortDesc = `Unlock a deployment.`
+const unlockCmdShortDesc = `Clear a deployment lock of an older launcher version`
 
-const unlockCmdLongDesc = statusCmdShortDesc + `
+const unlockCmdLongDesc = unlockCmdShortDesc + `.
 
-	The lock file will be removed.
+The launcher's own deployment locks end when the launcher exits. Older launcher
+versions lock a deployment with a lock file in the deployment directory, which stays
+behind when such a launcher crashes or is killed. This command removes that lock file
+and reports whether it removed one. It fails while a launcher of this version uses
+the deployment.
 
-	The lock file prevents multiple instances of the exasol launcher running simultaneously.
-	Unlocking the directory may cause inconsistent file states in the deployment directory.
+This command cannot detect whether an older launcher version is still running. Run
+it only when no older launcher version uses the deployment.
 `
 
 var unlockCmd = &cobra.Command{
@@ -25,12 +29,20 @@ var unlockCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		cmd.SilenceUsage = true
-		mutex, err := directorymutex.New(commonFlags.Deployment().Root())
+		removed, err := locking.FromContext(cmd.Context()).
+			ClearOlderVersionLocks(commonFlags.Deployment().Root())
 		if err != nil {
 			return err
 		}
+		if removed {
+			addTerminalNotice("Removed the deployment lock of an older launcher version.")
+		} else {
+			addTerminalNotice(
+				"There was no deployment lock of an older launcher version to remove.",
+			)
+		}
 
-		return mutex.ClearLock()
+		return nil
 	},
 }
 
@@ -39,5 +51,7 @@ func init() {
 	requireDefaultDeploymentCompatibility(unlockCmd)
 	requireInitializedDeploymentDir(unlockCmd)
 	registerDeploymentDirFlag(unlockCmd, commonFlags)
+	// It takes the deployment's exclusive lock itself, without waiting.
+	requireNoDeploymentLock(unlockCmd)
 	diagCmd.AddCommand(unlockCmd)
 }

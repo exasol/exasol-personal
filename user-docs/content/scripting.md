@@ -43,7 +43,7 @@ fi
 | --- | --- |
 | `not_initialized` | The selected deployment directory has not been initialized. |
 | `initialized` | Configuration exists and is ready to deploy. |
-| `operation_in_progress` | Another deployment operation holds the deployment lock. |
+| `operation_in_progress` | Another launcher command is changing the deployment, or an operation did not finish; `message` says which. |
 | `interrupted` | A deployment operation was interrupted before completion. |
 | `stopped` | The deployment exists but its database is stopped. |
 | `running` | The deployment infrastructure is running; database readiness was not established. |

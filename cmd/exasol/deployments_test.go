@@ -21,7 +21,7 @@ func TestListDeploymentDirectories_EmptyWhenRootMissing(t *testing.T) {
 	setTestHome(t, home)
 	t.Chdir(t.TempDir())
 
-	entries, err := listDeploymentDirectories(context.Background())
+	entries, err := listDeploymentDirectories(withTestLocker(context.Background()))
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestListDeploymentDirectories_MergesLegacyAndNewLocations(t *testing.T) {
 	writeTestMarker(t, filepath.Join(legacyRoot, "file"))
 
 	// When: managed deployment directories are listed.
-	entries, err := listDeploymentDirectories(context.Background())
+	entries, err := listDeploymentDirectories(withTestLocker(context.Background()))
 	// Then: names are sorted and each path follows managed location preference.
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestListDeploymentDirectories_SortsAlphabeticallyAndIgnoresNonDirectories(t
 	mkdirTest(t, filepath.Join(deploymentsRoot, "prod-aws"))
 	writeTestMarker(t, filepath.Join(deploymentsRoot, "not-a-directory"))
 
-	entries, err := listDeploymentDirectories(context.Background())
+	entries, err := listDeploymentDirectories(withTestLocker(context.Background()))
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestListDeploymentDirectories_ReportsNotInitializedForUnrecognizedDirectory
 	}
 	mkdirTest(t, filepath.Join(deploymentsRoot, "empty"))
 
-	entries, err := listDeploymentDirectories(context.Background())
+	entries, err := listDeploymentDirectories(withTestLocker(context.Background()))
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestListDeploymentDirectories_ReportsNotInitializedForLegacyMarkerOnlyDirec
 	// A directory recognized only via the legacy .workflowState.json marker
 	// (no modern state file) has no lifecycle state for deploy.GetStatus to
 	// read, so it is reported as not_initialized.
-	entries, err := listDeploymentDirectories(context.Background())
+	entries, err := listDeploymentDirectories(withTestLocker(context.Background()))
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestListDeploymentDirectories_ReportsUnparseableStateFileAsNotInitialized(t
 	mkdirTest(t, corruptDir)
 	writeTestMarker(t, filepath.Join(corruptDir, config.ExasolPersonalStateFileName))
 
-	entries, err := listDeploymentDirectories(context.Background())
+	entries, err := listDeploymentDirectories(withTestLocker(context.Background()))
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestListDeploymentDirectories_ReportsCanonicalStatusAndPresetIdentity(t *te
 		return &deploy.StatusOutput{Status: deploy.StatusDatabaseReady}, nil
 	})
 
-	entries, err := listDeploymentDirectories(context.Background())
+	entries, err := listDeploymentDirectories(withTestLocker(context.Background()))
 	if err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestListDeploymentDirectories_ResolvesStatusesConcurrently(t *testing.T) {
 
 	result := make(chan error, 1)
 	go func() {
-		_, err := listDeploymentDirectories(context.Background())
+		_, err := listDeploymentDirectories(withTestLocker(context.Background()))
 		result <- err
 	}()
 
@@ -274,7 +274,7 @@ func TestListDeploymentDirectories_StopsWaitingAtParentDeadline(t *testing.T) {
 		return nil, ctx.Err()
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	ctx, cancel := context.WithTimeout(withTestLocker(context.Background()), 20*time.Millisecond)
 	defer cancel()
 	started := time.Now()
 

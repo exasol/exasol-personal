@@ -4,12 +4,13 @@
 package localinstall
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 )
 
 func TestPodmanInstallStart_MigratesLegacyOverlayDataAtomically(t *testing.T) {
@@ -22,7 +23,7 @@ func TestPodmanInstallStart_MigratesLegacyOverlayDataAtomically(t *testing.T) {
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "cp-source", "storage", "data"), "payload")
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected legacy overlay migration to succeed: %v", err)
@@ -66,7 +67,12 @@ func TestPodmanInstallStart_AdoptsAndMigratesLegacyNamedVolumeContainer(t *testi
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "cp-source", "exasol.conf"), "migrated")
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "cp-source", "storage", "data"), "payload")
 
-	if err := install.Start(context.Background(), nil, nil, startConfig); err != nil {
+	if err := install.Start(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		startConfig,
+	); err != nil {
 		t.Fatalf("expected legacy named-volume migration to succeed: %v", err)
 	}
 	commands := readCommandLog(t, fixture.logPath)
@@ -110,7 +116,7 @@ func TestPodmanInstallStart_AdoptsLegacyNamedContainerUsingPersistentData(t *tes
 	)
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected legacy container adoption to preserve mounted data: %v", err)
@@ -139,7 +145,7 @@ func TestPodmanInstallStart_RefusesToOverwritePopulatedMigrationDestination(t *t
 	writeTestFile(t, filepath.Join(startConfig.DataDir, "existing-data"), "keep")
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	// Then
 	if err == nil ||
@@ -168,7 +174,7 @@ func TestPodmanInstallStart_RetainsLegacyContainerWhenOverlayCopyFails(t *testin
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "fail"), "cp")
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "the stopped container was retained") ||
@@ -198,7 +204,7 @@ func TestPodmanInstallStart_RetainsStagedCopyWhenDestinationChanges(t *testing.T
 	)
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "became populated during migration") ||
@@ -231,7 +237,7 @@ func TestPodmanInstallStart_ReportsLegacyRemovalFailureAfterDataInstall(t *testi
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "fail"), "rm")
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "data is installed") ||
@@ -309,7 +315,7 @@ func TestPodmanInstallStart_TreatsTranslatedBindMountAsPersistent(t *testing.T) 
 	install.resolveImage = nil
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then the start succeeds rather than refusing to overwrite the data
 	if err != nil {
 		t.Fatalf("expected a translated bind mount to count as persistent: %v", err)
@@ -343,7 +349,7 @@ func TestPodmanInstallStart_MigratesVolumeBackedExaData(t *testing.T) {
 	)
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "cp-source", "exasol.conf"), "migrated")
 
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	if err != nil {
 		t.Fatalf("expected volume-backed data to migrate: %v", err)
 	}

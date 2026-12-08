@@ -4,6 +4,7 @@
 package runtimeartifacts
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -53,12 +54,12 @@ type diagnosticEntryResult struct {
 	missingFiles      []string
 }
 
-func (c *Cache) Diagnose() DiagnosticReport {
+func (c *Cache) Diagnose(ctx context.Context) DiagnosticReport {
 	report := DiagnosticReport{
 		CacheRoot:  c.root,
 		ConfigPath: c.configPath,
 		IndexPath:  c.IndexPath(),
-		Lock:       c.lockStatus(),
+		Lock:       c.lockStatus(ctx),
 	}
 
 	cfg, configExists, configErr := LoadCacheConfig(c.configPath)

@@ -1,7 +1,9 @@
 # Upgrade the launcher
 
 Stop your local deployments with `exasol stop` before upgrading, and start them with the new launcher
-afterwards. Upgrade the Exasol Launcher by running the installer again:
+afterwards. Close other launcher commands, such as `exasol shell`, first, and do not run the old and
+the new launcher at the same time: launchers of different releases do not always wait for each
+other. Upgrade the Exasol Launcher by running the installer again:
 
 ```bash
 curl https://downloads.exasol.com/exasol-personal/installer.sh | sh

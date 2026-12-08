@@ -3,18 +3,27 @@
 
 """Runtime-artifact cache CLI: list, clean, unlock, diag, locking, output (offline)."""
 
+import contextlib
+import http.server
 import json
+import subprocess
 import sys
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 from subprocess import CalledProcessError
+from typing import Final
 
 import pytest
 
 from tests.testcase_helpers import run_command
 
-from .helpers import env_with_home
+from .helpers import env_with_home, env_without_container_engines
 
 pytestmark = pytest.mark.openspec("runtime-artifact-cache")
+
+OLDER_VERSION_MARKER: Final = ".dirmutex.exclusive"
+HOLDER_TIMEOUT_SECONDS: Final = 60
 
 
 def test_cache_list_text_output(exasol_path: str) -> None:
@@ -62,13 +71,138 @@ def test_cache_clean_reports_mode_summary(exasol_path: str, mode: str) -> None:
     assert "mode:" in output.lower()
 
 
-def test_cache_unlock_reports_cleared(exasol_path: str) -> None:
-    # When the cache lock is cleared
-    result = run_command([exasol_path, "cache", "unlock"])
+def _cache_root(exasol_path: str, home: Path) -> Path:
+    report = run_command(
+        [exasol_path, "diag", "cache"], env=env_without_container_engines(home)
+    )
+    prefix = "Cache root: "
+    line = next(line for line in report.stdout.splitlines() if line.startswith(prefix))
+    return Path(line.removeprefix(prefix))
 
-    # Then it confirms the lock was cleared. The confirmation is terminal-notice
-    # output on stderr, so stdout stays free for primary output.
-    assert "Runtime artifact cache lock cleared." in result.stderr
+
+def _cache_unlock(exasol_path: str, home: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [exasol_path, "cache", "unlock"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=120,
+        env=env_without_container_engines(home),
+    )
+
+
+def test_cache_unlock_removes_an_older_version_lock(
+    exasol_path: str, tmp_path: Path
+) -> None:
+    # Given a cache lock that an older launcher version left
+    home = tmp_path / "home"
+    cache_root = _cache_root(exasol_path, home)
+    cache_root.mkdir(parents=True, exist_ok=True)
+    marker = cache_root / OLDER_VERSION_MARKER
+    marker.touch()
+
+    # When the cache is unlocked
+    result = _cache_unlock(exasol_path, home)
+
+    # Then the lock is gone, which the launcher reports on stderr
+    assert result.returncode == 0, result.stderr
+    assert "Removed the runtime artifact cache lock" in result.stderr
+    assert result.stdout == ""
+    assert not marker.exists()
+    report = run_command(
+        [exasol_path, "diag", "cache"], env=env_without_container_engines(home)
+    )
+    assert "Lock status: unlocked" in report.stdout
+
+
+def test_cache_unlock_reports_that_there_was_no_lock(
+    exasol_path: str, tmp_path: Path
+) -> None:
+    # Given a cache without a lock of an older launcher version
+    home = tmp_path / "home"
+
+    # When the cache is unlocked
+    result = _cache_unlock(exasol_path, home)
+
+    # Then the launcher reports on stderr that there was nothing to remove
+    assert result.returncode == 0, result.stderr
+    assert "There was no runtime artifact cache lock" in result.stderr
+
+
+class _StalledDownload(http.server.BaseHTTPRequestHandler):
+    """Answer a download with headers only, then keep the connection open."""
+
+    requested: threading.Event
+    release: threading.Event
+
+    def do_HEAD(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", "1000000")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        self.do_HEAD()
+        self.wfile.flush()
+        self.requested.set()
+        self.release.wait(timeout=HOLDER_TIMEOUT_SECONDS)
+
+    def log_message(self, *_args: object) -> None:
+        pass
+
+
+@contextlib.contextmanager
+def _stalled_download_server() -> Iterator[tuple[str, threading.Event]]:
+    requested = threading.Event()
+    release = threading.Event()
+    handler = type(
+        "Handler", (_StalledDownload,), {"requested": requested, "release": release}
+    )
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", requested
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+
+
+def test_cache_unlock_fails_while_this_version_uses_the_cache(
+    exasol_path: str, tmp_path: Path
+) -> None:
+    # Given an init that downloads its preset into the cache
+    home = tmp_path / "home"
+    with _stalled_download_server() as (base_url, requested):
+        init = subprocess.Popen(
+            [
+                exasol_path,
+                "init",
+                f"{base_url}/preset.tar.gz",
+                "--deployment-dir",
+                str(tmp_path / "deployment"),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env_without_container_engines(home),
+        )
+        try:
+            assert requested.wait(timeout=HOLDER_TIMEOUT_SECONDS), (
+                "init did not download"
+            )
+
+            # When the cache is unlocked
+            result = _cache_unlock(exasol_path, home)
+        finally:
+            init.kill()
+            init.wait()
+
+    # Then it fails with an in-use error naming the init
+    assert result.returncode != 0
+    assert "runtime artifact cache" in result.stderr
+    assert "is in use by `exasol init`" in result.stderr
+    assert f"process {init.pid}" in result.stderr
 
 
 def test_diag_cache_reports_status_fields(exasol_path: str) -> None:

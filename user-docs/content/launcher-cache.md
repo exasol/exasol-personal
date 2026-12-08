@@ -35,5 +35,23 @@ exasol cache clean --partial-downloads --dry-run
 exasol cache clean --partial-downloads
 ```
 
-The launcher downloads a removed artifact again when it is next required. Do not clear cache locks
-while another launcher process might be running.
+The launcher downloads a removed artifact again when it is next required.
+
+## Cache in use
+
+Launcher commands use the cache one at a time. A command that needs the cache while another
+launcher command downloads into it waits up to five minutes, then fails with an error that names
+the command using the cache, with its process ID and start time. A launcher command releases the
+cache when its process ends, also after a crash or a forced termination.
+
+If the error names a lock file such as `.dirmutex.exclusive` in the cache directory, a launcher of
+an earlier release uses the cache or was terminated while using it. Confirm that no launcher of an
+earlier release is running, then remove its lock:
+
+```bash
+exasol cache unlock
+```
+
+The command removes only locks of earlier launcher releases and reports whether it removed one. It
+fails while a launcher command of the current release uses the cache, but it cannot detect whether
+a launcher of an earlier release is still running.

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/exasol/exasol-personal/assets/resources"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
 	"github.com/exasol/exasol-personal/internal/util"
 	"gopkg.in/yaml.v3"
@@ -49,7 +50,9 @@ func (s *stringListFlag) Set(value string) error {
 }
 
 func main() {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(
+		locking.NewContext(context.Background(), locking.NewOSLocker()), 20*time.Minute,
+	)
 	defer cancel()
 
 	assetsInfraDir := flag.String("infra-assets-dir", "./assets/infrastructure", "Path to the infrastructure assets root directory")

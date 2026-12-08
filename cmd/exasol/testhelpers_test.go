@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 )
 
@@ -20,6 +21,12 @@ func testManagerContext(t *testing.T) context.Context {
 	t.Helper()
 
 	return runtimeartifactstest.NewContext(t)
+}
+
+// withTestLocker attaches an operating system locker, which keeps its lock
+// files below the home directory that the test selected.
+func withTestLocker(ctx context.Context) context.Context {
+	return locking.NewContext(ctx, locking.NewOSLocker())
 }
 
 // Initialized is the state a deployment returns to after `exasol destroy`.

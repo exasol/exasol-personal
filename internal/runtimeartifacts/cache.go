@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/exasol/exasol-personal/internal/directorymutex"
 	"github.com/exasol/exasol-personal/internal/launcherpaths"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -32,10 +32,7 @@ const (
 	integrityStatusReadError = "read_error"
 )
 
-var (
-	ErrInvalidCacheConfig = errors.New("invalid runtime artifact cache configuration")
-	ErrCacheLocked        = errors.New("runtime artifact cache is locked")
-)
+var ErrInvalidCacheConfig = errors.New("invalid runtime artifact cache configuration")
 
 type clocker interface {
 	Now() time.Time
@@ -94,13 +91,14 @@ type CleanSummary struct {
 	Entries        []CacheEntryInfo `json:"entries"`
 }
 
+// CacheLockStatus reports whether launchers of this version hold the cache,
+// with Holders, or an older launcher version left its lock, at MarkerPath.
 type CacheLockStatus struct {
-	CacheExists bool   `json:"cacheExists"`
-	Locked      bool   `json:"locked"`
-	Mode        string `json:"mode,omitempty"`
-	SharedCount int    `json:"sharedCount,omitempty"`
-	MarkerPath  string `json:"markerPath,omitempty"`
-	Error       string `json:"error,omitempty"`
+	CacheExists bool             `json:"cacheExists"`
+	Locked      bool             `json:"locked"`
+	Holders     []locking.Holder `json:"holders,omitempty"`
+	MarkerPath  string           `json:"markerPath,omitempty"`
+	Error       string           `json:"error,omitempty"`
 }
 
 type cleanupPlan struct {
@@ -253,8 +251,19 @@ func (c *Cache) Clean(ctx context.Context, opts CleanOptions) (CleanSummary, err
 	return summary, err
 }
 
-func (c *Cache) Unlock() error {
-	return c.clearLock()
+// ClearOlderVersionLocks removes the cache lock that an older launcher
+// version left and reports whether it removed one. It fails with an in-use
+// error while a launcher of this version uses the cache.
+func (c *Cache) ClearOlderVersionLocks(ctx context.Context) (bool, error) {
+	removed, err := locking.FromContext(ctx).ClearOlderVersionLocks(c.root)
+	if _, missing := errors.AsType[*locking.MissingDirectoryError](err); missing {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("runtime artifact cache: %w", err)
+	}
+
+	return removed, nil
 }
 
 //nolint:revive // dryRun mirrors the command-level --dry-run flag.
@@ -496,9 +505,8 @@ func (c *Cache) planPartialDownloadCleanup() (partialDownloadPlan, error) {
 	return plan, nil
 }
 
-// wipeCacheContents removes cache contents, including unindexed files, while
-// preserving lock state for the running operation and resetting artifact
-// metadata.
+// wipeCacheContents removes cache contents, including unindexed files, and
+// resets artifact metadata.
 func (c *Cache) wipeCacheContents(index *cacheIndex) error {
 	entries, err := os.ReadDir(c.root)
 	if err != nil {
@@ -511,9 +519,6 @@ func (c *Cache) wipeCacheContents(index *cacheIndex) error {
 	}
 
 	for _, entry := range entries {
-		if directorymutex.IsMarkerName(entry.Name()) {
-			continue
-		}
 		if err := os.RemoveAll(filepath.Join(c.root, entry.Name())); err != nil {
 			return err
 		}

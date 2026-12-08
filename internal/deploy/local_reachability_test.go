@@ -5,7 +5,6 @@ package deploy
 
 import (
 	"archive/zip"
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 )
 
 // testRunnerExecutableMode is a named constant rather than an inline literal
@@ -65,7 +65,7 @@ func TestClassifyLocalReachability_AllPortsBlocked(t *testing.T) {
 	manager := writeFakeCombinedRunner(t, fakeRunnerRunningStatus, blockedJSON)
 	localRuntime := localruntime.NewMacVMRuntime(deployment, manager)
 
-	err := classifyLocalReachability(context.Background(), localRuntime)
+	err := classifyLocalReachability(runtimeartifactstest.UnlockedContext(), localRuntime)
 	if err == nil {
 		t.Fatal("expected a reachability error when every port is blocked")
 	}
@@ -86,7 +86,10 @@ func TestClassifyLocalReachability_OnlyDatabasePortBlocked(t *testing.T) {
 	manager := writeFakeCombinedRunner(t, fakeRunnerRunningStatus, mixedJSON)
 	localRuntime := localruntime.NewMacVMRuntime(deployment, manager)
 
-	if err := classifyLocalReachability(context.Background(), localRuntime); err != nil {
+	if err := classifyLocalReachability(
+		runtimeartifactstest.UnlockedContext(),
+		localRuntime,
+	); err != nil {
 		t.Fatalf("expected no reachability error when at least one port is reachable, got %v", err)
 	}
 }
@@ -107,7 +110,10 @@ backend: tofu
 	// A nil manager is safe here: classifyLocalReachability short-circuits on
 	// isLocalDeployment before it would ever be dereferenced.
 	localRuntime := localruntime.NewMacVMRuntime(deployment, nil)
-	if err := classifyLocalReachability(context.Background(), localRuntime); err != nil {
+	if err := classifyLocalReachability(
+		runtimeartifactstest.UnlockedContext(),
+		localRuntime,
+	); err != nil {
 		t.Fatalf("expected no-op for non-local deployment, got %v", err)
 	}
 }
@@ -135,7 +141,10 @@ func TestClassifyLocalReachability_HealthCheckUnavailableIsNoop(t *testing.T) {
 	manager := newTestManagerForRunner(t, []byte(runnerScript))
 	localRuntime := localruntime.NewMacVMRuntime(deployment, manager)
 
-	if err := classifyLocalReachability(context.Background(), localRuntime); err != nil {
+	if err := classifyLocalReachability(
+		runtimeartifactstest.UnlockedContext(),
+		localRuntime,
+	); err != nil {
 		t.Fatalf("expected no-op when health-check is unavailable, got %v", err)
 	}
 }
@@ -156,7 +165,7 @@ func TestDiagnoseLocalFailurePreservesCausalError(t *testing.T) {
 
 	cause := errors.New("failed to remove Nano container exasol-db-649d54af: exit status 125")
 
-	err := diagnoseLocalFailure(context.Background(), localRuntime, cause)
+	err := diagnoseLocalFailure(runtimeartifactstest.UnlockedContext(), localRuntime, cause)
 	if err == nil {
 		t.Fatal("expected a diagnosis for a failure with every port blocked")
 	}
@@ -189,7 +198,7 @@ func TestDiagnoseLocalFailureReturnsCauseUnchangedWhenReachable(t *testing.T) {
 
 	cause := errors.New("podman run failed")
 
-	err := diagnoseLocalFailure(context.Background(), localRuntime, cause)
+	err := diagnoseLocalFailure(runtimeartifactstest.UnlockedContext(), localRuntime, cause)
 	if !errors.Is(err, cause) {
 		t.Fatalf("expected the causal error, got %v", err)
 	}
@@ -214,7 +223,7 @@ func TestDiagnoseLocalFailureSkipsGuidanceWhenRuntimeNotRunning(t *testing.T) {
 
 	cause := errors.New("failed to remove Nano container exasol-db-649d54af: exit status 125")
 
-	err := diagnoseLocalFailure(context.Background(), localRuntime, cause)
+	err := diagnoseLocalFailure(runtimeartifactstest.UnlockedContext(), localRuntime, cause)
 	if !errors.Is(err, cause) {
 		t.Fatalf("expected the causal error, got %v", err)
 	}

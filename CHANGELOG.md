@@ -14,7 +14,54 @@ Notable user-facing changes to Exasol Personal are documented here.
   A sidecar enabled from an earlier catalog template adopts a newer one after
   `exasol sidecar disable <name> --remove` and `exasol sidecar enable <name>`.
 
+- The global option `--no-lock`, or the environment variable `EXASOL_LAUNCHER_NO_LOCK` set to `1`
+  or `true`, runs a launcher command without waiting for or taking deployment, runtime cache, or
+  startup migration locks, and prints a warning on stderr. It is a workaround for machines where
+  the launcher finds no local folder with file lock support, such as a container with the home
+  directory on NFS, while no other launcher command uses the deployment. Launcher commands that run
+  at the same time can then corrupt the deployment state.
+
+  ```console
+  $ exasol status --no-lock
+  Warning: --no-lock is set, so this command runs without launcher locks. Launcher commands that run at the same time can corrupt the deployment state.
+  ```
+
+### Changed
+
+- A launcher command that changes a deployment holds it for the whole command, and a command that
+  cannot use a deployment because another launcher command uses it fails with an error that names
+  that command, its process ID, and its start time. `exasol start` and `exasol stop` print this
+  message as a warning and exit successfully without changing the deployment, and `exasol info`,
+  `exasol status`, and `exasol deployments list` report such a deployment as
+  `operation_in_progress`.
+
+  Example output of `exasol deploy` while `exasol shell host` runs:
+
+  ```text
+  Error: /home/user/.exasol/launcher/deployments/default is in use by `exasol shell host` (process 4711, started 2026-12-08 09:15:02). Wait for it to finish or stop it, then try again.
+  ```
+
+- A launcher command that waits too long for the runtime artifact cache fails with an error that
+  names each launcher command using the cache, with its process ID and start time, and
+  `exasol diag cache` names them in its lock status.
+
+- `exasol diag unlock` and `exasol cache unlock` remove only locks left by earlier launcher
+  releases and report on stderr whether they removed one. They fail with an in-use error while a
+  launcher command of this release uses the deployment or the cache, and they cannot detect
+  whether a launcher of an earlier release still runs.
+
+  ```console
+  $ exasol diag unlock
+  There was no deployment lock of an older launcher version to remove.
+  ```
+
 ### Fixed
+
+- A launcher command that crashed or was killed no longer leaves its deployment or the runtime
+  artifact cache locked until `exasol diag unlock` or `exasol cache unlock` runs. A launcher's hold
+  on a deployment or the cache ends with its process, and launcher commands no longer write lock
+  files into deployment directories, the cache, or other directories selected with
+  `--deployment-dir`.
 
 - On macOS, a sidecar whose host port is already in use no longer leaves the other sidecars
   without host endpoints. Only that sidecar fails, with the port conflict and the
@@ -23,9 +70,17 @@ Notable user-facing changes to Exasol Personal are documented here.
 - A sidecar's definition label, which container inspection shows, no longer contains a hash
   derived from the database password.
 
-- Launcher commands started at the same time no longer leave a deployment locked after one of
-  them moves it from its legacy location, which previously warned to clear the lock with
-  `exasol diag unlock`.
+- Launcher commands started at the same time after an upgrade move deployments from their legacy
+  location one after the other, and a command that waits for another command's move says so on
+  stderr. They no longer leave a moved deployment locked or keep a deployment at its legacy
+  location because the other command was moving it.
+
+### Breaking Changes
+
+- Launchers of this release and of earlier releases do not wait for each other, so do not run them
+  at the same time. Commands of this release report a deployment or the runtime artifact cache
+  that an earlier release locked as in use, naming the lock file and the unlock command that
+  removes it, such as `exasol diag unlock -d dev` for a deployment selected with `-d dev`.
 
 ## 2.5.0 - 2026-11-18
 

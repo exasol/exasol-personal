@@ -15,8 +15,10 @@ import (
 	"github.com/exasol/exasol-personal/internal/approval"
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
 	"github.com/exasol/exasol-personal/internal/util"
+	"github.com/exasol/exasol-personal/internal/version_check"
 	"github.com/lmittmann/tint"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -77,6 +79,7 @@ var ErrInvalidLogLevel = errors.New("invalid log level")
 // register against a throwaway command tree instead of the shared globals.
 type RootFlags struct {
 	AutoApprove bool
+	NoLock      bool
 }
 
 var rootOpts = &RootFlags{}
@@ -84,6 +87,10 @@ var rootOpts = &RootFlags{}
 // Set only after shared pre-run succeeds, so help and rejected commands cannot
 // trigger the post-success automatic update check.
 var postSuccessVersionCheckCommand *cobra.Command
+
+const versionCheckLockTimeout = 250 * time.Millisecond
+
+var silentVersionCheck = deploy.PerformSilentVersionCheck
 
 // ApprovalMode resolves the flag together with terminal availability, so each
 // command can respond to "nobody can be asked" on its own terms rather than
@@ -140,6 +147,9 @@ var rootCmd = &cobra.Command{
 		// that declare it via annotations.
 		err := enforceDeploymentDirectoryCompatibility(cmd, deployment)
 		if err != nil {
+			return err
+		}
+		if err := acquireDeploymentLock(cmd, deployment); err != nil {
 			return err
 		}
 
@@ -201,6 +211,7 @@ func Execute() error {
 	postSuccessVersionCheckCommand = nil
 	registerLogLevelFlag(rootCmd, commonFlags)
 	registerAutoApproveFlag(rootCmd, rootOpts)
+	registerNoLockFlag(rootCmd, rootOpts)
 
 	// One resource manager for the whole process, attached to the root
 	// context so every command reaches it via cmd.Context() instead of each
@@ -210,6 +221,15 @@ func Execute() error {
 		return err
 	}
 	ctx := runtimeartifacts.NewContext(context.Background(), manager)
+	locker := selectLocker(
+		noLockSource(rootCmd, os.Args[1:], os.LookupEnv), rootCmd.ErrOrStderr(),
+	)
+	// Migration and flag preparation lock before Cobra parses the arguments,
+	// so other launchers see the command found in the raw arguments.
+	if cmd, _, err := rootCmd.Find(os.Args[1:]); err == nil {
+		locker.SetCommand(cmd.CommandPath())
+	}
+	ctx = locking.NewContext(ctx, locker)
 
 	// Flag pre-registration below reads an existing deployment's manifest, so
 	// migration has to finish first or the first run after upgrading resolves
@@ -258,7 +278,10 @@ func Execute() error {
 	addHelpFlag(rootCmd)
 
 	err = rootCmd.ExecuteContext(ctx)
-	maybeAddVersionUpdateHint(postSuccessVersionCheckCommand, commonFlags.Deployment(), err)
+	if errors.Is(err, errSkippedWhileInUse) {
+		err = nil
+	}
+	finishDeploymentCommand(postSuccessVersionCheckCommand, commonFlags.Deployment(), err)
 	runDeploymentLogCleanup()
 	printTerminalNoticesAndOutputs()
 	if err == nil {
@@ -266,6 +289,22 @@ func Execute() error {
 	}
 
 	return err
+}
+
+// finishDeploymentCommand removes the deployment directory that a failed
+// command created and releases the command's deployment lock before the
+// version check, which locks the deployment on its own.
+func finishDeploymentCommand(
+	cmd *cobra.Command,
+	deployment config.DeploymentDir,
+	commandErr error,
+) {
+	if commandErr != nil {
+		removeCreatedDeploymentDir()
+	}
+	createdDeploymentDirs = nil
+	releaseDeploymentLock()
+	maybeAddVersionUpdateHint(cmd, deployment, commandErr)
 }
 
 func maybeAddVersionUpdateHint(
@@ -286,11 +325,7 @@ func maybeAddVersionUpdateHint(
 		return
 	}
 
-	result, err := deploy.PerformSilentVersionCheck(
-		cmd.Context(),
-		deployment,
-		CurrentLauncherVersion,
-	)
+	result, err := silentVersionCheckWithLock(cmd.Context(), deployment)
 	if err != nil {
 		slog.Debug("launcher version update check failed", "error", err)
 		return
@@ -304,4 +339,25 @@ func maybeAddVersionUpdateHint(
 			"Run `exasol version --latest` for more details.",
 		result.LatestVersion,
 	))
+}
+
+// silentVersionCheckWithLock runs the version check, which records its time
+// in the deployment state, only if no other launcher command uses the
+// deployment.
+func silentVersionCheckWithLock(
+	ctx context.Context,
+	deployment config.DeploymentDir,
+) (version_check.SilentVersionCheckResult, error) {
+	lockCtx, cancel := context.WithTimeout(ctx, versionCheckLockTimeout)
+	defer cancel()
+
+	var result version_check.SilentVersionCheckResult
+	err := locking.With(lockCtx, deployment.Root(), locking.Exclusive, func() error {
+		var checkErr error
+		result, checkErr = silentVersionCheck(ctx, deployment, CurrentLauncherVersion)
+
+		return checkErr
+	})
+
+	return result, err
 }

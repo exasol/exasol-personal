@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/directorymutex"
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
 	"github.com/exasol/exasol-personal/internal/sidecar"
@@ -315,27 +314,15 @@ func materializeTestSidecar(
 	catalog sidecar.Resolver,
 ) {
 	t.Helper()
-	err := withDeploymentExclusiveLock(
-		context.Background(),
-		deployment,
-		func(directory config.DeploymentDir) error {
-			document, err := config.ReadSidecars(directory)
-			if err != nil {
-				return err
-			}
-			if containsSidecar(document, "example") {
-				return nil
-			}
-			entry, err := catalog.Resolve("example", goruntime.GOARCH)
-			if err != nil {
-				return err
-			}
-			document.Sidecars["example"] = entry.Definition
-
-			return config.WriteSidecars(directory, document)
-		},
-	)
+	document, err := config.ReadSidecars(deployment)
 	require.NoError(t, err)
+	if containsSidecar(document, "example") {
+		return
+	}
+	entry, err := catalog.Resolve("example", goruntime.GOARCH)
+	require.NoError(t, err)
+	document.Sidecars["example"] = entry.Definition
+	require.NoError(t, config.WriteSidecars(deployment, document))
 }
 
 // A saved entry is rewritten rather than edited, because a map value cannot be
@@ -1026,20 +1013,6 @@ func TestSidecarStatusRefreshesRecordedFailures(t *testing.T) {
 			require.Empty(t, runtime.removals())
 		})
 	}
-}
-
-func TestSidecarStatusRequiresExclusiveLock(t *testing.T) {
-	t.Parallel()
-	// Given
-	deployment := config.NewDeploymentDir(t.TempDir())
-	mutex, err := directorymutex.New(deployment.Root())
-	require.NoError(t, err)
-	require.NoError(t, mutex.AcquireShared(t.Context()))
-	t.Cleanup(func() { _ = mutex.ReleaseShared(context.Background()) })
-	// When
-	_, err = GetSidecarStatus(t.Context(), deployment, "example")
-	// Then
-	require.EqualError(t, err, lockUnavailableMessage)
 }
 
 func TestSidecarDisableUsesEditedNames(t *testing.T) {

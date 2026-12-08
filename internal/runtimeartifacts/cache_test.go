@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/exasol/exasol-personal/internal/directorymutex"
+	"github.com/exasol/exasol-personal/internal/locking"
 )
 
 type testClock struct {
@@ -174,7 +174,7 @@ func TestCacheCleanRemovesStaleEntriesAndKeepsRecentEntries(t *testing.T) {
 	)
 	writeTestIndex(t, cache, index)
 
-	summary, err := cache.Clean(context.Background(), CleanOptions{})
+	summary, err := cache.Clean(unlockedContext(t), CleanOptions{})
 	if err != nil {
 		t.Fatalf("expected clean to succeed, got %v", err)
 	}
@@ -218,7 +218,7 @@ func TestCacheCleanDryRunDoesNotMutateFilesOrMetadata(t *testing.T) {
 	)
 	writeTestIndex(t, cache, index)
 
-	summary, err := cache.Clean(context.Background(), CleanOptions{DryRun: true})
+	summary, err := cache.Clean(unlockedContext(t), CleanOptions{DryRun: true})
 	if err != nil {
 		t.Fatalf("expected dry-run clean to succeed, got %v", err)
 	}
@@ -250,7 +250,7 @@ func TestCacheCleanInvalidRemovesChecksumMismatches(t *testing.T) {
 	bad := seedCacheEntry(t, cache, &index, "bad", "bad", checksumString("expected"), testNow())
 	writeTestIndex(t, cache, index)
 
-	summary, err := cache.Clean(context.Background(), CleanOptions{Mode: CleanupModeInvalid})
+	summary, err := cache.Clean(unlockedContext(t), CleanOptions{Mode: CleanupModeInvalid})
 	if err != nil {
 		t.Fatalf("expected invalid clean to succeed, got %v", err)
 	}
@@ -308,7 +308,7 @@ func TestCacheCleanAllWipesCacheContentsAndResetsMetadata(t *testing.T) {
 		t.Fatalf("failed to write root-level unexpected content: %v", err)
 	}
 
-	summary, err := cache.Clean(context.Background(), CleanOptions{Mode: CleanupModeAll})
+	summary, err := cache.Clean(unlockedContext(t), CleanOptions{Mode: CleanupModeAll})
 	if err != nil {
 		t.Fatalf("expected full clean to succeed, got %v", err)
 	}
@@ -369,7 +369,7 @@ func TestCacheDiagnoseReportsChecksumMismatchAndUnexpectedPaths(t *testing.T) {
 		t.Fatalf("failed to write unexpected entry: %v", err)
 	}
 
-	report := cache.Diagnose()
+	report := cache.Diagnose(unlockedContext(t))
 
 	if report.ConfigError != "" || report.IndexError != "" {
 		t.Fatalf(
@@ -420,7 +420,7 @@ func TestCacheDiagnoseContinuesWhenOneEntryHasInvalidPath(t *testing.T) {
 	}
 	writeTestIndex(t, cache, index)
 
-	report := cache.Diagnose()
+	report := cache.Diagnose(unlockedContext(t))
 
 	if report.IndexError != "" {
 		t.Fatalf("expected diagnostics to continue past bad entry, got %q", report.IndexError)
@@ -440,62 +440,198 @@ func TestCacheDiagnoseContinuesWhenOneEntryHasInvalidPath(t *testing.T) {
 	}
 }
 
-func TestCacheLockStatusAndUnlockUseDirectoryMutex(t *testing.T) {
-	t.Parallel()
+// unlockedContext carries a locker that never locks, for tests that do not
+// coordinate launcher processes and must not create lock files below the
+// user's home directory.
+func unlockedContext(t *testing.T) context.Context {
+	t.Helper()
 
-	cache := newTestCache(t, testNow())
+	return locking.NewContext(t.Context(), locking.NewDisabledLocker())
+}
+
+// lockingContext carries an operating system locker, which keeps its lock
+// files below a temporary home directory.
+func lockingContext(t *testing.T) context.Context {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+
+	return locking.NewContext(t.Context(), locking.NewOSLocker())
+}
+
+func holdCache(t *testing.T, cache *Cache, command string) {
+	t.Helper()
+
 	if err := os.MkdirAll(cache.Root(), dirPerm); err != nil {
 		t.Fatalf("failed to create cache root: %v", err)
 	}
-	mutex, err := directorymutex.New(cache.Root())
+	holder := locking.NewOSLocker()
+	holder.SetCommand(command)
+	handle, err := holder.Lock(t.Context(), cache.Root(), locking.Exclusive)
 	if err != nil {
-		t.Fatalf("failed to create mutex: %v", err)
+		t.Fatalf("failed to lock the cache: %v", err)
 	}
-	if err := mutex.AcquireExclusive(context.Background()); err != nil {
-		t.Fatalf("failed to acquire mutex: %v", err)
+	t.Cleanup(func() { _ = handle.Release() })
+}
+
+func writeCacheMarker(t *testing.T, cache *Cache) string {
+	t.Helper()
+
+	if err := os.MkdirAll(cache.Root(), dirPerm); err != nil {
+		t.Fatalf("failed to create cache root: %v", err)
+	}
+	marker := filepath.Join(cache.Root(), ".dirmutex.exclusive")
+	if err := os.WriteFile(marker, nil, filePerm); err != nil {
+		t.Fatalf("failed to write marker: %v", err)
 	}
 
-	status := cache.lockStatus()
-	if !status.Locked || status.Mode != "exclusive" {
-		t.Fatalf("expected exclusive lock status, got %+v", status)
+	return marker
+}
+
+//nolint:paralleltest // sets HOME for the lock files.
+func TestCacheLockStatusNamesTheHoldersOfThisVersion(t *testing.T) {
+	// Given
+	ctx := lockingContext(t)
+	cache := newTestCache(t, testNow())
+	holdCache(t, cache, "exasol deploy")
+
+	// When
+	status := cache.lockStatus(ctx)
+
+	// Then
+	if !status.Locked || len(status.Holders) != 1 || status.Holders[0].Command != "exasol deploy" {
+		t.Fatalf("expected the cache held by `exasol deploy`, got %+v", status)
+	}
+}
+
+//nolint:paralleltest // sets HOME for the lock files.
+func TestCacheClearOlderVersionLocksRemovesTheMarker(t *testing.T) {
+	// Given
+	ctx := lockingContext(t)
+	cache := newTestCache(t, testNow())
+	marker := writeCacheMarker(t, cache)
+	status := cache.lockStatus(ctx)
+	if !status.Locked || status.MarkerPath != marker {
+		t.Fatalf("expected the marker in the lock status, got %+v", status)
 	}
 
-	if err := cache.Unlock(); err != nil {
-		t.Fatalf("expected unlock to clear marker, got %v", err)
+	// When
+	removed, err := cache.ClearOlderVersionLocks(ctx)
+
+	// Then
+	if err != nil || !removed {
+		t.Fatalf("expected the marker to be removed, got %t, %v", removed, err)
 	}
-	status = cache.lockStatus()
+	status = cache.lockStatus(ctx)
 	if status.Locked || status.Error != "" {
 		t.Fatalf("expected unlocked cache, got %+v", status)
 	}
 }
 
-func TestCacheLockContentionReturnsUserFacingError(t *testing.T) {
-	t.Parallel()
-
+//nolint:paralleltest // sets HOME for the lock files.
+func TestCacheClearOlderVersionLocksReportsAMissingCacheAsUnlocked(t *testing.T) {
+	// Given
+	ctx := lockingContext(t)
 	cache := newTestCache(t, testNow())
-	if err := os.MkdirAll(cache.Root(), dirPerm); err != nil {
-		t.Fatalf("failed to create cache root: %v", err)
-	}
-	mutex, err := directorymutex.New(cache.Root())
-	if err != nil {
-		t.Fatalf("failed to create mutex: %v", err)
-	}
-	if err := mutex.AcquireExclusive(context.Background()); err != nil {
-		t.Fatalf("failed to acquire mutex: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = mutex.ReleaseExclusive(context.Background())
-	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	// When
+	removed, err := cache.ClearOlderVersionLocks(ctx)
+
+	// Then
+	if err != nil || removed {
+		t.Fatalf("expected nothing to remove, got %t, %v", removed, err)
+	}
+	if _, statErr := os.Stat(cache.Root()); !os.IsNotExist(statErr) {
+		t.Fatalf("expected the cache root not to be created, got %v", statErr)
+	}
+}
+
+//nolint:paralleltest // sets HOME for the lock files.
+func TestCacheLockContentionNamesTheHolders(t *testing.T) {
+	// Given
+	ctx := lockingContext(t)
+	cache := newTestCache(t, testNow())
+	holdCache(t, cache, "exasol deploy")
+	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
 	defer cancel()
-	_, err = cache.Clean(ctx, CleanOptions{})
 
-	if !errors.Is(err, ErrCacheLocked) {
-		t.Fatalf("expected cache locked error, got %v", err)
+	// When
+	_, err := cache.Clean(waitCtx, CleanOptions{})
+
+	// Then
+	inUse, ok := errors.AsType[*locking.InUseError](err)
+	if !ok {
+		t.Fatalf("expected an in-use error, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "exasol cache unlock") {
-		t.Fatalf("expected user-facing unlock hint, got %v", err)
+	if len(inUse.Holders) != 1 || inUse.Holders[0].Command != "exasol deploy" {
+		t.Fatalf("expected `exasol deploy` as the holder, got %+v", inUse.Holders)
+	}
+	if !strings.HasPrefix(err.Error(), "runtime artifact cache: ") {
+		t.Fatalf("expected the error to name the cache, got %v", err)
+	}
+}
+
+//nolint:paralleltest // sets HOME for the lock files.
+func TestCacheLockOfAnOlderVersionNamesTheUnlockCommand(t *testing.T) {
+	// Given
+	ctx := lockingContext(t)
+	cache := newTestCache(t, testNow())
+	marker := writeCacheMarker(t, cache)
+	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+
+	// When
+	_, err := cache.List(waitCtx)
+
+	// Then
+	if _, ok := errors.AsType[*locking.OlderVersionError](err); !ok {
+		t.Fatalf("expected an older-version error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), marker) ||
+		!strings.Contains(err.Error(), "`exasol cache unlock`") {
+		t.Fatalf("expected the marker and unlock command, got %v", err)
+	}
+}
+
+//nolint:paralleltest // sets HOME for the lock files.
+func TestCacheMutationsAreSerialized(t *testing.T) {
+	// Given a cache operation in progress
+	ctx := lockingContext(t)
+	cache := newTestCache(t, testNow())
+	inside := make(chan struct{})
+	leave := make(chan struct{})
+	done := make(chan error)
+	go func() {
+		done <- cache.withExclusiveLock(ctx, func() error {
+			close(inside)
+			<-leave
+
+			return nil
+		})
+	}()
+	<-inside
+
+	// When another launcher's cache operation starts
+	other := locking.NewContext(t.Context(), locking.NewOSLocker())
+	entered := make(chan struct{})
+	go func() {
+		done <- cache.withExclusiveLock(other, func() error {
+			close(entered)
+
+			return nil
+		})
+	}()
+
+	// Then it proceeds only after the first one finished
+	select {
+	case <-entered:
+		t.Fatal("expected the second operation to wait")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(leave)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatalf("expected both operations to succeed, got %v", err)
+		}
 	}
 }
 

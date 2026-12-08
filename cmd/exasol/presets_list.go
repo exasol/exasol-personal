@@ -208,6 +208,7 @@ Use the '--json' option to print the output in JSON format.
 }
 
 func registerPresetsListCmd(parent *cobra.Command) {
+	requireNoDeploymentLock(presetsListCmd)
 	parent.AddCommand(presetsListCmd)
 
 	presetsListCmd.Flags().StringVarP(

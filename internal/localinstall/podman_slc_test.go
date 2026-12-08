@@ -4,12 +4,13 @@
 package localinstall
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 )
 
 func TestPodmanInstallStart_MaterializesAndMountsAvailableSLCs(t *testing.T) {
@@ -40,7 +41,7 @@ func TestPodmanInstallStart_MaterializesAndMountsAvailableSLCs(t *testing.T) {
 	install.slcStagingDir.HostPath = "/host-only/slc-packages"
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected custom import failure to leave Nano startable, got %v", err)
@@ -116,7 +117,7 @@ func TestPodmanInstallStart_OfficialSLCPullFailureIsFatal(t *testing.T) {
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "fail"), "pull")
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "failed to pull SLC image") {
@@ -139,7 +140,7 @@ func TestPodmanInstallStart_RewritesAuthoritativeEmptySLCStatus(t *testing.T) {
 	writeTestFile(t, fixture.slcStatusPath, `{"slc":[{"image":"stale","state":"present"}]}`)
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected empty SLC startup to succeed: %v", err)
@@ -206,7 +207,7 @@ func TestPodmanInstallStart_PrunesOnlyUnreferencedManagedSLCImages(t *testing.T)
 	)
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected pruning to remain nonfatal: %v", err)
@@ -266,7 +267,7 @@ func TestPodmanInstallStart_KeepsNormalizedReferencedSLCImages(t *testing.T) {
 	)
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected referenced image pruning to succeed: %v", err)
@@ -299,7 +300,7 @@ func TestPodmanInstallStart_SLCPruningFailuresAreNonfatal(t *testing.T) {
 	var outErr strings.Builder
 
 	// When
-	err := install.Start(context.Background(), nil, &outErr, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, &outErr, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected failed pruning to remain nonfatal: %v", err)

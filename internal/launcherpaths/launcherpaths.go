@@ -21,13 +21,14 @@ const (
 	deploymentsDirName       = "deployments"
 	defaultDeploymentDirName = "default"
 	historyDirName           = "history"
+	locksDirName             = "locks"
 	historyFileName          = "exasol_history"
 	resourceConfigFileName   = "resources.yaml"
 	resourceCacheDirName     = "resources"
 )
 
 func DeploymentsRootPath() (string, error) {
-	root, err := durableRootPath()
+	root, err := DurableRootPath()
 	if err != nil {
 		return "", err
 	}
@@ -53,12 +54,29 @@ func NamedDeploymentDirPath(name string) (string, error) {
 }
 
 func HistoryFilePath() (string, error) {
-	root, err := durableRootPath()
+	root, err := DurableRootPath()
 	if err != nil {
 		return "", err
 	}
 
 	return filepath.Join(root, historyDirName, historyFileName), nil
+}
+
+// LocksRootPath returns the folder for lock files when the durable root is on
+// a file system with reliable file locks.
+func LocksRootPath() (string, error) {
+	root, err := DurableRootPath()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(root, locksDirName), nil
+}
+
+// RuntimeLocksRootPath returns the folder for lock files below a per-user
+// runtime directory such as /run/user/<uid>.
+func RuntimeLocksRootPath(runtimeDir string) string {
+	return filepath.Join(launcherNamespaceRoot(runtimeDir), locksDirName)
 }
 
 func ResourceConfigFilePath() (string, error) {
@@ -91,9 +109,11 @@ func namespacedPath(baseDir func() (string, error), name string) (string, error)
 	return filepath.Join(launcherNamespaceRoot(base), name), nil
 }
 
-// Windows uses %LOCALAPPDATA% (os.UserCacheDir) because deployments hold
-// machine-bound state and %APPDATA% roams with the user profile.
-func durableRootPath() (string, error) {
+// DurableRootPath returns the launcher's root for launcher-managed state that
+// must survive, such as deployments. Windows uses %LOCALAPPDATA%
+// (os.UserCacheDir) because deployments hold machine-bound state and
+// %APPDATA% roams with the user profile.
+func DurableRootPath() (string, error) {
 	return durableRootPathForOS(runtime.GOOS)
 }
 

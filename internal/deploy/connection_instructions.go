@@ -35,18 +35,6 @@ func GetConnectionInstructionsText(
 	return RenderConnectionInstructionsText(report)
 }
 
-func getConnectionInstructionsTextUnsafe(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-) (string, error) {
-	report, err := getDeploymentInfoReportWithExistingLock(ctx, deployment)
-	if err != nil {
-		return "", err
-	}
-
-	return RenderConnectionInstructionsText(report)
-}
-
 func RenderConnectionInstructionsText(report *DeploymentInfoReport) (string, error) {
 	var output bytes.Buffer
 	if err := connectionInstructionsTemplate.Execute(&output, report); err != nil {

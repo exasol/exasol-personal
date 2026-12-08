@@ -21,26 +21,22 @@ func OpenHostShell(
 	selectedNode string,
 	command []string,
 ) error {
-	return withDeploymentSharedLock(ctx, deployment, func(deployment config.DeploymentDir) error {
-		backend, err := newDeploymentBackendForDeployment(ctx, deployment)
-		if err != nil {
-			return err
-		}
+	backend, err := newDeploymentBackendForDeployment(ctx, deployment)
+	if err != nil {
+		return err
+	}
 
-		return backend.OpenHostShell(ctx, selectedNode, command)
-	})
+	return backend.OpenHostShell(ctx, selectedNode, command)
 }
 
 // OpenCOSShell opens an interactive COS session via the access node (n11).
 func OpenCOSShell(ctx context.Context, deployment config.DeploymentDir) error {
-	return withDeploymentSharedLock(ctx, deployment, func(deployment config.DeploymentDir) error {
-		backend, err := newDeploymentBackendForDeployment(ctx, deployment)
-		if err != nil {
-			return err
-		}
+	backend, err := newDeploymentBackendForDeployment(ctx, deployment)
+	if err != nil {
+		return err
+	}
 
-		return backend.OpenCOSShell(ctx)
-	})
+	return backend.OpenCOSShell(ctx)
 }
 
 func sshRemoteForNodeUnsafe(

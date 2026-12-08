@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,12 +13,12 @@ import (
 	"path/filepath"
 	"slices"
 	"syscall"
+	"time"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/deploy"
-	"github.com/exasol/exasol-personal/internal/directorymutex"
 	"github.com/exasol/exasol-personal/internal/launcherpaths"
-	"github.com/exasol/exasol-personal/internal/util"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -26,31 +27,135 @@ const (
 	// Both legacy roots sit two levels below a launcher-owned .exasol
 	// directory: .exasol/personal/deployments and .exasol/personal/runtime-artifacts.
 	legacyDirDepth = 3
+	// Another launcher's migration checks whether each legacy deployment runs,
+	// which can query the container engine for a while.
+	migrationLockTimeout = 5 * time.Minute
 )
 
 var (
 	errDestinationExists       = errors.New("migration destination already exists")
 	errDeploymentNameCollision = errors.New("a deployment with the same name exists")
-	errMigrationInterrupted    = errors.New("migration interrupted")
 )
 
 var legacyDeploymentRunningFn = deploy.LocalDeploymentRunning
 
 // runStartupMigration runs on every start, so an item it warns about and
-// keeps at its legacy location moves on a later start.
+// keeps at its legacy location moves on a later start. Launchers check the
+// legacy items together under the shared migration lock and move them one
+// after the other under the exclusive one, so a kept item does not make
+// every start wait for the others.
 func runStartupMigration(ctx context.Context, out io.Writer) []pathMigrationDeferralError {
+	if !legacyItemsExist() {
+		return nil
+	}
+	notifyWait := onceMigrationWaitNotice(out)
+	var checkOutput bytes.Buffer
+	var deferred []pathMigrationDeferralError
+	movable := false
+	err := withMigrationLock(ctx, out, locking.Shared, notifyWait, func() {
+		deferred, movable = migrateLegacyItems(ctx, &checkOutput, true)
+	})
+	if err == nil && !movable {
+		_, _ = out.Write(checkOutput.Bytes())
+
+		return deferred
+	}
+	if err == nil {
+		err = withMigrationLock(ctx, out, locking.Exclusive, notifyWait, func() {
+			deferred, _ = migrateLegacyItems(ctx, out, false)
+		})
+	}
+	if err != nil {
+		warnMigration(out, fmt.Errorf("skipped the migration to the new launcher paths: %w", err))
+
+		return nil
+	}
+
+	return deferred
+}
+
+func onceMigrationWaitNotice(out io.Writer) func() {
+	notified := false
+
+	return func() {
+		if !notified {
+			notified = true
+			_, _ = fmt.Fprintln(out, "Waiting for another launcher to finish migrating "+
+				"launcher files to their new locations...")
+		}
+	}
+}
+
+// withMigrationLock runs function under the migration lock and reports only
+// a failure to take it; it warns about a failed release.
+func withMigrationLock(
+	ctx context.Context, out io.Writer, mode locking.Mode, notifyWait func(), function func(),
+) error {
+	root, err := launcherpaths.DurableRootPath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(root, migrationDirPerm); err != nil {
+		return err
+	}
+	lockCtx, cancel := context.WithTimeout(ctx, migrationLockTimeout)
+	defer cancel()
+	handle, err := locking.FromContext(ctx).Lock(lockCtx, root, mode, locking.OnWait(notifyWait))
+	if err != nil {
+		return err
+	}
+	function()
+	if err := handle.Release(); err != nil {
+		warnMigration(out, fmt.Errorf("release the migration lock: %w", err))
+	}
+
+	return nil
+}
+
+// legacyItemsExist only looks, so launchers that start together after the
+// migration do not wait for each other.
+func legacyItemsExist() bool {
+	for _, legacyPath := range []func() (string, error){
+		launcherpaths.LegacyResourceConfigFilePath,
+		launcherpaths.LegacyCacheRootPath,
+		launcherpaths.LegacyHistoryFilePath,
+	} {
+		path, err := legacyPath()
+		if err != nil {
+			return true
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return true
+		}
+	}
+	legacyRoot, err := launcherpaths.LegacyDeploymentsRootPath()
+	if err != nil {
+		return true
+	}
+	names, err := deploymentNames(legacyRoot)
+
+	return err != nil || len(names) > 0
+}
+
+// migrateLegacyItems also reports whether it changed anything. With checkOnly
+// it changes nothing and reports whether it would.
+func migrateLegacyItems(
+	ctx context.Context, out io.Writer, checkOnly bool,
+) ([]pathMigrationDeferralError, bool) {
 	changed := false
 	for _, step := range []func() (string, error){
 		moveLegacyFileStep(
 			"cache configuration",
 			launcherpaths.LegacyResourceConfigFilePath,
 			launcherpaths.ResourceConfigFilePath,
+			checkOnly,
 		),
-		deleteLegacyCache,
+		func() (string, error) { return deleteLegacyCache(checkOnly) },
 		moveLegacyFileStep(
 			"SQL history",
 			launcherpaths.LegacyHistoryFilePath,
 			launcherpaths.HistoryFilePath,
+			checkOnly,
 		),
 	} {
 		message, err := step()
@@ -62,14 +167,20 @@ func runStartupMigration(ctx context.Context, out io.Writer) []pathMigrationDefe
 			warnMigration(out, err)
 		}
 	}
-	deferred, movedDeployment := migrateLegacyDeployments(ctx, out)
+	// A check that already found an item to move leaves the deployments, whose
+	// running checks can query the container engine, to the move.
+	if checkOnly && changed {
+		return nil, true
+	}
+	deferred, movedDeployment := migrateLegacyDeployments(ctx, out, checkOnly)
+	changed = changed || movedDeployment
 	// Removal attempts disturb concurrent launchers on Windows, so only a start
 	// that moved something out of the legacy directories cleans them up.
-	if changed || movedDeployment {
+	if changed && !checkOnly {
 		removeEmptyLegacyDirs()
 	}
 
-	return deferred
+	return deferred, changed
 }
 
 func warnMigration(out io.Writer, err error) {
@@ -117,7 +228,7 @@ func isEmptyDir(path string) bool {
 
 // migrateLegacyDeployments also reports whether it moved any deployment.
 func migrateLegacyDeployments(
-	ctx context.Context, out io.Writer,
+	ctx context.Context, out io.Writer, checkOnly bool,
 ) ([]pathMigrationDeferralError, bool) {
 	legacyRoot, err := launcherpaths.LegacyDeploymentsRootPath()
 	if err != nil {
@@ -143,7 +254,9 @@ func migrateLegacyDeployments(
 	movedAny := false
 	for _, name := range names {
 		legacyPath := filepath.Join(legacyRoot, name)
-		moved, err := migrateLegacyDeployment(ctx, legacyPath, filepath.Join(newRoot, name))
+		moved, err := migrateLegacyDeployment(
+			ctx, legacyPath, filepath.Join(newRoot, name), checkOnly,
+		)
 		if pending, ok := errors.AsType[*pathMigrationDeferralError](err); ok {
 			deferred = append(deferred, *pending)
 			if pending.cause != nil {
@@ -176,9 +289,12 @@ func migrateLegacyDeployments(
 // renaming it under a running database or another launcher process leaves
 // that process working against the legacy path. It holds the deployment's
 // exclusive lock from the in-use checks through the rename, so no other
-// launcher starts using the deployment in between and then loses it. The
-// lock marker moves with the directory and is released at the new location.
-func migrateLegacyDeployment(ctx context.Context, legacyPath, newPath string) (bool, error) {
+// launcher starts using the deployment in between and then loses it. With
+// checkOnly it holds the shared lock, so launchers check together, and only
+// reports whether it would move the deployment.
+func migrateLegacyDeployment(
+	ctx context.Context, legacyPath, newPath string, checkOnly bool,
+) (bool, error) {
 	if collides, err := pathsExist(newPath, legacyPath); err != nil {
 		return false, err
 	} else if collides {
@@ -188,53 +304,48 @@ func migrateLegacyDeployment(ctx context.Context, legacyPath, newPath string) (b
 		)
 	}
 
-	mutex, err := directorymutex.New(legacyPath)
-	if errors.Is(err, os.ErrNotExist) {
-		// A concurrent invocation moved it after the listing.
-		return false, nil
-	} else if err != nil {
-		return false, err
+	mode, opts := locking.Exclusive, []locking.Option{
+		locking.NoWait(), locking.MovingTo(newPath),
+		unlockDeploymentOption(config.NewDeploymentDir(legacyPath)),
 	}
-	acquired, err := mutex.AcquireExclusiveIfUnlocked()
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	} else if err != nil {
-		return false, err
+	if checkOnly {
+		mode, opts = locking.Shared, []locking.Option{locking.NoWait()}
 	}
-	if !acquired {
+	handle, err := locking.FromContext(ctx).Lock(ctx, legacyPath, mode, opts...)
+	if _, missing := errors.AsType[*locking.MissingDirectoryError](err); missing {
+		return false, nil
+	}
+	if _, inUse := errors.AsType[*locking.InUseError](err); inUse {
 		return false, &pathMigrationDeferralError{
-			legacyPath: legacyPath,
-			newPath:    newPath,
-			reason:     migrationLocked,
+			legacyPath: legacyPath, newPath: newPath, reason: migrationInUse,
 		}
 	}
+	if _, olderVersion := errors.AsType[*locking.OlderVersionError](err); olderVersion {
+		return false, &pathMigrationDeferralError{
+			legacyPath: legacyPath, newPath: newPath, reason: migrationLockedByOlderVersion,
+		}
+	}
+	if err != nil {
+		return false, err
+	}
 
-	return migrateLockedLegacyDeployment(ctx, mutex, legacyPath, newPath)
+	moved, err := migrateLockedLegacyDeployment(ctx, legacyPath, newPath, checkOnly)
+	if releaseErr := handle.Release(); releaseErr != nil {
+		lockedPath := legacyPath
+		if moved {
+			lockedPath = newPath
+		}
+		err = errors.Join(err, fmt.Errorf("release the lock on %s: %w", lockedPath, releaseErr))
+	}
+
+	return moved, err
 }
 
 func migrateLockedLegacyDeployment(
-	ctx context.Context, mutex *directorymutex.DirectoryMutex, legacyPath, newPath string,
+	ctx context.Context, legacyPath, newPath string, checkOnly bool,
 ) (bool, error) {
-	releaseCtx := context.WithoutCancel(ctx)
-	// The running check can query the container engine for a while, so an
-	// interruption must not leave the lock behind.
-	keepLock, _ := util.RegisterOnceSignalHandler(func() {
-		_ = mutex.ReleaseExclusive(releaseCtx)
-	})
 	running, err := legacyDeploymentRunningFn(ctx, config.NewDeploymentDir(legacyPath))
-	if !keepLock() {
-		return false, errMigrationInterrupted
-	}
-	// Creating the lock marker can race a concurrent migration's move, which
-	// then carries the marker to newPath.
-	if _, statErr := os.Lstat(legacyPath); errors.Is(statErr, os.ErrNotExist) {
-		return false, releaseMigrationLock(releaseCtx, newPath)
-	}
-
 	if err != nil || running {
-		if releaseErr := releaseMigrationLock(releaseCtx, legacyPath); releaseErr != nil {
-			return false, releaseErr
-		}
 		deferral := &pathMigrationDeferralError{
 			legacyPath: legacyPath, newPath: newPath, reason: migrationRunning,
 		}
@@ -245,33 +356,15 @@ func migrateLockedLegacyDeployment(
 		return false, deferral
 	}
 
-	moved, err := migrate(legacyPath, newPath)
-	lockedPath := legacyPath
-	if moved {
-		lockedPath = newPath
-		removePathMigrationReminders(newPath)
+	if checkOnly {
+		return migrationPending(legacyPath, newPath)
 	}
-	if releaseErr := releaseMigrationLock(releaseCtx, lockedPath); releaseErr != nil {
-		return moved, errors.Join(err, releaseErr)
+	moved, err := migrate(legacyPath, newPath)
+	if moved {
+		removePathMigrationReminders(newPath)
 	}
 
 	return moved, err
-}
-
-func releaseMigrationLock(ctx context.Context, path string) error {
-	mutex, err := directorymutex.New(path)
-	if err == nil {
-		err = mutex.ReleaseExclusive(ctx)
-	}
-	if err != nil {
-		return fmt.Errorf(
-			"release the migration lock on %s: %w; if no launcher is running, "+
-				"clear it with `exasol diag unlock%s`",
-			path, err, config.NewDeploymentDir(path).CLISelection(),
-		)
-	}
-
-	return nil
 }
 
 func deploymentNames(root string) ([]string, error) {
@@ -312,6 +405,7 @@ func pathsExist(paths ...string) (bool, error) {
 func moveLegacyFileStep(
 	what string,
 	legacyPath, newPath func() (string, error),
+	checkOnly bool,
 ) func() (string, error) {
 	return func() (string, error) {
 		legacy, err := legacyPath()
@@ -323,7 +417,11 @@ func moveLegacyFileStep(
 			return "", err
 		}
 
-		moved, err := migrate(legacy, destination)
+		move := migrate
+		if checkOnly {
+			move = migrationPending
+		}
+		moved, err := move(legacy, destination)
 		if errors.Is(err, errDestinationExists) || (err == nil && !moved) {
 			return "", nil
 		}
@@ -335,7 +433,7 @@ func moveLegacyFileStep(
 	}
 }
 
-func deleteLegacyCache() (string, error) {
+func deleteLegacyCache(checkOnly bool) (string, error) {
 	legacyRoot, err := launcherpaths.LegacyCacheRootPath()
 	if err != nil {
 		return "", err
@@ -345,6 +443,9 @@ func deleteLegacyCache() (string, error) {
 	if err != nil || !exists {
 		return "", err
 	}
+	if checkOnly {
+		return "Would delete legacy resource cache at " + legacyRoot, nil
+	}
 	if err := os.RemoveAll(legacyRoot); err != nil {
 		return "", fmt.Errorf("delete legacy resource cache %s: %w", legacyRoot, err)
 	}
@@ -352,10 +453,9 @@ func deleteLegacyCache() (string, error) {
 	return "Deleted legacy resource cache at " + legacyRoot, nil
 }
 
-// migrate moves source to destination with a single rename, so an
-// interruption leaves the data complete at exactly one of the two locations.
-// It reports whether this call moved source.
-func migrate(source, destination string) (bool, error) {
+// migrationPending reports whether migrate would move source to
+// destination.
+func migrationPending(source, destination string) (bool, error) {
 	if _, err := os.Lstat(source); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
@@ -363,11 +463,21 @@ func migrate(source, destination string) (bool, error) {
 
 		return false, fmt.Errorf("inspect migration source %s: %w", source, err)
 	}
-
 	if collides, err := pathsExist(destination, source); err != nil {
 		return false, err
 	} else if collides {
 		return false, fmt.Errorf("%w: %s", errDestinationExists, destination)
+	}
+
+	return true, nil
+}
+
+// migrate moves source to destination with a single rename, so an
+// interruption leaves the data complete at exactly one of the two locations.
+// It reports whether this call moved source.
+func migrate(source, destination string) (bool, error) {
+	if pending, err := migrationPending(source, destination); !pending || err != nil {
+		return false, err
 	}
 
 	if err := os.MkdirAll(filepath.Dir(destination), migrationDirPerm); err != nil {

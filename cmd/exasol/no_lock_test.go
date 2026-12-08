@@ -1,0 +1,261 @@
+// Copyright 2026 Exasol AG
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/exasol/exasol-personal/internal/locking"
+	"github.com/spf13/cobra"
+)
+
+func noLockEnv(value string, set bool) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		if name == noLockEnvVar && set {
+			return value, true
+		}
+
+		return "", false
+	}
+}
+
+// noLockTestRoot builds a command tree with the launcher's flag
+// registrations, so noLockSource sees which options take a value.
+func noLockTestRoot() *cobra.Command {
+	common := &CommonFlags{}
+	root := &cobra.Command{Use: "exasol"}
+	registerNoLockFlag(root, &RootFlags{})
+	registerLogLevelFlag(root, common)
+	run := func(*cobra.Command, []string) error { return nil }
+	for _, use := range []string{"status", "init"} {
+		cmd := &cobra.Command{Use: use, RunE: run}
+		registerDeploymentDirFlag(cmd, common)
+		registerVerboseFlag(cmd, common)
+		root.AddCommand(cmd)
+	}
+	diag := &cobra.Command{Use: "diag"}
+	diag.AddCommand(&cobra.Command{Use: "unlock", RunE: run})
+	root.AddCommand(diag)
+
+	return root
+}
+
+func TestNoLockSourceFromArguments(t *testing.T) {
+	t.Parallel()
+
+	for name, testCase := range map[string]struct {
+		args []string
+		want string
+	}{
+		"no option": {
+			args: []string{"status"},
+			want: "",
+		},
+		"before the subcommand": {
+			args: []string{"--no-lock", "status"},
+			want: noLockFlag,
+		},
+		"after the subcommand": {
+			args: []string{"diag", "unlock", "--no-lock"},
+			want: noLockFlag,
+		},
+		"with true": {
+			args: []string{"status", "--no-lock=true"},
+			want: noLockFlag,
+		},
+		"with false": {
+			args: []string{"status", "--no-lock=false"},
+			want: "",
+		},
+		"invalid value": {
+			args: []string{"status", "--no-lock=maybe"},
+			want: "",
+		},
+		"last occurrence wins": {
+			args: []string{"--no-lock", "status", "--no-lock=0"},
+			want: "",
+		},
+		"after the end of options": {
+			args: []string{"status", "--", "--no-lock"},
+			want: "",
+		},
+		"other option containing it": {
+			args: []string{"status", "--no-locking"},
+			want: "",
+		},
+		"value containing it": {
+			args: []string{"init", "--deployment-dir", "x--no-lock"},
+			want: "",
+		},
+		"single dash": {
+			args: []string{"status", "-no-lock"},
+			want: "",
+		},
+		"option name as a deployment id": {
+			args: []string{"status", "-d", "no-lock"},
+			want: "",
+		},
+		"option as the deployment name": {
+			args: []string{"status", "-d", "--no-lock"},
+			want: "",
+		},
+		"option as the deployment directory": {
+			args: []string{"status", "--deployment-dir", "--no-lock"},
+			want: "",
+		},
+		"option as the value of a root option": {
+			args: []string{"--log-level", "--no-lock", "status"},
+			want: "",
+		},
+		"after an option with its value": {
+			args: []string{"status", "--deployment-dir=x", "--no-lock"},
+			want: noLockFlag,
+		},
+		"after a flag without a value": {
+			args: []string{"status", "-v", "--no-lock"},
+			want: noLockFlag,
+		},
+		"after an unknown command": {
+			args: []string{"unknown", "--no-lock"},
+			want: noLockFlag,
+		},
+		"with help": {
+			args: []string{"status", "--help", "--no-lock"},
+			want: noLockFlag,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given
+			env := noLockEnv("", false)
+
+			// When
+			got := noLockSource(noLockTestRoot(), testCase.args, env)
+
+			// Then
+			if got != testCase.want {
+				t.Errorf("noLockSource(%q) = %q, want %q", testCase.args, got, testCase.want)
+			}
+		})
+	}
+}
+
+func TestNoLockSourceFromEnvironment(t *testing.T) {
+	t.Parallel()
+
+	for name, testCase := range map[string]struct {
+		value string
+		set   bool
+		args  []string
+		want  string
+	}{
+		"unset":              {want: ""},
+		"one":                {value: "1", set: true, want: noLockEnvVar},
+		"true":               {value: "true", set: true, want: noLockEnvVar},
+		"true in capitals":   {value: "TRUE", set: true, want: noLockEnvVar},
+		"surrounding spaces": {value: " 1 ", set: true, want: noLockEnvVar},
+		"empty":              {value: "", set: true, want: ""},
+		"zero":               {value: "0", set: true, want: ""},
+		"false":              {value: "false", set: true, want: ""},
+		"other value":        {value: "yes", set: true, want: ""},
+		"option takes precedence": {
+			value: "1", set: true, args: []string{"--no-lock"}, want: noLockFlag,
+		},
+		"explicit false keeps locks": {
+			value: "1", set: true, args: []string{"--no-lock=false"}, want: "",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given
+			env := noLockEnv(testCase.value, testCase.set)
+
+			// When
+			got := noLockSource(noLockTestRoot(), append([]string{"status"}, testCase.args...), env)
+
+			// Then
+			if got != testCase.want {
+				t.Errorf("noLockSource with %s=%q = %q, want %q",
+					noLockEnvVar, testCase.value, got, testCase.want)
+			}
+		})
+	}
+}
+
+//nolint:paralleltest // Mutates shared terminal message queues.
+func TestSelectLockerKeepsLockingWithoutSource(t *testing.T) {
+	// Given
+	resetTerminalMessages()
+	var stderr bytes.Buffer
+
+	// When
+	locker := selectLocker("", &stderr)
+
+	// Then
+	if locker == locking.NewDisabledLocker() {
+		t.Error("expected the operating system locker")
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("expected no warning, got %q", stderr.String())
+	}
+}
+
+//nolint:paralleltest // Mutates shared terminal message queues.
+func TestSelectLockerDisablesLockingWithOneWarning(t *testing.T) {
+	for _, source := range []string{noLockFlag, noLockEnvVar} {
+		t.Run(source, func(t *testing.T) { //nolint:paralleltest // See above.
+			// Given
+			resetTerminalMessages()
+			var stderr bytes.Buffer
+
+			// When
+			locker := selectLocker(source, &stderr)
+			writeTerminalNotices(&stderr)
+
+			// Then
+			if locker != locking.NewDisabledLocker() {
+				t.Error("expected the disabled locker")
+			}
+			output := stderr.String()
+			if strings.Count(output, "Warning:") != 1 {
+				t.Errorf("expected exactly one warning, got %q", output)
+			}
+			if !strings.Contains(output, source) ||
+				!strings.Contains(output, "corrupt the deployment state") {
+				t.Errorf("expected the warning to name %s and the risk, got %q", source, output)
+			}
+		})
+	}
+}
+
+func TestNoLockFlagReachesNestedSubcommands(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	state := &RootFlags{}
+	root := &cobra.Command{Use: "exasol"}
+	child := &cobra.Command{Use: "child"}
+	grandchild := &cobra.Command{
+		Use:  "grandchild",
+		RunE: func(*cobra.Command, []string) error { return nil },
+	}
+	child.AddCommand(grandchild)
+	root.AddCommand(child)
+	registerNoLockFlag(root, state)
+
+	// When
+	root.SetArgs([]string{"child", "grandchild", "--no-lock"})
+	err := root.Execute()
+	// Then
+	if err != nil {
+		t.Fatalf("expected the command to accept --no-lock: %v", err)
+	}
+	if !state.NoLock {
+		t.Error("expected --no-lock to set the root flag state")
+	}
+}

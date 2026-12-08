@@ -41,7 +41,7 @@ type deploymentListEntry struct {
 	Installation   string `json:"installation,omitempty"`
 }
 
-var deploymentStatusFn = deploy.Status
+var deploymentStatusFn = deploymentStatusWithLock
 
 var deploymentsCmd = &cobra.Command{
 	Use:   "deployments",
@@ -185,6 +185,8 @@ func registerDeploymentsCommands() {
 	deploymentsListCmd.Flags().SortFlags = false
 	registerOutputFlags(deploymentsListCmd, commonFlags)
 
+	requireNoDeploymentLock(deploymentsCmd)
+	requireNoDeploymentLock(deploymentsListCmd)
 	deploymentsCmd.AddCommand(deploymentsListCmd)
 }
 

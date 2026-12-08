@@ -43,32 +43,27 @@ func WorkflowStatePermitsConnect(deployment config.DeploymentDir) error {
 }
 
 func Connect(ctx context.Context, opts *connect.Opts, deployment config.DeploymentDir) error {
-	err := withDeploymentSharedLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			slog.Debug("establishing connection to Exasol DB")
+	slog.Debug("establishing connection to Exasol DB")
 
-			if err := WorkflowStatePermitsConnect(deployment); err != nil {
-				return err
-			}
+	if err := WorkflowStatePermitsConnect(deployment); err != nil {
+		return err
+	}
 
-			connectionInfo, err := config.ResolveConnectionInfo(deployment)
-			if err != nil {
-				return err
-			}
+	connectionInfo, err := config.ResolveConnectionInfo(deployment)
+	if err != nil {
+		return err
+	}
 
-			if err := connect.Connect(ctx, opts, deployment, connectionInfo); err != nil {
-				manager := runtimeartifacts.FromContext(ctx)
+	if err := connect.Connect(ctx, opts, deployment, connectionInfo); err != nil {
+		manager := runtimeartifacts.FromContext(ctx)
 
-				selectedRuntime, runtimeErr := newLocalRuntime(ctx, deployment, manager)
-				if runtimeErr != nil {
-					return err
-				}
+		selectedRuntime, runtimeErr := newLocalRuntime(ctx, deployment, manager)
+		if runtimeErr != nil {
+			return err
+		}
 
-				return diagnoseLocalFailure(ctx, selectedRuntime, err)
-			}
+		return diagnoseLocalFailure(ctx, selectedRuntime, err)
+	}
 
-			return nil
-		})
-
-	return err
+	return nil
 }

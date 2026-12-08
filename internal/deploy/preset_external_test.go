@@ -6,7 +6,6 @@ package deploy
 import (
 	"archive/tar"
 	"compress/gzip"
-	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,13 +14,14 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 )
 
 func TestResolvePreset_NonGitURLWithRefReturnsError(t *testing.T) {
 	t.Parallel()
 
 	_, err := ResolvePreset(
-		context.Background(),
+		runtimeartifactstest.UnlockedContext(),
 		nil,
 		"https://example.com/preset.tar.gz@something",
 		presets.PresetTypeInfrastructure,
@@ -47,7 +47,7 @@ func TestResolvePreset_FileDirectory(t *testing.T) {
 		runtime.GOARCH,
 	)
 	path, err := ResolvePreset(
-		context.Background(),
+		runtimeartifactstest.UnlockedContext(),
 		manager,
 		"file://"+presetDir,
 		presets.PresetTypeInfrastructure,
@@ -72,7 +72,7 @@ func TestResolvePreset_FileDirectoryMissingManifestReturnsError(t *testing.T) {
 		runtime.GOARCH,
 	)
 	_, err := ResolvePreset(
-		context.Background(),
+		runtimeartifactstest.UnlockedContext(),
 		manager,
 		"file://"+presetDir,
 		presets.PresetTypeInfrastructure,
@@ -104,7 +104,7 @@ func TestResolvePreset_FileDirectoryWithFragmentResolvesSubdirectory(t *testing.
 	)
 	// When
 	path, err := ResolvePreset(
-		context.Background(),
+		runtimeartifactstest.UnlockedContext(),
 		manager,
 		"file://"+presetRoot+"#infra/aws",
 		presets.PresetTypeInfrastructure,
@@ -138,7 +138,7 @@ func TestResolvePreset_FileArchiveWithFragmentResolvesSubdirectory(t *testing.T)
 
 	// When — resolve the "aws" preset via a fragment
 	path, err := ResolvePreset(
-		context.Background(),
+		runtimeartifactstest.UnlockedContext(),
 		manager,
 		"file://"+archivePath+"#infra/aws",
 		presets.PresetTypeInfrastructure,
@@ -173,7 +173,7 @@ func TestResolvePreset_FileArchiveFragmentPointingAtNonPresetSubdirReturnsError(
 
 	// When
 	_, err := ResolvePreset(
-		context.Background(),
+		runtimeartifactstest.UnlockedContext(),
 		manager,
 		"file://"+archivePath+"#infra/aws",
 		presets.PresetTypeInfrastructure,

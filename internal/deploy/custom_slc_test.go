@@ -18,12 +18,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/exasol/exasol-personal/assets/resources"
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/customslc"
-	"github.com/exasol/exasol-personal/internal/directorymutex"
 	"github.com/exasol/exasol-personal/internal/slc"
 )
 
@@ -340,58 +338,6 @@ func TestCustomSLCTargetNeverCollidesWithOfficialFlavors(t *testing.T) {
 	for _, entry := range entries {
 		if customSLCTarget(entry.Flavor) == entry.Target {
 			t.Fatalf("custom target collides with official flavor %q", entry.Flavor)
-		}
-	}
-}
-
-func TestCustomSLCOperationsRequireDeploymentLock(t *testing.T) {
-	t.Parallel()
-
-	// Given
-	deployment := config.NewDeploymentDir(t.TempDir())
-	mutex, err := directorymutex.New(deployment.Root())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	opts := CustomSLCInstallOpts{Alias: "MYPY3", Language: "python", Source: "container.tar.gz"}
-	ops := []struct {
-		name string
-		call func(context.Context) error
-	}{
-		{"install", func(ctx context.Context) error {
-			_, err := InstallCustomSLC(ctx, deployment, opts, false, true, nil)
-
-			return err
-		}},
-		{"update", func(ctx context.Context) error {
-			_, err := UpdateCustomSLC(ctx, deployment, opts, false, true, nil)
-
-			return err
-		}},
-		{"remove", func(ctx context.Context) error {
-			_, err := RemoveCustomSLC(ctx, deployment, "MYPY3")
-
-			return err
-		}},
-	}
-
-	for _, operation := range ops {
-		held := mutex.WithExclusive(context.Background(), nil, func(any) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-			defer cancel()
-
-			// When
-			err := operation.call(ctx)
-			// Then
-			if !errors.Is(err, ErrDeploymentDirectoryLocked) {
-				t.Fatalf("%s: expected ErrDeploymentDirectoryLocked, got %v", operation.name, err)
-			}
-
-			return nil
-		})
-		if held != nil {
-			t.Fatalf("%s: holding the lock failed: %v", operation.name, held)
 		}
 	}
 }

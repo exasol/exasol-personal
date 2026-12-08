@@ -17,6 +17,7 @@ instead of being repeated below.
 ```text
       --auto-approve       Approve confirmation prompts, which a run with no terminal also does automatically except for local runtime host preparation. Input validation and other safety checks still apply
       --log-level string   Set log level: debug, info, warn, error
+      --no-lock            Run without launcher locks, so other launcher commands can change the deployment at the same time and corrupt its state. Setting EXASOL_LAUNCHER_NO_LOCK to 1 or true has the same effect
 ```
 
 `-h`, `--help` prints the help for the command it follows.
@@ -564,7 +565,7 @@ Usage:
 Additional Commands:
 	clean                         Clean cached runtime artifacts
 	list                          List cached runtime artifacts
-	unlock                        Clear a stale runtime artifact cache lock
+	unlock                        Clear a runtime artifact cache lock of an older launcher version
 ```
 
 #### `exasol cache clean` { data-toc-label="cache clean" }
@@ -603,10 +604,15 @@ Flags:
 #### `exasol cache unlock` { data-toc-label="cache unlock" }
 
 ```text
-Clear a stale runtime artifact cache lock.
+Clear a runtime artifact cache lock of an older launcher version.
 
-Only use this command when you are certain that no launcher process is currently
-using the runtime artifact cache.
+The launcher's own cache locks end when the launcher exits. Older launcher versions
+lock the cache with a lock file in the cache directory, which stays behind when such
+a launcher crashes or is killed. This command removes that lock file and reports
+whether it removed one. It fails while a launcher of this version uses the cache.
+
+This command cannot detect whether an older launcher version is still running. Run
+it only when no older launcher version uses the cache.
 
 Usage:
 	exasol cache unlock [flags]
@@ -814,7 +820,7 @@ Additional Commands:
 	cache                         Inspect the runtime artifact cache
 	info                          Print all deployment info
 	local                         Report local deployment runtime and reachability state
-	unlock                        Unlock a deployment.
+	unlock                        Clear a deployment lock of an older launcher version
 ```
 
 #### `exasol diag cache` { data-toc-label="diag cache" }
@@ -866,12 +872,16 @@ Flags:
 #### `exasol diag unlock` { data-toc-label="diag unlock" }
 
 ```text
-Get the status of a deployment
+Clear a deployment lock of an older launcher version.
 
-	The lock file will be removed.
+The launcher's own deployment locks end when the launcher exits. Older launcher
+versions lock a deployment with a lock file in the deployment directory, which stays
+behind when such a launcher crashes or is killed. This command removes that lock file
+and reports whether it removed one. It fails while a launcher of this version uses
+the deployment.
 
-	The lock file prevents multiple instances of the exasol launcher running simultaneously.
-	Unlocking the directory may cause inconsistent file states in the deployment directory.
+This command cannot detect whether an older launcher version is still running. Run
+it only when no older launcher version uses the deployment.
 
 Usage:
 	exasol diag unlock [flags]

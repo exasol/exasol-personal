@@ -35,20 +35,14 @@ func DiagnoseLocal(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 ) (*LocalDiagnostics, error) {
-	var diagnostics *LocalDiagnostics
-	err := withDeploymentSharedLock(ctx, deployment, func(deployment config.DeploymentDir) error {
-		manager := runtimeartifacts.FromContext(ctx)
+	manager := runtimeartifacts.FromContext(ctx)
 
-		selectedRuntime, err := newLocalRuntime(ctx, deployment, manager)
-		if err != nil {
-			return err
-		}
-		diagnostics = diagnoseLocalUnsafe(ctx, selectedRuntime)
+	selectedRuntime, err := newLocalRuntime(ctx, deployment, manager)
+	if err != nil {
+		return nil, err
+	}
 
-		return nil
-	})
-
-	return diagnostics, err
+	return diagnoseLocalUnsafe(ctx, selectedRuntime), nil
 }
 
 // diagnoseLocalUnsafe never fails on its own: each check populates whatever
@@ -143,10 +137,9 @@ func diagnoseLocalUnsafe(
 // storage conflict instead of a clear explanation (see reconcileLocalVMState,
 // which deliberately only auto-corrects the opposite direction).
 //
-// DiagnoseLocal holds the deployment's shared lock for its whole run, and a
-// shared-lock acquisition blocks for as long as any real start/install/stop
-// is holding the exclusive lock (see internal/directorymutex). So by the
-// time this runs, no genuine concurrent operation can be in flight: any
+// DiagnoseLocal runs while its command holds the deployment's shared lock,
+// which excludes every start/install/stop holding the exclusive lock. So by
+// the time this runs, no genuine concurrent operation can be in flight: any
 // mismatch found here reflects a stale process, not a live race with a
 // legitimate one.
 func unexpectedRunningVMWarning(deployment config.DeploymentDir) string {

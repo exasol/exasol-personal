@@ -82,10 +82,7 @@ var ErrSidecarRestartRequired = errors.New(
 	"enabled sidecars require a deployment restart",
 )
 
-func ListSidecars(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-) ([]SidecarAvailability, error) {
+func ListSidecars(deployment config.DeploymentDir) ([]SidecarAvailability, error) {
 	// The catalog stays browsable before a deployment exists.
 	manifest, err := config.ReadInfrastructureManifest(deployment)
 	if errors.Is(err, config.ErrMissingInfrastructureManifest) {
@@ -101,18 +98,12 @@ func ListSidecars(
 	if kind != backendTypeLocal {
 		return unsupportedAvailability(kind, nil)
 	}
-	var result []SidecarAvailability
-	err = withDeploymentSharedLock(ctx, deployment, func(directory config.DeploymentDir) error {
-		document, err := config.ReadSidecars(directory)
-		if err != nil {
-			return err
-		}
-		result, err = catalogAvailability(document, runtime.GOARCH)
+	document, err := config.ReadSidecars(deployment)
+	if err != nil {
+		return nil, err
+	}
 
-		return err
-	})
-
-	return result, err
+	return catalogAvailability(document, runtime.GOARCH)
 }
 
 // unsupportedAvailability reports the catalog against a deployment that
@@ -246,48 +237,39 @@ func GetSidecarStatus(
 func GetAllSidecarStatus(
 	ctx context.Context, deployment config.DeploymentDir,
 ) ([]SidecarResult, error) {
-	var results []SidecarResult
-	err := withDeploymentExclusiveLock(ctx, deployment, func(dir config.DeploymentDir) error {
-		operations, err := newDeploymentSidecars(ctx, dir, nil)
+	operations, err := newDeploymentSidecars(ctx, deployment, nil)
+	if err != nil {
+		return nil, err
+	}
+	document, err := config.ReadSidecars(deployment)
+	if err != nil {
+		return nil, err
+	}
+	names := document.Names()
+	results := make([]SidecarResult, 0, len(names))
+	for _, name := range names {
+		result, err := operations.status(ctx, name)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		document, err := config.ReadSidecars(dir)
-		if err != nil {
-			return err
-		}
-		names := document.Names()
-		results = make([]SidecarResult, 0, len(names))
-		for _, name := range names {
-			result, err := operations.status(ctx, name)
-			if err != nil {
-				return err
-			}
-			results = append(results, result)
-		}
+		results = append(results, result)
+	}
 
-		return nil
-	})
-
-	return results, err
+	return results, nil
 }
 
 func withSidecar[T any](
 	ctx context.Context, deployment config.DeploymentDir, templates sidecar.Resolver,
 	action func(*deploymentSidecars) (T, error),
 ) (T, error) {
-	var result T
-	err := withDeploymentExclusiveLock(ctx, deployment, func(dir config.DeploymentDir) error {
-		operations, err := newDeploymentSidecars(ctx, dir, templates)
-		if err != nil {
-			return err
-		}
-		result, err = action(operations)
+	operations, err := newDeploymentSidecars(ctx, deployment, templates)
+	if err != nil {
+		var zero T
 
-		return err
-	})
+		return zero, err
+	}
 
-	return result, err
+	return action(operations)
 }
 
 func newDeploymentSidecars(
@@ -700,7 +682,7 @@ func (sidecars *deploymentSidecars) save(ctx context.Context, document sidecar.D
 	if err != nil {
 		return err
 	}
-	instructions, err := getConnectionInstructionsTextUnsafe(ctx, sidecars.deployment)
+	instructions, err := GetConnectionInstructionsText(ctx, sidecars.deployment)
 	if err != nil {
 		return err
 	}

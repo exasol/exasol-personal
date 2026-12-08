@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 )
 
 func TestPodmanInstallStart_QuarantinesInterruptedInitialCreate(t *testing.T) {
@@ -30,7 +32,7 @@ func TestPodmanInstallStart_QuarantinesInterruptedInitialCreate(t *testing.T) {
 	)
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected interrupted create recovery to succeed: %v", err)
@@ -78,7 +80,7 @@ func TestPodmanInstallStart_RemovesStaleTLSOnlyForFreshDeployment(t *testing.T) 
 	}
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected fresh deployment with stale TLS to start: %v", err)
@@ -118,7 +120,7 @@ func TestPodmanInstallStart_PreparesTheRecoveredDataDirectory(t *testing.T) {
 	}
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected interrupted create recovery to succeed: %v", err)
