@@ -157,13 +157,26 @@ once.
 
 ### Requirement: Cache unlocking SHALL support stale-lock recovery
 
-The launcher SHALL provide a way to clear a stale resource cache lock.
+The launcher SHALL provide a way to clear a resource cache lock that an older launcher version left behind, and SHALL refuse to clear the cache while a running launcher of this version uses it.
 
 #### Scenario: User clears stale cache lock
 
-- **WHEN** a user requests cache unlocking
-- **THEN** the launcher clears the cache lock if one exists
-- **AND** the launcher reports the unlock result as an operational notice on standard error
+- **WHEN** an older launcher version left a resource cache lock
+- **AND** a user requests cache unlocking
+- **THEN** the launcher removes that lock
+- **AND** the launcher reports on standard error that it removed the lock
+
+#### Scenario: No stale cache lock exists
+
+- **WHEN** no resource cache lock of an older launcher version exists
+- **AND** a user requests cache unlocking
+- **THEN** the launcher reports on standard error that there was no lock to remove
+
+#### Scenario: Cache in use by this launcher version
+
+- **WHEN** a running launcher of this version uses the resource cache
+- **AND** a user requests cache unlocking
+- **THEN** the launcher fails with an in-use error naming that launcher command
 
 ### Requirement: Cache diagnostics SHALL report cache state without mutation
 The launcher SHALL provide resource cache diagnostics that inspect cache state without changing cache contents or cache locks.
@@ -194,7 +207,8 @@ The launcher SHALL coordinate operations that read or mutate resource cache stat
 
 #### Scenario: Cache operation reports lock contention
 - **WHEN** a cache operation cannot proceed because another process holds the cache
-- **THEN** the launcher reports that the cache is currently locked
+- **THEN** the launcher reports that the cache is in use
+- **AND** the error names each running launcher command holding the cache with its process ID and start time
 
 ### Requirement: Resource cache SHALL support fetching from git repository sources
 The resource cache SHALL accept git repository URLs (`git@`, `git://`,
