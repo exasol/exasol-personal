@@ -6,7 +6,6 @@ package deploy
 import (
 	"archive/tar"
 	"compress/gzip"
-	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/exasol/exasol-personal/internal/resource"
+	"github.com/exasol/exasol-personal/internal/resource/resourcetest"
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
@@ -66,7 +66,10 @@ func TestResolvePreset_LocalGitWorktreeWithRef(t *testing.T) {
 
 	// When
 	ref, err := ResolvePreset(
-		context.Background(), resolver, repoDir+"@feature", presets.PresetTypeInfrastructure,
+		resourcetest.UnlockedContext(),
+		resolver,
+		repoDir+"@feature",
+		presets.PresetTypeInfrastructure,
 	)
 	if err != nil {
 		t.Fatalf("resolve preset: %v", err)
@@ -111,7 +114,7 @@ func TestResolvePreset_FileDirectory(t *testing.T) {
 
 	// When
 	ref, err := ResolvePreset(
-		context.Background(),
+		resourcetest.UnlockedContext(),
 		resolver,
 		"file://"+presetDir,
 		presets.PresetTypeInfrastructure,
@@ -135,7 +138,7 @@ func TestResolvePreset_FileDirectoryMissingManifestReturnsError(t *testing.T) {
 
 	// When
 	_, err := ResolvePreset(
-		context.Background(),
+		resourcetest.UnlockedContext(),
 		resolver,
 		"file://"+presetDir,
 		presets.PresetTypeInfrastructure,
@@ -164,7 +167,7 @@ func TestResolvePreset_FileDirectoryWithFragmentResolvesSubdirectory(t *testing.
 	resolver := newPresetResolver(t)
 	// When
 	ref, err := ResolvePreset(
-		context.Background(),
+		resourcetest.UnlockedContext(),
 		resolver,
 		"file://"+presetRoot+"#infra/aws",
 		presets.PresetTypeInfrastructure,
@@ -193,7 +196,7 @@ func TestResolvePreset_FileArchiveWithFragmentResolvesSubdirectory(t *testing.T)
 
 	// When — resolve the "aws" preset via a fragment
 	ref, err := ResolvePreset(
-		context.Background(),
+		resourcetest.UnlockedContext(),
 		resolver,
 		"file://"+archivePath+"#infra/aws",
 		presets.PresetTypeInfrastructure,
@@ -224,7 +227,7 @@ func TestResolvePreset_FileArchiveFragmentPointingAtNonPresetSubdirReturnsError(
 
 	// When
 	_, err := ResolvePreset(
-		context.Background(),
+		resourcetest.UnlockedContext(),
 		resolver,
 		"file://"+archivePath+"#infra/aws",
 		presets.PresetTypeInfrastructure,
@@ -310,7 +313,12 @@ func resolveInfrastructurePresetOrFail(
 ) PresetRef {
 	t.Helper()
 
-	ref, err := ResolvePreset(context.Background(), resolver, uri, presets.PresetTypeInfrastructure)
+	ref, err := ResolvePreset(
+		resourcetest.UnlockedContext(),
+		resolver,
+		uri,
+		presets.PresetTypeInfrastructure,
+	)
 	if err != nil {
 		t.Fatalf("expected %q to resolve, got %v", uri, err)
 	}

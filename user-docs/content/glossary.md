@@ -37,9 +37,10 @@ Keep it until the deployment is destroyed, and do not commit it to version contr
 
 ## Deployment lock
 
-A marker in the deployment directory that stops two launcher processes from operating on the same
-deployment at once. `exasol status` reports `operation_in_progress` while it is held. See
-[Troubleshooting](troubleshooting.md#status-is-operation_in_progress-but-nothing-is-running).
+The hold a running launcher command has on a deployment, so that a command changing the deployment
+never runs alongside another launcher command on it. It ends with the launcher process. `exasol
+status` reports `operation_in_progress` while another command changes the deployment. See
+[Troubleshooting](troubleshooting.md#a-command-reports-that-the-deployment-is-in-use).
 
 ## Exasol Admin
 

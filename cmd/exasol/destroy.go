@@ -12,6 +12,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/approval"
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -80,7 +81,7 @@ var destroyCmd = &cobra.Command{
 			return err
 		}
 		if destroyOpts.Remove {
-			return deploy.RemoveLocalDeploymentDirectory(cmd.Context(), deployment)
+			return deploy.RemoveLocalDeploymentDirectory(deployment)
 		}
 
 		return nil
@@ -142,5 +143,6 @@ func init() {
 	requireDeploymentFileLogging(destroyCmd)
 	registerDeploymentDirFlag(destroyCmd, commonFlags)
 	registerDestroyFlags(destroyCmd)
+	requireDeploymentLock(destroyCmd, locking.Exclusive)
 	rootCmd.AddCommand(destroyCmd)
 }

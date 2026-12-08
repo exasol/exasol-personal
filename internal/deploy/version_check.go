@@ -5,7 +5,6 @@ package deploy
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"runtime"
 	"strings"
@@ -15,10 +14,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/version_check"
 )
 
-const (
-	VersionCheckCategory    = "Exasol Personal"
-	VersionCheckLockTimeout = 250 * time.Millisecond
-)
+const VersionCheckCategory = "Exasol Personal"
 
 // GetVersionCheckDetails returns platform-specific version check details.
 // The version check URL can be overridden using the EXASOL_VERSION_CHECK_URL environment variable.
@@ -121,7 +117,7 @@ func CheckLatestVersionUpdate(
 	return available, latest, nil
 }
 
-// PerformSilentVersionCheck runs a guarded version check and updates state.
+// PerformSilentVersionCheck runs a throttled version check and updates state.
 // It returns whether a check was performed and whether an update is available.
 func PerformSilentVersionCheck(
 	ctx context.Context,
@@ -132,50 +128,29 @@ func PerformSilentVersionCheck(
 
 	result := version_check.SilentVersionCheckResult{}
 
-	lockCtx, cancel := context.WithTimeout(ctx, VersionCheckLockTimeout)
-	defer cancel()
-	err := withDeploymentExclusiveLock(
-		lockCtx,
-		deployment,
-		func(deployment config.DeploymentDir) error {
-			exasolState, readErr := config.ReadExasolPersonalState(deployment)
-			if readErr != nil {
-				return readErr
-			}
-
-			if !MustDoVersionCheck(exasolState) {
-				slog.Debug("launcher version update check disabled")
-				return nil
-			}
-
-			available, latest, checkErr := CheckLatestVersionUpdate(ctx, currentVersion, deployment)
-			defer func() {
-				// Treat all attempts as a check for throttling purposes.
-				exasolState.LastVersionCheck = time.Now()
-				_ = config.WriteExasolPersonalState(exasolState, deployment)
-			}()
-
-			if checkErr != nil {
-				slog.Debug("launcher version update check failed")
-				return checkErr
-			}
-
-			result.Checked = true
-			result.UpdateAvailable = available
-			result.LatestVersion = latest
-
-			return nil
-		},
-	)
+	exasolState, err := config.ReadExasolPersonalState(deployment)
 	if err != nil {
-		// If the state is locked by another process (or acquisition timed out), silently skip.
-		if errors.Is(err, ErrDeploymentDirectoryLocked) || errors.Is(err, context.Canceled) {
-			slog.Debug("launcher version update check state not available")
-			return result, nil
-		}
-
 		return result, err
 	}
+
+	if !MustDoVersionCheck(exasolState) {
+		slog.Debug("launcher version update check disabled")
+		return result, nil
+	}
+
+	available, latest, checkErr := CheckLatestVersionUpdate(ctx, currentVersion, deployment)
+	// Treat all attempts as a check for throttling purposes.
+	exasolState.LastVersionCheck = time.Now()
+	_ = config.WriteExasolPersonalState(exasolState, deployment)
+
+	if checkErr != nil {
+		slog.Debug("launcher version update check failed")
+		return result, checkErr
+	}
+
+	result.Checked = true
+	result.UpdateAvailable = available
+	result.LatestVersion = latest
 
 	return result, nil
 }

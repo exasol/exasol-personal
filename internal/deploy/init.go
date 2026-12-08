@@ -86,18 +86,9 @@ func InitDeployment(
 		return err
 	}
 
-	// Lock the deployment directory with exclusive access
-	return withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			return initializeDeploymentLocked(
-				ctx,
-				infrastructureContext,
-				deployment,
-				options,
-				infrastructureDir,
-				installationDir,
-			)
-		})
+	return initializeDeployment(
+		ctx, infrastructureContext, deployment, options, infrastructureDir, installationDir,
+	)
 }
 
 // validateInitRequest proactively validates the preset selection and target
@@ -173,7 +164,7 @@ func ensureDeploymentDirReady(deployment config.DeploymentDir) error {
 	return ensureDirectoryIsEmpty(deployment)
 }
 
-func initializeDeploymentLocked(
+func initializeDeployment(
 	launcherContext, infrastructureContext context.Context,
 	deployment config.DeploymentDir,
 	options InitOptions,

@@ -12,6 +12,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localruntime"
+	"github.com/exasol/exasol-personal/internal/resource/resourcetest"
 )
 
 //nolint:paralleltest // Fake runner resource resolution is process-sensitive.
@@ -27,7 +28,7 @@ backend: tofu
 `)
 
 	diagnostics := diagnoseLocalUnsafe(
-		context.Background(),
+		resourcetest.UnlockedContext(),
 		localruntime.NewMacVMRuntime(deployment, nil),
 	)
 
@@ -48,7 +49,7 @@ func TestDiagnoseLocalUnsafe_VMNotRunning(t *testing.T) {
 	resolver := writeFakeCombinedRunner(t, `{"running":false}`, "")
 
 	diagnostics := diagnoseLocalUnsafe(
-		context.Background(), localruntime.NewMacVMRuntime(deployment, resolver),
+		resourcetest.UnlockedContext(), localruntime.NewMacVMRuntime(deployment, resolver),
 	)
 
 	if diagnostics.VMRunning == nil || *diagnostics.VMRunning {
@@ -72,7 +73,7 @@ func TestDiagnoseLocalUnsafe_VMRunningReportsPortsAndHealth(t *testing.T) {
 	healthJSON := `{"ports":{"db":{"state":"blocked"}}}`
 	resolver := writeFakeCombinedRunner(t, `{"running":true}`, healthJSON)
 	writeFakeVMState(t, deployment, 28563)
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(resourcetest.UnlockedContext(), 250*time.Millisecond)
 	defer cancel()
 
 	diagnostics := diagnoseLocalUnsafe(
@@ -101,7 +102,7 @@ func TestDiagnoseLocalUnsafe_VMRunningMatchesRunningState_NoWarning(t *testing.T
 	ensureLocalRuntimeWorkDir(t, deployment)
 	resolver := writeFakeCombinedRunner(t, `{"running":true}`, `{"ports":{}}`)
 	writeFakeWorkflowState(t, deployment, &config.WorkflowStateRunning{})
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(resourcetest.UnlockedContext(), 250*time.Millisecond)
 	defer cancel()
 
 	diagnostics := diagnoseLocalUnsafe(
@@ -126,7 +127,7 @@ func TestDiagnoseLocalUnsafe_VMRunningButStateNotRunning_Warning(t *testing.T) {
 		Error:                      "boom",
 		InterruptedDuringOperation: "start",
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(resourcetest.UnlockedContext(), 250*time.Millisecond)
 	defer cancel()
 
 	diagnostics := diagnoseLocalUnsafe(

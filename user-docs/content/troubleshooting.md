@@ -225,18 +225,67 @@ If you do not want to retry, remove the provisioned resources with `exasol destr
 
 ## Recovering a deployment
 
-### Status is `operation_in_progress` but nothing is running
+### A command reports that the deployment is in use
 
-The deployment directory stays locked while a launcher operation runs, and a process that was
-terminated can leave the lock behind. Confirm that no other launcher process is running, then
-release the lock:
+A launcher command that changes a deployment, such as `deploy`, `start`, `stop`, `destroy`, or
+`config set`, runs only while no other launcher command uses that deployment. Commands that only
+read it, such as `info`, `connect`, or `shell`, run alongside each other. A command that cannot use
+the deployment within a short wait fails with an error that names each launcher command using it,
+with its process ID and start time:
 
-```bash
-exasol diag unlock
+```text
+Error: /home/user/.exasol/launcher/deployments/default is in use by `exasol shell host` (process 4711, started 2026-12-08 09:15:02). Wait for it to finish or stop it, then try again.
 ```
 
-Unlocking a directory that another process is still using can leave the deployment in an
-inconsistent state, so check first.
+Wait for that command to finish, or stop it, then run your command again. `exasol start` and
+`exasol stop` print the message as a warning and exit successfully without changing the
+deployment, so scripts that call them keep working. `exasol info`, `exasol status`, and
+`exasol deployments list` report such a deployment as `operation_in_progress` instead of failing.
+A launcher command releases the deployment when its process ends, also after a crash or a forced
+termination, so no clean-up is needed.
+
+### Deployments on a network filesystem
+
+Launcher commands coordinate through lock files in a local folder. When the
+[launcher's folder](manage-deployments.md#launcher-files) is on a local filesystem, they use its
+`locks` folder. When it is on a network filesystem, such as a home directory on NFS, the launcher
+on Linux uses `/run/user/<uid>/exasol/launcher/locks` in your runtime directory instead. These locks
+coordinate the commands of one user on one machine, so use a deployment on a network filesystem
+from one user on one machine at a time. The runtime directory is removed when your last login
+session ends, so a command that keeps running after that, for example in `tmux` or under `nohup`,
+no longer holds its deployment.
+
+Without a login session, as in a container, a command that needs a lock fails with an error saying
+that the launcher needs a local folder with file lock support. If no other launcher command uses
+the deployment or the runtime cache, run the command with the global `--no-lock` option or with
+`EXASOL_LAUNCHER_NO_LOCK` set to `1` or `true`; other values keep locking:
+
+```bash
+exasol status --no-lock
+```
+
+Such a command prints a warning, and it neither waits for nor takes locks. Launcher commands that
+run at the same time as it can corrupt the deployment state.
+
+### Status is `operation_in_progress` but nothing is running
+
+If the message names a lock file such as `.dirmutex.exclusive` in the deployment directory, a
+launcher of an earlier release uses the deployment or was terminated while using it. Confirm that
+no launcher of an earlier release is running, then remove its lock with the unlock command that
+the message names, which selects the deployment the way you did, for example:
+
+```bash
+exasol diag unlock -d dev
+```
+
+The command removes only locks of earlier launcher releases and reports whether it removed one. It
+fails while a launcher command of the current release uses the deployment, but it cannot detect
+whether a launcher of an earlier release is still running, and removing the lock of a running one
+can leave the deployment in an inconsistent state. `exasol cache unlock` does the same for the
+[runtime cache](launcher-cache.md#cache-in-use).
+
+If the message says that a previous operation did not finish cleanly, follow its advice to retry
+that operation.
 
 ### `failed to remove Nano container` after uninstalling the container engine
 

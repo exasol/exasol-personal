@@ -21,7 +21,7 @@ func TestGetConnectionInstructionsTextStoppedDoesNotRequireConnectionHost(t *tes
 	writeDeploymentInfoWithoutConnectionHost(t, deployment)
 
 	// When
-	content, err := getConnectionInstructionsTextUnsafe(testResolverContext(t), deployment)
+	content, err := GetConnectionInstructionsText(testResolverContext(t), deployment)
 	// Then
 	if err != nil {
 		t.Fatalf("expected stopped deployment info to be rendered, got error: %v", err)

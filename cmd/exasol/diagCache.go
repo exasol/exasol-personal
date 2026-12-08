@@ -29,7 +29,7 @@ or clearing cache locks.
 		}
 
 		return addRenderedTerminalOutput(func(writer io.Writer) error {
-			return renderCacheDiagnosticsText(writer, artifactCache.Diagnose())
+			return renderCacheDiagnosticsText(writer, artifactCache.Diagnose(cmd.Context()))
 		})
 	},
 }
@@ -101,8 +101,19 @@ func cacheLockStatusLine(lock resource.CacheLockStatus) string {
 	if lock.Error != "" {
 		return "Lock status: error: " + lock.Error
 	}
+	if len(lock.Holders) > 0 {
+		holders := make([]string, 0, len(lock.Holders))
+		for _, holder := range lock.Holders {
+			holders = append(holders, holder.String())
+		}
+
+		return "Lock status: in use by " + strings.Join(holders, ", ")
+	}
+	if lock.MarkerPath != "" {
+		return "Lock status: locked by an older launcher version through " + lock.MarkerPath
+	}
 	if lock.Locked {
-		return fmt.Sprintf("Lock status: locked (%s)", lock.Mode)
+		return "Lock status: in use by another launcher command"
 	}
 
 	return "Lock status: unlocked"
@@ -120,5 +131,6 @@ func writeLines(writer io.Writer, lines []string) error {
 
 // nolint: gochecknoinits
 func init() {
+	requireNoDeploymentLock(diagCacheCmd)
 	diagCmd.AddCommand(diagCacheCmd)
 }

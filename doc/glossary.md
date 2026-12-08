@@ -24,9 +24,14 @@ The lifecycle state a deployment directory records between command invocations, 
 See [Deployment state & locking](launcher_state.md).
 
 ### State Files
-The files through which the launcher carries deployment state across invocations: the persistent workflow state, the temporary deployment lock, and the plain-text deployment version marker.
+The files through which the launcher carries deployment state across invocations: the persistent workflow state and the plain-text deployment version marker.
 
 See [Deployment state & locking](launcher_state.md).
+
+### Deployment Lock
+The shared or exclusive access to the selected deployment that a command declares and holds for its whole run, as an operating system file lock that ends with the launcher process. Deployment operations assume that their caller holds it.
+
+See [Deployment state & locking](launcher_state.md#deployment-lock).
 
 ### Post-Deployment Scripts
 Scripts an installation preset executes on provisioned infrastructure to initialize the database and perform setup tasks. They may run node-local (unattended) or be driven by the launcher.

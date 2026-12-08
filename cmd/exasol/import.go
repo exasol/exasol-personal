@@ -12,6 +12,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/connect"
 	connecttypes "github.com/exasol/exasol-personal/internal/connect/types"
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -167,6 +168,7 @@ func registerImportFlags() {
 func init() {
 	requireDefaultDeploymentCompatibility(importCmd)
 	requireInitializedDeploymentDir(importCmd)
+	requireDeploymentLock(importCmd, locking.Shared)
 	registerImportFlags()
 	registerDeploymentDirFlag(importCmd, commonFlags)
 	registerOutputFlags(importCmd, commonFlags)

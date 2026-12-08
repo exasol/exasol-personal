@@ -11,6 +11,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -150,6 +151,8 @@ func init() {
 	registerVerboseFlag(startCmd, commonFlags)
 	registerDeploymentDirFlag(startCmd, commonFlags)
 	registerOutputFlags(startCmd, commonFlags)
+	requireDeploymentLock(startCmd, locking.Exclusive)
+	skipWhileDeploymentInUse(startCmd)
 	rootCmd.AddCommand(startCmd)
 
 	requireDefaultDeploymentCompatibility(stopCmd)
@@ -158,5 +161,7 @@ func init() {
 	registerVerboseFlag(stopCmd, commonFlags)
 	registerDeploymentDirFlag(stopCmd, commonFlags)
 	registerOutputFlags(stopCmd, commonFlags)
+	requireDeploymentLock(stopCmd, locking.Exclusive)
+	skipWhileDeploymentInUse(stopCmd)
 	rootCmd.AddCommand(stopCmd)
 }

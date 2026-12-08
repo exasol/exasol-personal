@@ -10,6 +10,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/exasol/exasol-personal/internal/mcpclient"
 	"github.com/spf13/cobra"
 )
@@ -46,11 +47,15 @@ func newMCPCommand(flags *CommonFlags) *cobra.Command {
 	status.Short = "Show the MCP server's state and endpoint"
 	disable := newSidecarDisableCommand(flags, deploy.MCPSidecarName)
 	disable.Short = "Disable the MCP server and remove its runtime resources"
+	requireNoDeploymentLock(command)
 	for _, child := range []*cobra.Command{enable, status, disable} {
+		requireDeploymentLock(child, locking.Exclusive)
 		addSidecarSubcommand(command, child, flags, true)
 	}
-	// Listing clients answers before a deployment exists.
-	addSidecarSubcommand(command, newMCPInstructionsCommand(flags), flags, false)
+	instructions := newMCPInstructionsCommand(flags)
+	// Listing clients reads no deployment, so only client instructions lock it.
+	requireNoDeploymentLock(instructions)
+	addSidecarSubcommand(command, instructions, flags, false)
 
 	return command
 }
@@ -96,7 +101,13 @@ func newMCPInstructionsCommand(flags *CommonFlags) *cobra.Command {
 			if err := requireMCPDeployment(flags.Deployment(), client.ID); err != nil {
 				return err
 			}
-			endpoint, err := deploy.MCPServerURL(command.Context(), flags.Deployment())
+			var endpoint string
+			err := readDeploymentShared(command.Context(), flags.Deployment(), func() error {
+				var urlErr error
+				endpoint, urlErr = deploy.MCPServerURL(flags.Deployment())
+
+				return urlErr
+			})
 			if errors.Is(err, deploy.ErrMCPServerNotEnabled) {
 				addTerminalCallToAction(fmt.Sprintf(
 					mcpEnableGuidance, flags.Deployment().CLISelection(),

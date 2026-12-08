@@ -4,7 +4,8 @@
 package main
 
 import (
-	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/config"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -22,10 +23,7 @@ var infoCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		cmd.SilenceUsage = true
-		details, err := deploy.GetDiagnosticDeploymentInfo(
-			cmd.Context(),
-			commonFlags.Deployment(),
-		)
+		details, err := config.ReadDeploymentInfo(commonFlags.Deployment())
 		if err != nil {
 			return err
 		}
@@ -39,5 +37,6 @@ func init() {
 	requireDefaultDeploymentCompatibility(infoCmd)
 	requireInitializedDeploymentDir(infoCmd)
 	registerDeploymentDirFlag(infoCmd, commonFlags)
+	requireDeploymentLock(infoCmd, locking.Shared)
 	diagCmd.AddCommand(infoCmd)
 }

@@ -52,6 +52,7 @@ func TestPurposePaths_ResolveUnderPlatformRoots(t *testing.T) {
 			for want, resolve := range map[string]func() (string, error){
 				filepath.Join(durableRoot, "deployments"):               DeploymentsRootPath,
 				filepath.Join(durableRoot, "history", "exasol_history"): HistoryFilePath,
+				filepath.Join(durableRoot, "locks"):                     LocksRootPath,
 				filepath.Join(configRoot, "resources.yaml"):             ResourceConfigFilePath,
 				filepath.Join(cacheRoot, "resources"):                   CacheRootPath,
 			} {
@@ -64,6 +65,16 @@ func TestPurposePaths_ResolveUnderPlatformRoots(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRuntimeLocksRootPath_IsBelowTheRuntimeDirectory(t *testing.T) {
+	t.Parallel()
+
+	// When
+	got := RuntimeLocksRootPath(filepath.Join("run", "user", "1000"))
+
+	// Then
+	require.Equal(t, filepath.Join("run", "user", "1000", "exasol", "launcher", "locks"), got)
 }
 
 func TestMacOSPaths_UseHomeDirectory(t *testing.T) {

@@ -4,7 +4,6 @@
 package resource
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -145,7 +144,7 @@ func TestGitSource_Fetch_ClonesLocalRepo(t *testing.T) {
 
 	// When
 	loc := ParseURI("git+file://" + repoDir).Locator
-	if err := src.Fetch(context.Background(), loc, cloneDir); err != nil {
+	if err := src.Fetch(unlockedContext(t), loc, cloneDir); err != nil {
 		t.Fatalf("expected clone to succeed, got %v", err)
 	}
 
@@ -178,7 +177,7 @@ func TestGitSource_Fetch_BranchRef(t *testing.T) {
 	src := &GitSource{}
 
 	// When
-	err := src.Fetch(context.Background(), ParseURI(repoDir+"@feature").Locator, cloneDir)
+	err := src.Fetch(unlockedContext(t), ParseURI(repoDir+"@feature").Locator, cloneDir)
 	if err != nil {
 		t.Fatalf("expected branch clone to succeed, got %v", err)
 	}
@@ -201,7 +200,7 @@ func TestGitSource_Fetch_TagRef(t *testing.T) {
 	src := &GitSource{}
 
 	// When
-	err := src.Fetch(context.Background(), ParseURI(repoDir+"@v1.0.0").Locator, cloneDir)
+	err := src.Fetch(unlockedContext(t), ParseURI(repoDir+"@v1.0.0").Locator, cloneDir)
 	if err != nil {
 		t.Fatalf("expected tag clone to succeed, got %v", err)
 	}
@@ -235,7 +234,7 @@ func TestGitSource_Probe_NoRef(t *testing.T) {
 	src := &GitSource{}
 
 	// When
-	probe, err := src.Probe(context.Background(), ParseURI(repoDir).Locator)
+	probe, err := src.Probe(unlockedContext(t), ParseURI(repoDir).Locator)
 	hash := probe.Identity
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -267,7 +266,7 @@ func TestGitSource_Probe_BranchRef(t *testing.T) {
 	src := &GitSource{}
 
 	// When
-	probe, err := src.Probe(context.Background(), ParseURI(repoDir+"@feature").Locator)
+	probe, err := src.Probe(unlockedContext(t), ParseURI(repoDir+"@feature").Locator)
 	hash := probe.Identity
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -293,7 +292,7 @@ func TestGitSource_Fetch_CommitSHA(t *testing.T) {
 	src := &GitSource{}
 
 	// When
-	err := src.Fetch(context.Background(), ParseURI(repoDir+"@"+headHash).Locator, cloneDir)
+	err := src.Fetch(unlockedContext(t), ParseURI(repoDir+"@"+headHash).Locator, cloneDir)
 	if err != nil {
 		t.Fatalf("expected SHA clone to succeed, got %v", err)
 	}
@@ -454,7 +453,7 @@ func TestGitSource_Probe_CommitSHANeedsNoRemote(t *testing.T) {
 
 	// When
 	probe, err := src.Probe(
-		context.Background(),
+		unlockedContext(t),
 		Locator{URL: "https://unreachable.invalid/org/repo.git", Ref: sha},
 	)
 	if err != nil {
@@ -475,7 +474,7 @@ func TestGitSource_Probe_UnreachableRemoteIsReported(t *testing.T) {
 
 	// When
 	_, err := src.Probe(
-		context.Background(),
+		unlockedContext(t),
 		Locator{URL: "https://unreachable.invalid/org/repo.git", Ref: "main"},
 	)
 
