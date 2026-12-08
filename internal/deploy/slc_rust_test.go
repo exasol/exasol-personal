@@ -6,15 +6,12 @@ package deploy
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/directorymutex"
 )
 
 func TestRustSLCArchSuffix(t *testing.T) {
@@ -148,36 +145,6 @@ func TestResolveRustSLCSourceKeepsAnExplicitSource(t *testing.T) {
 		if got != source {
 			t.Fatalf("resolveRustSLCSource(%q) = %q, want it unchanged", source, got)
 		}
-	}
-}
-
-func TestInstallRustSLCRequiresTheDeploymentLock(t *testing.T) {
-	t.Parallel()
-
-	// Given
-	deployment := config.NewDeploymentDir(t.TempDir())
-	mutex, err := directorymutex.New(deployment.Root())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	opts := RustSLCInstallOpts{Source: "container.tar.gz"}
-
-	held := mutex.WithExclusive(context.Background(), nil, func(any) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-		defer cancel()
-
-		// When
-		_, err := InstallRustSLC(ctx, deployment, opts, false, true, nil)
-		// Then
-		if !errors.Is(err, ErrDeploymentDirectoryLocked) {
-			t.Fatalf("expected ErrDeploymentDirectoryLocked, got %v", err)
-		}
-
-		return nil
-	})
-	if held != nil {
-		t.Fatalf("holding the lock failed: %v", held)
 	}
 }
 

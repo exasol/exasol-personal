@@ -4,7 +4,6 @@
 package resource
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,7 +56,7 @@ func TestFileSource_Probe_ReportsPathInPlace(t *testing.T) {
 
 	for _, path := range paths {
 		// When
-		probe, err := FileSource{}.Probe(context.Background(), Locator{URL: "file://" + path})
+		probe, err := FileSource{}.Probe(unlockedContext(t), Locator{URL: "file://" + path})
 		if err != nil {
 			t.Fatalf("Probe(%s): %v", path, err)
 		}
@@ -76,7 +75,7 @@ func TestFileSource_Probe_MissingPathReturnsError(t *testing.T) {
 	src := FileSource{}
 
 	// When
-	_, err := src.Probe(context.Background(), Locator{URL: "file:///nonexistent/path"})
+	_, err := src.Probe(unlockedContext(t), Locator{URL: "file:///nonexistent/path"})
 
 	// Then
 	if err == nil {
@@ -99,7 +98,7 @@ func TestFileSource_Probe_ChangedArchiveChangesIdentity(t *testing.T) {
 	loc := Locator{URL: "file://" + archive}
 
 	// When
-	before, err := src.Probe(context.Background(), loc)
+	before, err := src.Probe(unlockedContext(t), loc)
 	if err != nil {
 		t.Fatalf("first probe: %v", err)
 	}
@@ -109,7 +108,7 @@ func TestFileSource_Probe_ChangedArchiveChangesIdentity(t *testing.T) {
 		t.Fatalf("rewrite: %v", err)
 	}
 
-	after, err := src.Probe(context.Background(), loc)
+	after, err := src.Probe(unlockedContext(t), loc)
 	if err != nil {
 		t.Fatalf("second probe: %v", err)
 	}
@@ -132,11 +131,11 @@ func TestFileSource_Probe_UnchangedArchiveKeepsIdentity(t *testing.T) {
 	loc := Locator{URL: "file://" + archive}
 
 	// When
-	first, err := src.Probe(context.Background(), loc)
+	first, err := src.Probe(unlockedContext(t), loc)
 	if err != nil {
 		t.Fatalf("first probe: %v", err)
 	}
-	second, err := src.Probe(context.Background(), loc)
+	second, err := src.Probe(unlockedContext(t), loc)
 	if err != nil {
 		t.Fatalf("second probe: %v", err)
 	}

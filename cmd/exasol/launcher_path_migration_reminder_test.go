@@ -222,20 +222,21 @@ func TestQueueDeferredPathMigrationCTAs_JSONPreservesTextReminder(t *testing.T) 
 func TestPathMigrationCTA_QuotesPathsAndConditionsUnlocking(t *testing.T) {
 	t.Parallel()
 
-	// Given a locked deployment whose path requires shell quoting
+	// Given a deployment locked by an older launcher version whose path
+	// requires shell quoting
 	pending := pathMigrationDeferralError{
 		legacyPath: "/home/user's deployments/prod",
 		newPath:    "/home/current/prod",
-		reason:     migrationLocked,
+		reason:     migrationLockedByOlderVersion,
 	}
 
 	// When its migration guidance is rendered
 	message := pathMigrationCTA(pending)
 
-	// Then it names both paths and offers unlock only after operations have stopped
+	// Then it names both paths and offers unlock only if no older launcher runs
 	require.Contains(t, message, pending.legacyPath)
 	require.Contains(t, message, pending.newPath)
-	require.Contains(t, message, "If none is running")
+	require.Contains(t, message, "If no older launcher version is running")
 	require.Contains(t, message, "--deployment-dir '/home/user'\\''s deployments/prod'")
 }
 

@@ -5,7 +5,6 @@ package resource
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -55,7 +54,7 @@ func TestResolver_ReportsIdentityResolutionFailure(t *testing.T) {
 	}
 
 	// When
-	_, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
+	_, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset")
 
 	// Then
 	if err == nil {
@@ -87,7 +86,7 @@ func TestResolver_RejectsAndDoesNotRecordMismatchedContent(t *testing.T) {
 	}
 
 	// When
-	_, err := resolveTestDefinition(context.Background(), resolver, def, "payload")
+	_, err := resolveTestDefinition(unlockedContext(t), resolver, def, "payload")
 
 	// Then
 	if err == nil ||
@@ -120,7 +119,7 @@ func TestResolver_LocalDirectoryOccupiesNoCacheEntry(t *testing.T) {
 	}
 
 	// When
-	got, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
+	got, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset")
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -149,15 +148,15 @@ func TestResolver_InPlaceExtractionIsNotReportedAsCorrupt(t *testing.T) {
 		Extract:  true,
 		Artifact: map[string]ArtifactSpec{anyPlatformKey: {URL: "file://" + archive}},
 	}
-	resolved, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
+	resolved, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset")
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 
 	// When
-	report := resolver.cache.Diagnose()
+	report := resolver.cache.Diagnose(unlockedContext(t))
 	if _, err := resolver.cache.Clean(
-		context.Background(), CleanOptions{Mode: CleanupModeInvalid},
+		unlockedContext(t), CleanOptions{Mode: CleanupModeInvalid},
 	); err != nil {
 		t.Fatalf("clean invalid: %v", err)
 	}
@@ -220,7 +219,7 @@ func TestResolver_StartsFreshOnPriorCacheSchemaVersion(t *testing.T) {
 	}, cache.root, "linux", "amd64")
 
 	// When
-	path, err := resolver.Resolve(context.Background(), "tool")
+	path, err := resolver.Resolve(unlockedContext(t), "tool")
 	if err != nil {
 		t.Fatalf("resolve with earlier cache schema: %v", err)
 	}
@@ -294,7 +293,7 @@ func TestResolver_InterruptedFetchLeavesNoUsableEntry(t *testing.T) {
 	}
 
 	// When
-	if _, err := resolveTestDefinition(context.Background(), resolver, def, "payload"); err == nil {
+	if _, err := resolveTestDefinition(unlockedContext(t), resolver, def, "payload"); err == nil {
 		t.Fatal("expected the first attempt to fail")
 	}
 
@@ -312,7 +311,7 @@ func TestResolver_InterruptedFetchLeavesNoUsableEntry(t *testing.T) {
 	}
 
 	// When
-	path, err := resolveTestDefinition(context.Background(), resolver, def, "payload")
+	path, err := resolveTestDefinition(unlockedContext(t), resolver, def, "payload")
 	// Then
 	if err != nil {
 		t.Fatalf("expected the second attempt to succeed, got %v", err)
@@ -335,7 +334,7 @@ func TestCache_CleanupReclaimsInterruptedEntries(t *testing.T) {
 
 	// When
 	opts := CleanOptions{Mode: CleanupModeIncomplete}
-	summary, err := cache.Clean(context.Background(), opts)
+	summary, err := cache.Clean(unlockedContext(t), opts)
 	// Then
 	if err != nil {
 		t.Fatalf("clean: %v", err)
@@ -367,7 +366,7 @@ func TestCache_CleanupPreviewsInterruptedEntriesWithoutMutation(t *testing.T) {
 	}
 
 	// When
-	summary, err := cache.Clean(context.Background(), CleanOptions{
+	summary, err := cache.Clean(unlockedContext(t), CleanOptions{
 		Mode: CleanupModeIncomplete, DryRun: true,
 	})
 	// Then

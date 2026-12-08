@@ -7,10 +7,8 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/directorymutex"
 )
 
 func TestStatus_IncludesDeploymentDirInStatusObject(t *testing.T) {
@@ -47,39 +45,6 @@ func TestStatus_ReportsNotInitializedForMissingDirectory(t *testing.T) {
 	}
 	if status.Status != StatusNotInitialized {
 		t.Fatalf("expected status %q, got %q", StatusNotInitialized, status.Status)
-	}
-}
-
-func TestStatus_ReportsOperationInProgressWhenLockedBeforeStateFileExists(t *testing.T) {
-	t.Parallel()
-
-	// Given: an existing deployment directory locked exclusively before init writes state.
-	deployment := config.NewDeploymentDir(t.TempDir())
-	mutex, err := directorymutex.New(deployment.Root())
-	if err != nil {
-		t.Fatalf("expected mutex creation to succeed, got: %v", err)
-	}
-	if err := mutex.AcquireExclusive(context.Background()); err != nil {
-		t.Fatalf("expected exclusive lock to succeed, got: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = mutex.ReleaseExclusive(context.Background())
-	})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-
-	// When: status is requested while the init lock is still held.
-	status, err := Status(ctx, deployment)
-	// Then: the deployment is reported as having an operation in progress.
-	if err != nil {
-		t.Fatalf("expected no error, got: %v", err)
-	}
-	if status.Status != StatusOperationInProgress {
-		t.Fatalf("expected status %q, got %q", StatusOperationInProgress, status.Status)
-	}
-	if status.Message == "" {
-		t.Fatal("expected operation-in-progress message, got empty message")
 	}
 }
 

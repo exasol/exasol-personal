@@ -2,14 +2,11 @@
 
 Exasol deployments have a lifecycle that begins with `init` (or `install`), continues with `deploy`, and ends with `destroy`.
 
-The launcher keeps this lifecycle consistent across command invocations using two files in the deployment directory:
-
-- A **persistent state file** (`.exasolLauncherState.json`) that records the deployment's current workflow state and additional launcher metadata.
-- A **temporary lock file** (`.exasolLock.json`) that prevents concurrent, conflicting operations.
+The launcher keeps this lifecycle consistent across command invocations with a **persistent state file** (`.exasolLauncherState.json`) in the deployment directory, which records the deployment's current workflow state and additional launcher metadata, and with a **deployment lock** that keeps concurrent launcher commands from conflicting.
 
 Deployment compatibility also relies on a stable, plain-text deployment-version marker file (`.exasolLauncher.version`).
 
-This document is an architecture guide for developers. It describes what is stored in these files, the invariants they must uphold, and the intended usage patterns.
+This document is an architecture guide for developers. It describes what is stored in these files, how commands lock a deployment, the invariants they must uphold, and the intended usage patterns.
 
 ## Persistent state: `.exasolLauncherState.json`
 
@@ -65,7 +62,7 @@ The workflow states are the contract between commands (and across process restar
 
 Commands that mutate a deployment directory should follow a consistent, conservative pattern:
 
-1. **Acquire the deployment lock** before making any changes.
+1. **Declare exclusive access** to the deployment (see [Deployment lock](#deployment-lock)).
     - This prevents concurrent launcher processes from modifying the same deployment directory at the same time.
 
 2. **Read the persistent state** and **validate** that the requested operation is permitted.
@@ -86,24 +83,17 @@ Commands that mutate a deployment directory should follow a consistent, conserva
 6. **Commit a failure state** on failure (when appropriate).
     - `deploymentFailed` exists to make non-retryable `deploy` failures explicit.
 
-Some operations that only read state (for example, `status`) generally do not need to take the lock.
-Operations that update the persistent state (including version-check bookkeeping) should use the lock to avoid races with lifecycle commands.
+Commands that only read state declare shared access, so they run alongside each other but not alongside a command that changes the deployment.
 
-## Temporary lock: `.exasolLock.json`
+## Deployment lock
 
-The lock file is created at the start of deployment-directory-dependent operations and removed when the operation finishes.
+Every runnable command declares, as a command annotation, whether it reads the selected deployment (shared access), changes it (exclusive access), or takes no deployment lock; a unit test requires the declaration. The root pre-run takes the declared lock once, after deployment resolution and compatibility checks and before the deployment log session starts, and the launcher releases it when the command returns. `init` and `install` create the deployment directory before locking it, create it again if another command removes it while they wait for the lock, and remove what they created if the command fails while holding the lock and leaves it empty; the launcher's deployments root is never removed. `start` and `stop` also declare that a deployment in use skips them: they print the in-use error as a warning and exit successfully without running. Any other command whose deployment directory does not exist runs without the lock and reports the missing directory itself.
 
-- If the lock already exists, the launcher must fail fast (the deployment directory is assumed to be in use).
-- Lock acquisition/release should be robust against interrupts so that locks are not leaked.
+Deployment operations never lock: they assume that their caller holds the declared access, so an operation called from several commands, or from another operation, cannot lock the deployment twice. Code that is not one command on one deployment locks with a scoped helper: `exasol info`, `exasol status`, and the per-entry status in `exasol deployments list`, which report a deployment in use as `operation_in_progress` instead of failing, and the post-command version check, which updates version-check bookkeeping and skips the check while another command uses the deployment.
 
-### Forceful unlocking (`exasol unlock`)
+The lock is an operating system file lock that ends with the launcher process, so a crashed or killed launcher leaves no lock behind. The [locking package](../internal/locking/locking.md) owns lock files, holder records, and the errors that commands render: in use, with the holding commands; held by an older launcher version, with the unlock command; and no local folder with file lock support.
 
-The `unlock` command deletes the lock file.
-
-This is a recovery tool for cases where a previous launcher process crashed and did not clean up.
-It does **not** repair the workflow state and it cannot guarantee that the deployment directory is consistent.
-
-As a rule: do not `unlock` unless you are certain no other launcher instance is running for that deployment directory.
+`exasol diag unlock` removes the locks that older launcher versions left in the deployment directory. It does **not** repair the workflow state, so use it only when no launcher of an older version is running for that deployment directory.
 
 ## Workflow diagram
 

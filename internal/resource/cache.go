@@ -12,8 +12,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/exasol/exasol-personal/internal/directorymutex"
 	"github.com/exasol/exasol-personal/internal/launcherpaths"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -31,13 +31,7 @@ const (
 	integrityStatusReadError = "read_error"
 )
 
-var (
-	ErrInvalidCacheConfig = errors.New("invalid resource cache configuration")
-	ErrCacheLocked        = errors.New(
-		"resource cache is locked by another operation; please wait; " +
-			"run `exasol cache unlock` only if no launcher process is using the cache",
-	)
-)
+var ErrInvalidCacheConfig = errors.New("invalid resource cache configuration")
 
 type CacheConfig struct {
 	//nolint:tagliatelle // YAML config uses snake_case field names.
@@ -85,13 +79,14 @@ type CleanSummary struct {
 	Entries        []CacheEntryInfo `json:"entries"`
 }
 
+// CacheLockStatus reports whether launchers of this version hold the cache,
+// with Holders, or an older launcher version left its lock, at MarkerPath.
 type CacheLockStatus struct {
-	CacheExists bool   `json:"cacheExists"`
-	Locked      bool   `json:"locked"`
-	Mode        string `json:"mode,omitempty"`
-	SharedCount int    `json:"sharedCount,omitempty"`
-	MarkerPath  string `json:"markerPath,omitempty"`
-	Error       string `json:"error,omitempty"`
+	CacheExists bool             `json:"cacheExists"`
+	Locked      bool             `json:"locked"`
+	Holders     []locking.Holder `json:"holders,omitempty"`
+	MarkerPath  string           `json:"markerPath,omitempty"`
+	Error       string           `json:"error,omitempty"`
 }
 
 func NewDefaultCache() (*Cache, error) {
@@ -381,7 +376,6 @@ func (c *Cache) removeEntries(index *cacheIndex, summary CleanSummary) error {
 	return nil
 }
 
-// Lock markers must survive because cleanup already holds the lock.
 func (c *Cache) wipeCacheContents(index *cacheIndex) error {
 	entries, err := os.ReadDir(c.root)
 	if err != nil {
@@ -394,9 +388,6 @@ func (c *Cache) wipeCacheContents(index *cacheIndex) error {
 	}
 
 	for _, entry := range entries {
-		if directorymutex.IsMarkerName(entry.Name()) {
-			continue
-		}
 		if err := os.RemoveAll(filepath.Join(c.root, entry.Name())); err != nil {
 			return err
 		}
