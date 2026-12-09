@@ -170,20 +170,20 @@ A few things worth knowing about this override:
 
 ### Glob-based resource groups
 
-A resource entry can declare a `glob` pattern. Generation expands every match into an independent `<group>/<member>` resource. Built-in infrastructure and installation presets are declared this way:
+A resource entry can declare a `glob` pattern. Generation expands every match into an independent `<group>/<member>` resource. Built-in presets are declared this way:
 
 ```yaml
-infrastructure-presets:
+presets:
   glob: "*"
   embed: always
   artifact:
     any:
-      url: assets/infrastructure
+      url: assets/presets
 ```
 
 `resource.Resolve(ctx, "<group>/<member>")` resolves one member. `resource.List("<group>/")` lists the members without materializing them. Each member has its own blob and cache entry. A pattern that matches nothing fails generation, so an empty group cannot ship.
 
-Adding a new built-in preset directory under `assets/infrastructure/` or `assets/installation/` needs no `resources.yaml` edit. It's picked up automatically the next time resources are generated, since `resourceembedder` re-matches each `glob` pattern against its current directory tree. For this reason, adding a category of built-in resources this way (rather than one hand-written catalog entry per item) is the model to follow for any future built-in resource category shaped like "one entry per subdirectory."
+Adding a new built-in preset directory under `assets/presets/` needs no `resources.yaml` edit. It's picked up automatically the next time resources are generated, since `resourceembedder` re-matches each `glob` pattern against its current directory tree. For this reason, adding a category of built-in resources this way (rather than one hand-written catalog entry per item) is the model to follow for any future built-in resource category shaped like "one entry per subdirectory."
 
 ## Development Workflow
 
@@ -304,8 +304,8 @@ The temporary legacy layout compatibility has a [removal checklist](launcher-pat
 
 **Windows fails with `tofu init -lockfile=readonly` due to missing hashes in `.terraform.lock.hcl`:**
 - Regenerate the lockfiles with hashes for all supported platforms: run `task tofu-lock-update`.
-- This updates the committed lockfile(s) under `assets/infrastructure/` without leaving temporary `.terraform/` directories behind.
-- Presets that don't use OpenTofu (no `tofu:` section in `infrastructure.yaml` or no `.tf` files) are skipped.
+- This updates the committed lockfile(s) under `assets/presets/` without leaving temporary `.terraform/` directories behind.
+- Presets without `.tf` files are skipped.
 
 **Tests fail with AWS errors:**
 - Verify AWS credentials are configured (`AWS_PROFILE` or credential files)

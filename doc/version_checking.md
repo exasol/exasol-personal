@@ -98,7 +98,7 @@ Repeated applies are idempotent:
 
 ### Configuration passed during installation
 
-At installation time, the launcher translates the CLI choice into installation preset variables and materializes the resolved values on the host.
+At installation time, the launcher translates the CLI choice into the installation preset's variables, and the preset materializes the resolved values on the host.
 
 Conceptually, installation scripts read installation-owned configuration (commonly from `/etc/exasol_launcher/installation.json`) and configure these c4 “host play” variables:
 

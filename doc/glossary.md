@@ -4,7 +4,7 @@ This document defines the internal terms contributors use across code, contribut
 
 ## Shared Terms
 
-Terms that users and contributors share have a single definition in the [user glossary](../user-docs/content/glossary.md): [Exasol Personal](../user-docs/content/glossary.md#exasol-personal), [Exasol Launcher](../user-docs/content/glossary.md#exasol-launcher), [deployment](../user-docs/content/glossary.md#deployment), [deployment directory](../user-docs/content/glossary.md#deployment-directory), [node](../user-docs/content/glossary.md#node), [preset](../user-docs/content/glossary.md#preset), [infrastructure preset](../user-docs/content/glossary.md#infrastructure-preset), and [installation preset](../user-docs/content/glossary.md#installation-preset). Use those definitions in contributor material too, rather than restating them here. For how the launcher uses the deployment directory internally, see [Architecture: State and Configuration Management](architecture.md#state-and-configuration-management).
+Terms that users and contributors share have a single definition in the [user glossary](../user-docs/content/glossary.md): [Exasol Personal](../user-docs/content/glossary.md#exasol-personal), [Exasol Launcher](../user-docs/content/glossary.md#exasol-launcher), [deployment](../user-docs/content/glossary.md#deployment), [deployment directory](../user-docs/content/glossary.md#deployment-directory), [node](../user-docs/content/glossary.md#node), and [preset](../user-docs/content/glossary.md#preset). Use those definitions in contributor material too, rather than restating them here. For how the launcher uses the deployment directory internally, see [Architecture: State and Configuration Management](architecture.md#state-and-configuration-management).
 
 ## Deployment Internals
 
@@ -28,10 +28,31 @@ The files through which the launcher carries deployment state across invocations
 
 See [Deployment state & locking](launcher_state.md).
 
-### Post-Deployment Scripts
-Scripts an installation preset executes on provisioned infrastructure to initialize the database and perform setup tasks. They may run node-local (unattended) or be driven by the launcher.
+### Preset Script
+A preset's optional Starlark script. It defines lifecycle functions, such as
+`deploy` and `destroy`, that the launcher runs in preset order during each
+operation.
 
-See [Preset development](presets.md#installation-preset).
+See [Preset development](presets.md#lifecycle-functions).
+
+### Primitive
+A launcher function a preset script loads from `@launcher`, such as `run`,
+`node`, `tofu` or `local`.
+
+See [Preset development](presets.md#primitives).
+
+### Preset Dependency
+A directory a preset names in its manifest. The launcher copies it into the
+deployment and runs it before its dependent. It can be a preset or plain
+content, such as an OpenTofu module or a Starlark library.
+
+See [Preset development](presets.md#dependencies).
+
+### Node Access
+How the launcher reaches a node, published by a preset with the node's
+details: over SSH, or through a local command.
+
+See [Preset development](presets.md#node-access).
 
 ### Database Instance
 The complete Exasol database system of one deployment: its nodes together with their storage, network configuration, and access rules.

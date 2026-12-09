@@ -1,6 +1,6 @@
-# IONOS Cloud infrastructure preset
+# IONOS Cloud preset
 
-Provisions Exasol Personal on IONOS Cloud dedicated core servers with Ubuntu 24.04, for use with the `ubuntu` installation preset.
+Provisions Exasol Personal on IONOS Cloud dedicated core servers with Ubuntu 24.04. The `ubuntu` preset completes it by default.
 
 ## Prerequisites
 

@@ -1,8 +1,8 @@
-# Exasol Ubuntu installation preset
+# Exasol Ubuntu preset
 
-This folder contains the **installation preset** for deploying Exasol on Ubuntu-based nodes.
-
-An installation preset defines *how software gets installed and configured on already-provisioned nodes*. It is intentionally separate from the **infrastructure preset** (which defines *what nodes, disks, and network get created*).
+This preset installs Exasol on Ubuntu-based nodes that an earlier preset
+provisions, such as `aws`. The cloud presets list it as their default, so
+`exasol install aws` runs `aws` and then `ubuntu`.
 
 ## What this preset does (conceptually)
 
@@ -75,4 +75,5 @@ If you extend or fork this preset, typical customization points are:
 
 For the overall architecture and terminology, see `doc/architecture.md` and `doc/glossary.md`.
 
-For the shared infrastructure↔installation contract (well-known paths, manifest schemas), see `doc/presets.md`.
+For the preset format and the conventions presets share (merged files,
+published nodes, node access), see `doc/presets.md`.

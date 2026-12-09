@@ -18,8 +18,8 @@ The Exasol Launcher (`exasol`) is a command-line application that automates the 
 - [Development Guide](development.md)
 - [Preset Development (contracts and schemas)](presets.md)
 - [Deployment directory compatibility](deployment_compatibility.md)
-- Installation preset documentation (see the README in `assets/installation/<preset>/`)
-- [AWS Infrastructure README](../assets/infrastructure/aws/README.md)
+- Built-in preset documentation (see the README in each preset directory, such
+  as the [AWS preset README](../assets/presets/aws/README.md))
 - [Exasol Documentation](https://docs.exasol.com/db/latest/home.htm)
 
 ## Implementation
@@ -54,8 +54,9 @@ The Exasol Launcher (`exasol`) is a command-line application that automates the 
 - No silent failures or data loss
 
 **Expandability**
-- Pluggable infrastructure presets per deployment target
-- Pluggable installation presets per operating system / approach
+- Presets that combine in any number and order, such as a cloud preset
+  followed by an installation preset
+- Preset scripts that define a preset's lifecycle in code
 - Extensible configuration system
 - Template-based customization
 
@@ -71,7 +72,7 @@ The Exasol Launcher (`exasol`) is a command-line application that automates the 
 
 ### Platform Support
 - **Deployment platforms:** Users can run the launcher on Linux, macOS, or Windows
-- **Deployment targets:** Cloud presets and local deployment backends
+- **Deployment targets:** Cloud presets and the local preset
 - **Distribution:** Single statically-compiled binary per platform
 
 ### Prerequisites
@@ -105,8 +106,9 @@ user-visible behavior.
 The `init` command prepares a deployment directory:
 
 1. Create deployment directory structure
-2. Extract the selected infrastructure and installation presets
-3. Write infrastructure variables (for example, a `.tfvars` file) and workflow state
+2. Copy the selected presets and their dependencies, and record their order
+3. Persist the variable values and workflow state
+4. Run each preset's `init` function, which generates files from the values
 
 **Output:** A self-contained deployment directory ready for provisioning.
 
@@ -114,16 +116,23 @@ The `init` command prepares a deployment directory:
 
 The `deploy` command provisions infrastructure and installs the database:
 
-1. **Validate inputs** - Check deployment directory (state + manifests) and infrastructure prerequisites
-2. **Provision resources** - Run the selected backend to create deployment resources
-3. **Wait for infrastructure ready** - Poll until instances are accessible
-4. **Execute and monitor installation** - Run the selected installation preset and report progress
-5. **Store connection information** - Save connection details locally
-6. **Display instructions** - Show user how to connect
+1. **Prepare** - Run every preset's `prepare` function, which checks host
+   prerequisites before the operation is recorded as in progress
+2. **Merge files** - Merge every preset's `files/` directory into the
+   deployment, with later presets taking precedence
+3. **Deploy** - Run every preset's `deploy` function, which provisions
+   resources and publishes node details
+4. **Install** - Run every preset's `install` function, which installs the
+   database and reports progress
+5. **Display instructions** - Show user how to connect
 
 **Output:** Running Exasol database with connection information.
 
-**Note:** An “unattended installation” style (node-local orchestration, launcher monitors only) is recommended, but not enforced. The installation preset defines what is executed and whether the launcher merely monitors or actively orchestrates steps.
+The launcher owns the workflow state, locking and interrupt handling. Preset
+scripts run inside these operations and use launcher primitives for local
+commands, node commands, OpenTofu and the local runtime. An unattended
+installation style (node-local orchestration, launcher monitors only) is
+recommended, but not enforced.
 
 ### Connection Flow
 
@@ -138,7 +147,8 @@ The `connect` command provides database access:
 The `destroy` command tears down all resources:
 
 1. Read deployment state
-2. Execute the selected backend destroy operation to remove deployment resources
+2. Run every preset's `destroy` function in reverse preset order, so a later
+   preset can still reach the nodes an earlier preset created
 3. Clean up state files (optional)
 
 ## Local Runtime Architecture
@@ -190,36 +200,36 @@ On Windows the containers run inside Podman's default machine, which the launche
 
 ### Preset Interfaces
 
-The Go application interacts with provisioning and installation through two preset types:
-
-For the detailed contract (well-known paths, host file locations) and the preset manifest/task schemas, see [Preset Development](presets.md).
+The launcher interacts with every preset through one model: a manifest that
+declares variables, dependencies and default presets, and an optional script
+whose lifecycle functions call launcher primitives. Built-in presets use the
+same model as external presets. For the manifest, lifecycle functions,
+primitives and conventions, see [Preset Development](presets.md).
 
 **Configuration (Input):**
-- Deployment directory contents (preset manifests, workflow state)
-- Infrastructure variables (passed to OpenTofu)
-- Installation preset inputs (preset-defined; often written to nodes during bootstrap)
+- Variable values declared by each preset's manifest and persisted in launcher
+  state
+- Files each preset contributes, merged into the deployment before deploy
 
 **Execution:**
-- OpenTofu binary invoked as subprocess
-- OpenTofu state managed locally
-- Cloud API calls handled by OpenTofu
+- Starlark scripts evaluated by the launcher, one lifecycle function at a time
+  across all presets
+- OpenTofu invoked as a subprocess by presets that use it, with its state
+  managed locally
 
-**Outputs (Consumed by Go app):**
-- Terraform outputs (JSON) - Resource IDs, IP addresses, DNS names
-- Deployment info file (JSON) - Connection details, node information
-- SSH private key - For status monitoring of cloud deployments
+**Outputs (Consumed by the launcher):**
+- Node details and node access published by presets
+- Secrets required by the launcher
+- Named commands, such as the container shell
 
 **Installation:**
-- Implemented by the selected installation preset
+- Implemented by an installation preset, such as `ubuntu`
 - May be unattended (node-local orchestration) or launcher-driven
 - Should provide clear progress and actionable failures for end users
 
-### Infrastructure Preset Details
+### Cloud Preset Details
 
-For detailed information about specific infrastructure presets:
-- **AWS:** See [AWS Infrastructure README](../assets/infrastructure/aws/README.md)
-
-Each infrastructure preset documents:
+Each cloud preset documents in its README:
 - Resource specifications (compute, storage, networking)
 - Security configurations
 - Variable definitions
@@ -238,13 +248,14 @@ For the compatibility contract and user-facing behavior, see [Deployment directo
 
 The deployment directory is the central artifact containing everything needed to manage a deployment:
 
-**Manifests and state:**
-- Preset manifests (infrastructure + installation)
-- Workflow state (used to detect interrupted/failed operations)
+**State:**
+- Launcher state: the ordered presets, their variable values and the workflow
+  state (used to detect interrupted or failed operations)
 
-**Infrastructure-as-Code:**
-- `infrastructure/` - Infrastructure preset templates
-- `installation/` - Installation preset assets used during installation on the nodes
+**Presets:**
+- One copy of every preset and dependency, so later commands run the code that
+  the deployment was created with
+- Files merged from every preset
 
 **Outputs:**
 - `deployment.json` - Deployment information (IPs, connection details)
@@ -259,7 +270,7 @@ The build resolves the launcher resource specification for its target platform a
 embeds only the referenced blobs. A `glob` resource expands during generation
 into independently resolvable `<group>/<member>` resources. Presets may carry a
 resource specification of their own; it forms a temporary layer over launcher
-resources while that preset is evaluated.
+resources while that preset's functions run.
 
 Users can inspect and maintain the cache with `exasol cache list`, `exasol cache clean`, `exasol cache clean --invalid`, `exasol cache clean --incomplete`, `exasol cache clean --all`, `exasol cache unlock`, and `exasol diag cache`. Diagnostics are read-only and include cache, lock, metadata, and checksum state.
 
@@ -303,36 +314,33 @@ Users can inspect and maintain the cache with `exasol cache list`, `exasol cache
 
 ## Extensibility
 
-### Adding Infrastructure Presets
+### Adding Presets
 
-The architecture supports multiple infrastructure presets through a template-based approach:
+A new deployment target or installation approach is a new preset. Built-in
+presets are picked up by the build without changes to launcher code, and
+external presets work the same way from a path, a Git repository or an
+archive:
 
-1. **Create infrastructure templates** - Add Terraform files in `assets/infrastructure/<preset>/`
-2. **Define infrastructure manifest** - Add preset metadata in `infrastructure.yaml`
-3. **Document infrastructure** - Create a preset README
-4. **Test deployment lifecycle** - Ensure init/deploy/destroy work correctly
+1. **Write the manifest** - Declare variables, dependencies and default presets
+2. **Write the script** - Define lifecycle functions, or load a shared library
+   such as the OpenTofu lifecycle
+3. **Document the preset** - Create a preset README
+4. **Test the deployment lifecycle** - Ensure init, deploy, stop, start and
+   destroy work correctly
 
-No changes to core application logic are required - the infrastructure preset is selected via configuration.
-
-### Adding Installation Presets
-
-Installation presets are selected during `init` and extracted into the deployment directory.
-
-For the developer-facing requirements (asset layout, infrastructure↔installation contract, and manifest schemas), see [Preset Development](presets.md).
+For the developer-facing requirements, see [Preset Development](presets.md).
 
 ### Configuration Extension
 
-New deployment parameters can be added without code changes:
-
-1. Add to deployment config YAML schema
-2. Pass as variables to Terraform templates
-3. Document in configuration reference
+New deployment parameters need no launcher code changes: a preset declares a
+variable in its manifest, and the launcher exposes it as a flag and passes its
+value to the preset's script.
 
 ### Customization Points
 
 Users and developers can customize:
-- Terraform templates (after `init`, before `deploy`)
-- Installation preset assets (after `init`, before `deploy`)
+- The preset copies in the deployment directory (after `init`, before
+  `deploy`)
 - Post-deployment scripts (in deployment directory)
 - Configuration values (via config file or CLI flags)
 
