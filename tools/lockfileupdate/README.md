@@ -1,6 +1,6 @@
 # Lockfile Update Tool
 
-This tool regenerates OpenTofu/Terraform provider lockfiles (`.terraform.lock.hcl`) for the infrastructure presets under `assets/infrastructure/`.
+This tool regenerates OpenTofu/Terraform provider lockfiles (`.terraform.lock.hcl`) for the presets under `assets/presets/`.
 
 It exists to keep lockfiles **valid across platforms** (Linux/macOS/Windows) while keeping the `assets/` directories **free of temporary OpenTofu artifacts** such as `.terraform/`.
 
@@ -14,10 +14,10 @@ This tool updates the lockfile by running `tofu providers lock` with a configure
 
 ## What it does (high level)
 
-For each infrastructure preset directory under `assets/infrastructure/*`:
+For each preset directory under `assets/presets/*`:
 
 1. Detect whether the preset actually uses OpenTofu.
-   - It must have an `infrastructure.yaml` with a `tofu:` section, **and**
+   - It must have a `preset.yaml`, **and**
    - it must contain at least one `.tf` file.
    Presets that don’t use OpenTofu are skipped.
 2. Copy the preset directory into a temporary working directory.
@@ -47,7 +47,7 @@ From the repository root:
 
 Optional flags:
 
-- `-infra-assets-dir=...` to point at a different infrastructure assets root (default: `./assets/infrastructure`).
+- `-presets-dir=...` to point at a different presets root (default: `./assets/presets`).
 - `-preset <name>` (repeatable) to update only specific preset directories.
 - `-platform <os_arch>` (repeatable) to override the default platform list.
 - `-v` for verbose output.

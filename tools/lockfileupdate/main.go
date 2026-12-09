@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/exasol/exasol-personal/assets/resourcedata"
+	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/util"
-	"gopkg.in/yaml.v3"
 )
 
 const lockFileName = ".terraform.lock.hcl"
@@ -52,9 +52,9 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
-	assetsInfraDir := flag.String("infra-assets-dir", "./assets/infrastructure", "Path to the infrastructure assets root directory")
+	presetsDir := flag.String("presets-dir", "./assets/presets", "Path to the presets root directory")
 	var onlyPresets stringListFlag
-	flag.Var(&onlyPresets, "preset", "Only update the given infrastructure preset directory name (repeatable)")
+	flag.Var(&onlyPresets, "preset", "Only update the given preset directory name (repeatable)")
 	var platforms stringListFlag
 	flag.Var(&platforms, "platform", "Platform to lock for, e.g. windows_amd64 (repeatable)")
 	verbose := flag.Bool("v", false, "Verbose output")
@@ -66,12 +66,12 @@ func main() {
 	}
 	platformList = uniqueSorted(platformList)
 
-	presetDirs, err := discoverInfrastructurePresetDirs(*assetsInfraDir, []string(onlyPresets))
+	presetDirs, err := discoverPresetDirs(*presetsDir, []string(onlyPresets))
 	if err != nil {
 		log.Fatal(err)
 	}
 	if len(presetDirs) == 0 {
-		log.Fatalf("no infrastructure presets found under %q", *assetsInfraDir)
+		log.Fatalf("no presets found under %q", *presetsDir)
 	}
 
 	for _, presetDir := range presetDirs {
@@ -81,11 +81,11 @@ func main() {
 	}
 }
 
-func discoverInfrastructurePresetDirs(infraAssetsDir string, onlyPresets []string) ([]string, error) {
-	infraAssetsDir = filepath.Clean(infraAssetsDir)
-	entries, err := os.ReadDir(infraAssetsDir)
+func discoverPresetDirs(presetsDir string, onlyPresets []string) ([]string, error) {
+	presetsDir = filepath.Clean(presetsDir)
+	entries, err := os.ReadDir(presetsDir)
 	if err != nil {
-		return nil, fmt.Errorf("read infra assets dir %q: %w", infraAssetsDir, err)
+		return nil, fmt.Errorf("read presets dir %q: %w", presetsDir, err)
 	}
 
 	allowed := map[string]bool{}
@@ -104,12 +104,12 @@ func discoverInfrastructurePresetDirs(infraAssetsDir string, onlyPresets []strin
 		if len(allowed) > 0 && !allowed[name] {
 			continue
 		}
-		candidate := filepath.Join(infraAssetsDir, name)
-		if _, err := os.Stat(filepath.Join(candidate, "infrastructure.yaml")); err != nil {
+		candidate := filepath.Join(presetsDir, name)
+		if _, err := os.Stat(filepath.Join(candidate, presets.ManifestFilename)); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			return nil, fmt.Errorf("stat infrastructure.yaml for %q: %w", candidate, err)
+			return nil, fmt.Errorf("stat %s for %q: %w", presets.ManifestFilename, candidate, err)
 		}
 		presetDirs = append(presetDirs, candidate)
 	}
@@ -190,27 +190,9 @@ func updateLockfileForPreset(ctx context.Context, presetDir string, platforms []
 	return nil
 }
 
+// presetRequiresTofuLockfile treats a preset as an OpenTofu preset when it
+// contains OpenTofu configuration.
 func presetRequiresTofuLockfile(presetDir string) (bool, string, error) {
-	// Condition 1: infrastructure.yaml declares tofu configuration.
-	manifestPath := filepath.Join(presetDir, "infrastructure.yaml")
-	data, err := os.ReadFile(manifestPath)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, "missing infrastructure.yaml", nil
-		}
-		return false, "", fmt.Errorf("read %q: %w", manifestPath, err)
-	}
-	var m struct {
-		Tofu *yaml.Node `yaml:"tofu"`
-	}
-	if err := yaml.Unmarshal(data, &m); err != nil {
-		return false, "", fmt.Errorf("parse %q: %w", manifestPath, err)
-	}
-	if m.Tofu == nil {
-		return false, "no tofu section in infrastructure.yaml", nil
-	}
-
-	// Condition 2: preset contains at least one .tf file (otherwise running `tofu providers lock` is pointless).
 	hasTf, err := hasTerraformFiles(presetDir)
 	if err != nil {
 		return false, "", err
