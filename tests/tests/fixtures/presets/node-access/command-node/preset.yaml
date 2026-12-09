@@ -1,0 +1,16 @@
+name: Command node
+description: Publishes one node reached through a local command. Local only.
+
+variables:
+  access_executable:
+    description: Executable that reaches the node
+    type: string
+    default: ""
+  access_script:
+    description: Script the executable runs to reach the node
+    type: string
+    default: ""
+  mode:
+    description: "What the preset publishes: full, no-access, no-container, no-host or unknown-kind"
+    type: string
+    default: full

@@ -13,13 +13,13 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/remote"
 	"github.com/exasol/exasol-personal/internal/resource"
-	"github.com/exasol/exasol-personal/internal/resource/resourcetest"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -73,16 +73,29 @@ func TestCommandAccessRunsExecutableWithCommand(t *testing.T) {
 	}
 }
 
-func TestCommandAccessResolvesResourceOnUse(t *testing.T) {
+func TestCommandAccessResolvesResourceAgainAfterCacheIsCleared(t *testing.T) {
 	t.Parallel()
 
 	// Given
-	ctx := resourcetest.NewResolverContext(t, resource.ResourceSpec{
-		"node-tool": {Artifact: map[string]resource.ArtifactSpec{
+	cacheRoot := t.TempDir()
+	resolver, err := resource.New(resource.Options{
+		Definitions: resource.ResourceSpec{"node-tool": {Artifact: map[string]resource.ArtifactSpec{
 			"any": {URL: "file://" + os.Args[0]},
-		}},
+		}}},
+		CacheRoot: cacheRoot,
+		Platform:  resource.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH},
 	})
+	if err != nil {
+		t.Fatalf("build resolver: %v", err)
+	}
+	ctx := resource.NewContext(t.Context(), resolver)
 	node := commandNode(config.NodeAccess{Resource: "node-tool"})
+	if _, err := runOnNode(ctx, t, node); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if err := os.RemoveAll(cacheRoot); err != nil {
+		t.Fatalf("clear cache: %v", err)
+	}
 
 	// When
 	output, err := runOnNode(ctx, t, node)
