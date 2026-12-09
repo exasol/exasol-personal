@@ -1,0 +1,17 @@
+name: Recorder
+description: Records the lifecycle functions it runs. Local only.
+
+variables:
+  python:
+    description: Python interpreter that runs the recording commands
+    type: string
+    default: python3
+  greeting:
+    description: Greeting the script records at init
+    type: string
+    default: hello
+  mac_only:
+    description: Setting that applies only on macOS
+    type: string
+    default: unused
+    platforms: [darwin]

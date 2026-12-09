@@ -1,0 +1,8 @@
+name: OpenTofu variables
+description: Passes its manifest variables to a provider-free OpenTofu configuration. Local only.
+
+variables:
+  greeting:
+    description: Greeting the OpenTofu configuration returns as an output
+    type: string
+    default: hello

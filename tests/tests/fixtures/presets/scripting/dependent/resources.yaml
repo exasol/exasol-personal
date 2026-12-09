@@ -1,0 +1,16 @@
+library:
+  artifact:
+    any:
+      url: ../library
+tool:
+  artifact:
+    linux/amd64:
+      url: bin/linux-amd64.sh
+    linux/arm64:
+      url: bin/linux-arm64.sh
+    darwin/amd64:
+      url: bin/darwin-amd64.sh
+    darwin/arm64:
+      url: bin/darwin-arm64.sh
+    windows/amd64:
+      url: bin/windows-amd64.cmd

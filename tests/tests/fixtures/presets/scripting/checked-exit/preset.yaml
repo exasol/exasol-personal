@@ -1,0 +1,8 @@
+name: Checked exit
+description: Reads the exit code of a failing command instead of failing. Local only.
+
+variables:
+  python:
+    description: Python interpreter that runs the failing command
+    type: string
+    default: python3

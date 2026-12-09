@@ -1,0 +1,8 @@
+name: Endless command
+description: Runs a command during deploy that only an interrupt stops. Local only.
+
+variables:
+  python:
+    description: Python interpreter that runs the endless command
+    type: string
+    default: python3

@@ -1,0 +1,8 @@
+name: Failing command
+description: Runs a command that fails during deploy. Local only.
+
+variables:
+  python:
+    description: Python interpreter that runs the failing command
+    type: string
+    default: python3

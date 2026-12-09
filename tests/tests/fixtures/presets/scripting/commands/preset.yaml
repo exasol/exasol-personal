@@ -1,0 +1,8 @@
+name: Commands
+description: Runs local commands with arguments, environment, log patterns and the shell. Local only.
+
+variables:
+  python:
+    description: Python interpreter that runs the commands
+    type: string
+    default: python3

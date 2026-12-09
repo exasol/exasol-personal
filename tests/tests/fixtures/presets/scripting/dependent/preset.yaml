@@ -1,0 +1,5 @@
+name: Dependent
+description: Uses code from a dependency and a platform-specific tool. Local only.
+
+dependencies:
+  - library
