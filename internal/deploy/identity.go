@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"math/big"
-	"path/filepath"
 	"strings"
 )
 
@@ -49,13 +48,8 @@ func generateDatabasePassword() (string, error) {
 	return string(password), nil
 }
 
-func presetIdentityToken(p PresetRef) string {
-	var tok string
-	if p.IsPath() {
-		tok = filepath.Base(filepath.Clean(strings.TrimSpace(p.Path)))
-	} else {
-		tok = strings.TrimSpace(p.Name)
-	}
+func presetIdentityToken(name string) string {
+	tok := strings.TrimSpace(name)
 	if tok == "" {
 		return "unknown"
 	}
@@ -70,20 +64,15 @@ func presetIdentityToken(p PresetRef) string {
 // ComputeClusterIdentity returns the launcher-governed cluster identity string.
 //
 // The string is treated as opaque by presets and scripts.
-func ComputeClusterIdentity(
-	deploymentId string,
-	infraPreset PresetRef,
-	installPreset PresetRef,
-) string {
+func ComputeClusterIdentity(deploymentId string, presetNames []string) string {
 	deploymentId = strings.TrimSpace(deploymentId)
 	if deploymentId == "" {
 		deploymentId = "unknown"
 	}
+	tokens := make([]string, len(presetNames))
+	for index, name := range presetNames {
+		tokens[index] = presetIdentityToken(name)
+	}
 
-	return strings.Join([]string{
-		clusterIdentityPrefix,
-		deploymentId,
-		presetIdentityToken(infraPreset),
-		presetIdentityToken(installPreset),
-	}, ";")
+	return strings.Join(append([]string{clusterIdentityPrefix, deploymentId}, tokens...), ";")
 }

@@ -5,7 +5,7 @@ No Exasol Personal deployment exists in this deployment directory yet.
 
 Next steps:
 {{ nextSteps "exasol presets list" "list available presets"
-  (print "exasol install <infra preset>" .DeploymentSelection) "create and start a deployment" }}
+  (print "exasol install <preset>" .DeploymentSelection) "create and start a deployment" }}
 {{ else if eq .DeploymentState "initialized" }}
 Ready for deployment.
 

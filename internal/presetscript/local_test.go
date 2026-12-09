@@ -18,11 +18,15 @@ type fakeLocal struct {
 	err   error
 }
 
-func (f *fakeLocal) Prepare(context.Context) error { return f.call("prepare") }
-func (f *fakeLocal) Deploy(context.Context) error  { return f.call("deploy") }
-func (f *fakeLocal) Start(context.Context) error   { return f.call("start") }
-func (f *fakeLocal) Stop(context.Context) error    { return f.call("stop") }
-func (f *fakeLocal) Destroy(context.Context) error { return f.call("destroy") }
+func (f *fakeLocal) Configure(context.Context, map[string]string) error {
+	return f.call("configure")
+}
+
+func (f *fakeLocal) Prepare(context.Context, map[string]string) error { return f.call("prepare") }
+func (f *fakeLocal) Deploy(context.Context) error                     { return f.call("deploy") }
+func (f *fakeLocal) Start(context.Context) error                      { return f.call("start") }
+func (f *fakeLocal) Stop(context.Context) error                       { return f.call("stop") }
+func (f *fakeLocal) Destroy(context.Context) error                    { return f.call("destroy") }
 
 func (f *fakeLocal) call(name string) error {
 	f.calls = append(f.calls, name)
@@ -50,6 +54,7 @@ func TestLocalModuleRunsLocalRuntimeOperations(t *testing.T) {
 	// When
 	err := runLocalScript(t, local, `
 def deploy(ctx):
+    local.configure()
     local.prepare()
     local.deploy()
     local.start()
@@ -60,7 +65,9 @@ def deploy(ctx):
 	if err != nil {
 		t.Fatalf("call: %v", err)
 	}
-	if want := []string{"prepare", "deploy", "start", "stop", "destroy"}; !slices.Equal(
+	if want := []string{
+		"configure", "prepare", "deploy", "start", "stop", "destroy",
+	}; !slices.Equal(
 		local.calls, want,
 	) {
 		t.Fatalf("calls = %q, want %q", local.calls, want)

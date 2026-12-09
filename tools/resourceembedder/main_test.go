@@ -295,7 +295,10 @@ func TestGenerate_NoDataForUndeclaredPlatform(t *testing.T) {
 		"mac-only": {
 			Embed: resource.EmbedAlways,
 			Artifact: map[string]resource.ArtifactSpec{
-				"darwin/arm64": {URL: "https://example.com/mac.tar.gz", Sha256: strings.Repeat("a", 64)},
+				"darwin/arm64": {
+					URL:    "https://example.com/mac.tar.gz",
+					Sha256: strings.Repeat("a", 64),
+				},
 			},
 		},
 	}
@@ -722,12 +725,12 @@ func TestGenerate_RealPresetDirectoriesExpandToTheirMembers(t *testing.T) {
 	resolved := generateSpec(t, g, spec)
 
 	// Then
-	entries, err := os.ReadDir(filepath.Join(root, "assets", "infrastructure"))
+	entries, err := os.ReadDir(filepath.Join(root, "assets", "presets"))
 	if err != nil {
 		t.Fatalf("read preset directories: %v", err)
 	}
 	for _, entry := range entries {
-		want := "infrastructure-presets/" + entry.Name()
+		want := "presets/" + entry.Name()
 		if _, ok := resolved[want]; !ok {
 			t.Fatalf("expected %q in the resolved specification", want)
 		}

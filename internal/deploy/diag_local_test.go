@@ -17,14 +17,6 @@ import (
 //nolint:paralleltest // Fake runner resource resolution is process-sensitive.
 func TestDiagnoseLocalUnsafe_NonLocalDeployment(t *testing.T) {
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
-		t.Fatalf("create infrastructure dir failed: %v", err)
-	}
-	writeTestFile(t, deployment.InfrastructureManifestPath(), `
-name: Test Infrastructure
-description: test infrastructure
-backend: tofu
-`)
 
 	diagnostics := diagnoseLocalUnsafe(
 		context.Background(),

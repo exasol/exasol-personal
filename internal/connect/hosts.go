@@ -28,5 +28,5 @@ func databaseAddress(info *config.ConnectionInfo) (string, int, error) {
 	}
 
 	return "", 0, errors.New("no eligible public database endpoints: " +
-		"check the infrastructure preset public addresses and database ports")
+		"check the public addresses and database ports the presets publish")
 }

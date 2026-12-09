@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/approval"
-	"github.com/exasol/exasol-personal/internal/presets"
 )
 
 func TestLooksLikePathPresetArg(t *testing.T) {
@@ -50,7 +49,7 @@ func TestResolvePresetRefMatchesKnownNamesBeforeLocations(t *testing.T) {
 	ctx := testResolverContext(t)
 
 	// When
-	ref, err := resolvePresetRef(ctx, "aws", presets.PresetTypeInfrastructure)
+	ref, err := resolvePresetRef(ctx, "aws")
 	// Then
 	if err != nil {
 		t.Fatalf("resolve known preset: %v", err)
@@ -67,7 +66,7 @@ func TestResolvePresetRefListsKnownNamesForUnknownPlainName(t *testing.T) {
 	ctx := testResolverContext(t)
 
 	// When
-	_, err := resolvePresetRef(ctx, "unknown", presets.PresetTypeInfrastructure)
+	_, err := resolvePresetRef(ctx, "unknown")
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "unknown") ||

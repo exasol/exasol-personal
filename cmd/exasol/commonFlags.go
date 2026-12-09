@@ -32,6 +32,8 @@ type CommonFlags struct {
 
 	// Common flags for deploy-like commands (deploy + install).
 	DeployVerbose bool
+	// UpdateLockfile lets OpenTofu presets update their provider lock files.
+	UpdateLockfile bool
 }
 
 // commonFlags is the default runtime instance used by the actual CLI commands.
@@ -69,6 +71,14 @@ func registerVerboseFlag(cmd *cobra.Command, state *CommonFlags) {
 		&state.DeployVerbose,
 		"verbose", "v", false,
 		"Enable verbose output for deployment actions",
+	)
+}
+
+func registerUpdateLockfileFlag(cmd *cobra.Command, state *CommonFlags) {
+	cmd.Flags().BoolVar(
+		&state.UpdateLockfile,
+		"tofu-update-lockfile", false,
+		"Let OpenTofu presets update their provider lock files during deployment",
 	)
 }
 

@@ -68,7 +68,7 @@ def _saved_cloud_deployment(
             "--no-launcher-version-check",
         ]
     )
-    manifest = deployment / "installation/installation.yaml"
+    manifest = deployment / "presets/ubuntu/preset.yaml"
     saved = yaml.safe_load(manifest.read_text())
     if all_nodes:
         saved["databaseConnection"] = {"allowAllNodes": True}
@@ -83,7 +83,6 @@ def _saved_cloud_deployment(
     (deployment / "deployment.json").write_text(
         json.dumps(
             {
-                "backend": "tofu",
                 "connection": {"host": "primary.example", "dbPort": 8563},
                 "nodes": {
                     "n12": {

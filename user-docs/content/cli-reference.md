@@ -27,10 +27,10 @@ instead of being repeated below.
 Exasol Personal: https://github.com/exasol/exasol-personal
 
 Getting Started:
-	To create and run an Exasol deployment, run "exasol install <infra preset name-or-path>".
-	This single command initializes your deployment directory, prepares the selected infrastructure,
-	and installs the database. It uses either a built-in infrastructure preset or a custom preset
-	at a path you provide. Built-in presets are: local, aws, azure, exoscale, stackit, and ionos.
+	To create and run an Exasol deployment, run "exasol install <preset name-or-path>...".
+	This single command initializes your deployment directory, prepares the infrastructure,
+	and installs the database. It uses built-in presets or custom presets at paths you provide.
+	Built-in presets are: local, aws, azure, exoscale, stackit, ionos, and ubuntu.
 
 	Quick start: exasol install local
 	Deployment lifecycle: install -> status -> connect -> stop -> start
@@ -157,6 +157,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
+      --tofu-update-lockfile       Let OpenTofu presets update their provider lock files during deployment
   -v, --verbose                    Enable verbose output for deployment actions
 ```
 
@@ -165,7 +166,7 @@ Flags:
 ```text
 Initialize a new deployment directory
 
-	Extracts the specified infrastructure and installation presets into the deployment directory.
+	Copies the specified presets and their dependencies into the deployment directory.
 	For an already initialized deployment with the same presets, supplied configuration
 	flags update only the selected parameters. Omitted parameters keep their values.
 	To switch presets, run exasol destroy --remove first, or exasol remove if the
@@ -175,28 +176,27 @@ Initialize a new deployment directory
 	<home>/.exasol/launcher/deployments/<name> instead.
 
 	Preset arguments:
-	  - The first argument selects the infrastructure preset (required).
-	  - The optional second argument selects the installation preset.
+	  Each argument selects a preset; the deployment runs them in the order given.
+	  A single preset adds the presets it names as defaults.
 
 	Each argument can be either an embedded preset name (e.g. "aws") or a preset directory path.
 	To force path selection, pass a path-like value such as "./my-preset" or "/abs/path/to/preset".
 
 	Tip: use "exasol presets" to discover and export presets.
 	
-	Available infrastructure presets: aws, azure, exoscale, ionos, local, stackit
-	Available installation presets: local, ubuntu
+	Available presets: aws, azure, exoscale, ionos, local, stackit, ubuntu
 
 	Compatibility matrix (embedded presets):
-	  infrastructure  local  ubuntu
-	  aws             no     yes   
-	  azure           no     yes   
-	  exoscale        no     yes   
-	  ionos           no     yes   
-	  local           yes    no    
-	  stackit         no     yes
+	  preset    ubuntu
+	  aws       yes   
+	  azure     yes   
+	  exoscale  yes   
+	  ionos     yes   
+	  local     no    
+	  stackit   yes
 
 Usage:
-	exasol init <infra preset name-or-path> [install preset name-or-path] [flags]
+	exasol init <preset name-or-path>... [flags]
 
 Flags:
   -d, --deployment string           Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
@@ -204,7 +204,7 @@ Flags:
       --no-launcher-version-check   Disable automatic version checking for new launcher releases
 
 Examples:
-  exasol init aws
+  exasol init local
   exasol init aws ubuntu
   exasol init ./my-infra-preset ./my-install-preset
 ```
@@ -214,7 +214,7 @@ Examples:
 #### `exasol init aws` { data-toc-label="aws" }
 
 ```text
-Infrastructure variable flags of preset `aws`:
+Parameters of preset `aws`:
       --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
       --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
       --data-volume-size number   Size in GB for the database data volume (default: 100)
@@ -224,15 +224,15 @@ Infrastructure variable flags of preset `aws`:
       --s3-archive-enabled        Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, SSM params, and VPC S3 endpoint. (default: true)
       --volume-type string        EBS volume type for both OS and data volumes (default: "gp3")
 
-Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+Parameters of preset `ubuntu`:
+      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: "2026.1.2")
       --no-db-version-check     Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol init azure` { data-toc-label="azure" }
 
 ```text
-Infrastructure variable flags of preset `azure`:
+Parameters of preset `azure`:
       --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
       --blob-archive-enabled      Enable remote archive/backup integration: creates Azure Blob Storage resources and registers a remote archive volume. (default: true)
       --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
@@ -243,15 +243,15 @@ Infrastructure variable flags of preset `azure`:
       --location string           Azure region for deployment (e.g., westeurope, eastus) (default: "")
       --os-volume-size number     Size in GB for the OS disk (default: 100)
 
-Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+Parameters of preset `ubuntu`:
+      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: "2026.1.2")
       --no-db-version-check     Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol init exoscale` { data-toc-label="exoscale" }
 
 ```text
-Infrastructure variable flags of preset `exoscale`:
+Parameters of preset `exoscale`:
       --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
       --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
       --data-volume-size number   Size in GB for the database data volume (default: 100)
@@ -261,15 +261,15 @@ Infrastructure variable flags of preset `exoscale`:
       --s3-archive-enabled        Enable remote archive/backup integration: creates SOS bucket, IAM API key, and registers the archive volume. (default: true)
       --zone string               Exoscale zone to deploy into (e.g. ch-gva-2, de-fra-1, de-muc-1, at-vie-1, at-vie-2, bg-sof-1). Set via TF_VAR_zone environment variable. (default: "ch-gva-2")
 
-Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+Parameters of preset `ubuntu`:
+      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: "2026.1.2")
       --no-db-version-check     Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol init ionos` { data-toc-label="ionos" }
 
 ```text
-Infrastructure variable flags of preset `ionos`:
+Parameters of preset `ionos`:
       --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
       --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment); each node gets its own server, data volume and reserved public IP (default: 1)
       --cpu-family string         CPU family for the servers; must be offered in the selected location (e.g. AMD_EPYC, INTEL_XEON, INTEL_ICELAKE). If empty, the first family the data center offers is used (default: "")
@@ -281,23 +281,23 @@ Infrastructure variable flags of preset `ionos`:
       --location string           IONOS Cloud location to deploy into (e.g. de/fra, de/txl); ignored when --datacenter-id is set (default: "de/fra")
       --os-volume-size number     Size in GB for the OS/root volume (default: 100)
 
-Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+Parameters of preset `ubuntu`:
+      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: "2026.1.2")
       --no-db-version-check     Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol init local` { data-toc-label="local" }
 
 ```text
-Infrastructure variable flags of preset `local`:
-      --container-engine string   Container engine for the local deployment: auto, docker, podman. auto uses the first of them that is installed (default: auto)
-      --ports string              Database port override for the local deployment
+Parameters of preset `local`:
+      --container-engine string   Container engine for the local deployment: auto, docker, podman. auto uses the first of them that is installed (default: "auto")
+      --ports string              Database port override for the local deployment (default: "auto")
 ```
 
 #### `exasol init stackit` { data-toc-label="stackit" }
 
 ```text
-Infrastructure variable flags of preset `stackit`:
+Parameters of preset `stackit`:
       --adminui-password string           Optional Admin UI password. If empty, a random password is generated (default: "")
       --cluster-size number               Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
       --data-volume-size number           Size in GB for the database data volume (default: 100)
@@ -309,8 +309,8 @@ Infrastructure variable flags of preset `stackit`:
       --s3-archive-enabled                Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, and S3 endpoint. (default: true)
       --volume-performance-class string   Performance class for both OS and data volumes (default: "storage_premium_perf6")
 
-Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+Parameters of preset `ubuntu`:
+      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: "2026.1.2")
       --no-db-version-check     Disable the daily database version check (C4). (default: false)
 ```
 
@@ -329,37 +329,37 @@ Initialize, apply configuration, and deploy Exasol in one step
 	<home>/.exasol/launcher/deployments/<name> instead.
 
 	Preset arguments:
-	  - The first argument selects the infrastructure preset (required).
-	  - The optional second argument selects the installation preset.
+	  Each argument selects a preset; the deployment runs them in the order given.
+	  A single preset adds the presets it names as defaults.
 
 	Each argument can be either an embedded preset name (e.g. "aws") or a preset directory path.
 	To force path selection, pass a path-like value such as "./my-preset" or "/abs/path/to/preset".
 
 	Tip: use "exasol presets" to discover and export presets.
 	
-	Available infrastructure presets: aws, azure, exoscale, ionos, local, stackit
-	Available installation presets: local, ubuntu
+	Available presets: aws, azure, exoscale, ionos, local, stackit, ubuntu
 
 	Compatibility matrix (embedded presets):
-	  infrastructure  local  ubuntu
-	  aws             no     yes   
-	  azure           no     yes   
-	  exoscale        no     yes   
-	  ionos           no     yes   
-	  local           yes    no    
-	  stackit         no     yes
+	  preset    ubuntu
+	  aws       yes   
+	  azure     yes   
+	  exoscale  yes   
+	  ionos     yes   
+	  local     no    
+	  stackit   yes
 
 Usage:
-	exasol install <infra preset name-or-path> [install preset name-or-path] [flags]
+	exasol install <preset name-or-path>... [flags]
 
 Flags:
   -d, --deployment string           Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path    Override the deployment directory selected automatically
       --no-launcher-version-check   Disable automatic version checking for new launcher releases
+      --tofu-update-lockfile        Let OpenTofu presets update their provider lock files during deployment
   -v, --verbose                     Enable verbose output for deployment actions
 
 Examples:
-  exasol install aws
+  exasol install local
   exasol install aws ubuntu
 ```
 
@@ -368,7 +368,7 @@ Examples:
 #### `exasol install aws` { data-toc-label="aws" }
 
 ```text
-Infrastructure variable flags of preset `aws`:
+Parameters of preset `aws`:
       --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
       --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
       --data-volume-size number   Size in GB for the database data volume (default: 100)
@@ -378,15 +378,15 @@ Infrastructure variable flags of preset `aws`:
       --s3-archive-enabled        Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, SSM params, and VPC S3 endpoint. (default: true)
       --volume-type string        EBS volume type for both OS and data volumes (default: "gp3")
 
-Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+Parameters of preset `ubuntu`:
+      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: "2026.1.2")
       --no-db-version-check     Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol install azure` { data-toc-label="azure" }
 
 ```text
-Infrastructure variable flags of preset `azure`:
+Parameters of preset `azure`:
       --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
       --blob-archive-enabled      Enable remote archive/backup integration: creates Azure Blob Storage resources and registers a remote archive volume. (default: true)
       --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
@@ -397,15 +397,15 @@ Infrastructure variable flags of preset `azure`:
       --location string           Azure region for deployment (e.g., westeurope, eastus) (default: "")
       --os-volume-size number     Size in GB for the OS disk (default: 100)
 
-Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+Parameters of preset `ubuntu`:
+      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: "2026.1.2")
       --no-db-version-check     Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol install exoscale` { data-toc-label="exoscale" }
 
 ```text
-Infrastructure variable flags of preset `exoscale`:
+Parameters of preset `exoscale`:
       --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
       --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
       --data-volume-size number   Size in GB for the database data volume (default: 100)
@@ -415,15 +415,15 @@ Infrastructure variable flags of preset `exoscale`:
       --s3-archive-enabled        Enable remote archive/backup integration: creates SOS bucket, IAM API key, and registers the archive volume. (default: true)
       --zone string               Exoscale zone to deploy into (e.g. ch-gva-2, de-fra-1, de-muc-1, at-vie-1, at-vie-2, bg-sof-1). Set via TF_VAR_zone environment variable. (default: "ch-gva-2")
 
-Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+Parameters of preset `ubuntu`:
+      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: "2026.1.2")
       --no-db-version-check     Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol install ionos` { data-toc-label="ionos" }
 
 ```text
-Infrastructure variable flags of preset `ionos`:
+Parameters of preset `ionos`:
       --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
       --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment); each node gets its own server, data volume and reserved public IP (default: 1)
       --cpu-family string         CPU family for the servers; must be offered in the selected location (e.g. AMD_EPYC, INTEL_XEON, INTEL_ICELAKE). If empty, the first family the data center offers is used (default: "")
@@ -435,23 +435,23 @@ Infrastructure variable flags of preset `ionos`:
       --location string           IONOS Cloud location to deploy into (e.g. de/fra, de/txl); ignored when --datacenter-id is set (default: "de/fra")
       --os-volume-size number     Size in GB for the OS/root volume (default: 100)
 
-Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+Parameters of preset `ubuntu`:
+      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: "2026.1.2")
       --no-db-version-check     Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol install local` { data-toc-label="local" }
 
 ```text
-Infrastructure variable flags of preset `local`:
-      --container-engine string   Container engine for the local deployment: auto, docker, podman. auto uses the first of them that is installed (default: auto)
-      --ports string              Database port override for the local deployment
+Parameters of preset `local`:
+      --container-engine string   Container engine for the local deployment: auto, docker, podman. auto uses the first of them that is installed (default: "auto")
+      --ports string              Database port override for the local deployment (default: "auto")
 ```
 
 #### `exasol install stackit` { data-toc-label="stackit" }
 
 ```text
-Infrastructure variable flags of preset `stackit`:
+Parameters of preset `stackit`:
       --adminui-password string           Optional Admin UI password. If empty, a random password is generated (default: "")
       --cluster-size number               Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
       --data-volume-size number           Size in GB for the database data volume (default: 100)
@@ -463,8 +463,8 @@ Infrastructure variable flags of preset `stackit`:
       --s3-archive-enabled                Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, and S3 endpoint. (default: true)
       --volume-performance-class string   Performance class for both OS and data volumes (default: "storage_premium_perf6")
 
-Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+Parameters of preset `ubuntu`:
+      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: "2026.1.2")
       --no-db-version-check     Disable the daily database version check (C4). (default: false)
 ```
 
@@ -1021,8 +1021,7 @@ Usage:
 	exasol presets export <preset> [flags]
 
 Flags:
-      --to string     Target directory to export to (must be empty)
-  -t, --type string   Preset type (use when the same preset name exists for multiple types)
+      --to string   Target directory to export to (must be empty)
 ```
 
 #### `exasol presets list` { data-toc-label="presets list" }
@@ -1037,8 +1036,7 @@ Usage:
 	exasol presets list [flags]
 
 Flags:
-  -j, --json          Output in JSON format
-  -t, --type string   Filter by preset type: infrastructure, installation
+  -j, --json   Output in JSON format
 ```
 
 ### `exasol shell` { data-toc-label="shell" }

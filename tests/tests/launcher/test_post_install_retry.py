@@ -11,7 +11,7 @@ import pytest
 pytestmark = pytest.mark.openspec("bucketfs-credentials")
 WRAPPER = (
     Path(__file__).resolve().parents[3]
-    / "assets/installation/ubuntu/monitor-installation.sh"
+    / "assets/presets/ubuntu/monitor-installation.sh"
 )
 POST_INSTALL = "exasol_launcher_post_install.service"
 TARGET = "exasol_launcher.target"

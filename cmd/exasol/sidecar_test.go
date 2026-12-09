@@ -238,7 +238,7 @@ func TestSidecarEnableCommandUsesSavedDefinition(t *testing.T) {
 	t.Cleanup(func() { resourcedata.SidecarCatalogYAML = catalog })
 	resetTerminalMessages()
 	t.Cleanup(resetTerminalMessages)
-	directory := writeInitializedDeployment(t, "backend: local\nlocal: {}\n")
+	directory := writeInitializedLocalDeployment(t)
 	deployment := config.NewDeploymentDir(directory)
 	if err := config.WriteSidecars(deployment, sidecar.Document{
 		Version: 1,
@@ -402,7 +402,7 @@ func TestSidecarListReportsAvailability(t *testing.T) {
 	withCatalog(t, architectureCatalog(t))
 	t.Cleanup(resetTerminalMessages)
 	resetTerminalMessages()
-	directory := writeInitializedDeployment(t, "backend: local\nlocal: {}\n")
+	directory := writeInitializedLocalDeployment(t)
 	selection := []string{"--deployment-dir", directory}
 	enable := newSidecarCommand(&CommonFlags{})
 	enable.SetArgs(append([]string{"enable", "here"}, selection...))
@@ -444,7 +444,7 @@ func TestSidecarEnableReportsSupportedChoices(t *testing.T) {
 	for _, name := range []string{"unknown-sidecar", "elsewhere"} {
 		// Given
 		withCatalog(t, architectureCatalog(t))
-		directory := writeInitializedDeployment(t, "backend: local\nlocal: {}\n")
+		directory := writeInitializedLocalDeployment(t)
 		deployment := config.NewDeploymentDir(directory)
 		// When
 		_, err := deploy.EnableSidecar(testResolverContext(t), deployment, name, "", true)

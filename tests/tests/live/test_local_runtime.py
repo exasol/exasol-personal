@@ -44,8 +44,8 @@ IS_WINDOWS_AMD64: Final = sys.platform.startswith(
 def test_full_local_deployment_lifecycle(local_deployment: Deployment) -> None:
     deployment_dir = Path(local_deployment.deployment_dir.name)
 
-    manifest = (deployment_dir / "infrastructure/infrastructure.yaml").read_text()
-    assert "backend: local" in manifest
+    state = json.loads((deployment_dir / ".exasolLauncherState.json").read_text())
+    assert state["localRuntime"] is True
 
     deployment_data = json.loads((deployment_dir / "deployment.json").read_text())
     connection = deployment_data["connection"]

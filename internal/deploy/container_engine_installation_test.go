@@ -18,7 +18,6 @@ import (
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
-	"github.com/exasol/exasol-personal/internal/presets"
 )
 
 type engineChoiceFixture struct {
@@ -34,13 +33,7 @@ func newEngineChoiceFixture(
 ) *engineChoiceFixture {
 	t.Helper()
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
-		t.Fatalf("create infrastructure dir: %v", err)
-	}
-	manifest := &presets.InfrastructureManifest{
-		Backend: backendTypeLocal,
-		Local:   &presets.InfrastructureLocal{ContainerEngine: configured},
-	}
+	manifest := &localRecord{Local: &localSettings{ContainerEngine: configured}}
 	backend := newLocalBackendForPlatform(deployment, manifest, nil, goos, "amd64")
 	backend.engineInstalled = func(_ context.Context, engine localinstall.ContainerEngine) bool {
 		return slices.Contains(installed, engine)
@@ -78,7 +71,7 @@ func (fixture *engineChoiceFixture) options(
 
 func (fixture *engineChoiceFixture) savedEngine(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(fixture.deployment.InfrastructureManifestPath())
+	data, err := os.ReadFile(localRecordPath(fixture.deployment))
 	if os.IsNotExist(err) {
 		return ""
 	}

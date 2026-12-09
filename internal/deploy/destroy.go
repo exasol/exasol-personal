@@ -81,11 +81,7 @@ func runDestroyBackend(
 
 	defer unregister()
 
-	manifest, err := config.ReadInfrastructureManifest(deployment)
-	if err != nil {
-		return markDestroyInterrupted(exasolState, deployment, err)
-	}
-	backend, err := newDeploymentBackend(ctx, deployment, manifest)
+	backend, err := openPresetLifecycle(ctx, deployment, exasolState)
 	if err != nil {
 		return markDestroyInterrupted(exasolState, deployment, err)
 	}

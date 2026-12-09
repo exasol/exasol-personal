@@ -18,8 +18,6 @@ import (
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
-	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/util"
 	"gopkg.in/yaml.v3"
 )
@@ -44,7 +42,7 @@ const (
 	localDeploymentPublicHost      = "127.0.0.1"
 	localDBUser                    = "sys"
 	localDBPassword                = "exasol"
-	localManifestFileMode          = 0o600
+	localRecordFileMode            = 0o600
 	localCPUCountConfigName        = "cpu_count"
 	localMemoryMBConfigName        = "memory_mb"
 	localDataSizeGBConfigName      = "data_size_gb"
@@ -58,38 +56,9 @@ var errUnsupportedLocalPlatform = errors.New(
 		"Linux amd64/arm64, and Windows amd64",
 )
 
-// The local backend needs nothing per invocation: its settings are fixed by the
-// host platform or persisted as deployment configuration.
-var localBackendDescriptor = backendDescriptor{
-	kind: backendTypeLocal,
-	newBackend: func(
-		_ context.Context,
-		deployment config.DeploymentDir,
-		manifest *presets.InfrastructureManifest,
-		resolver *resource.Resolver,
-	) (deploymentBackend, error) {
-		backend := newLocalBackend(deployment, manifest, nil)
-		backend.newRuntime = func(ctx context.Context) (localruntime.Runtime, error) {
-			return newLocalRuntimeForPlatform(
-				ctx, deployment, backend.manifest, resolver, runtime.GOOS, runtime.GOARCH,
-				localruntime.DetectContainerEngine,
-			)
-		}
-
-		return backend, nil
-	},
-	presetConfigVariables: func(
-		ctx context.Context,
-		_ PresetRef,
-		manifest *presets.InfrastructureManifest,
-	) (map[string]ConfigVariableDefinition, error) {
-		return localConfigVariableDefinitions(ctx, manifest), nil
-	},
-}
-
 func newLocalBackend(
 	deployment config.DeploymentDir,
-	manifest *presets.InfrastructureManifest,
+	manifest *localRecord,
 	localRuntime localruntime.Runtime,
 ) *localBackend {
 	return newLocalBackendForPlatform(
@@ -99,7 +68,7 @@ func newLocalBackend(
 
 func newLocalBackendForPlatform(
 	deployment config.DeploymentDir,
-	manifest *presets.InfrastructureManifest,
+	manifest *localRecord,
 	localRuntime localruntime.Runtime,
 	goos, goarch string,
 ) *localBackend {
@@ -120,7 +89,7 @@ func newLocalBackendForPlatform(
 
 type localBackend struct {
 	deployment           config.DeploymentDir
-	manifest             *presets.InfrastructureManifest
+	manifest             *localRecord
 	runtime              localruntime.Runtime
 	newRuntime           func(context.Context) (localruntime.Runtime, error)
 	goos                 string
@@ -178,10 +147,6 @@ func (b *localBackend) ValidateEnvironment() error {
 	return validateLocalPlatform(b.goos, b.goarch)
 }
 
-func (*localBackend) SetupWorkspace(_ context.Context) error {
-	return nil
-}
-
 func localPortsNeedNormalization(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || strings.EqualFold(trimmed, "auto") {
@@ -203,11 +168,9 @@ func localPortsNeedNormalization(raw string) bool {
 func (b *localBackend) Configure(
 	ctx context.Context,
 	overrides map[string]string,
-	_ DeploymentMetadata,
-	_ DeploymentLayout,
 ) error {
 	if b.manifest == nil {
-		return errors.New("local infrastructure manifest is missing")
+		return errors.New("local runtime settings are missing")
 	}
 
 	capabilities := localCapabilitiesForPlatform(b.goos, b.goarch)
@@ -251,7 +214,7 @@ func (b *localBackend) Configure(
 
 // applyLocalConfigOverrides applies raw config overrides onto a local manifest config.
 func applyLocalConfigOverrides(
-	local *presets.InfrastructureLocal,
+	local *localSettings,
 	overrides map[string]string,
 	capabilities localPlatformCapabilities,
 ) error {
@@ -305,118 +268,6 @@ func applyLocalConfigOverrides(
 	}
 
 	return nil
-}
-
-// validateLocalInitMemory validates local memory limits before any files are
-// written, so a rejected config leaves the deployment directory untouched. It
-// is a no-op for non-local presets.
-func validateLocalInitMemory(
-	ctx context.Context,
-	manifest *presets.InfrastructureManifest,
-	overrides map[string]string,
-) error {
-	return validateLocalInitMemoryForPlatform(
-		ctx, manifest, overrides, runtime.GOOS, runtime.GOARCH,
-	)
-}
-
-// nolint: unparam
-func validateLocalInitMemoryForPlatform(
-	ctx context.Context,
-	manifest *presets.InfrastructureManifest,
-	overrides map[string]string,
-	goos, goarch string,
-) error {
-	if manifest == nil || manifest.Backend != backendTypeLocal {
-		return nil
-	}
-	if !localPlatformSupportsVMSizing(goos, goarch) {
-		return nil
-	}
-
-	candidate := presets.InfrastructureLocal{}
-	if manifest.Local != nil {
-		candidate = *manifest.Local
-	}
-	capabilities := localCapabilitiesForPlatform(goos, goarch)
-	if err := applyLocalConfigOverrides(&candidate, overrides, capabilities); err != nil {
-		return err
-	}
-
-	_, err := resolveLocalRuntimeConfigForPlatform(
-		&presets.InfrastructureManifest{Local: &candidate},
-		detectLocalHostMemoryMB(ctx),
-		goos,
-		goarch,
-	)
-
-	return err
-}
-
-func (b *localBackend) ReadConfiguration() ([]DeploymentConfigValue, error) {
-	detectedHostMemoryMB := 0
-	capabilities := localCapabilitiesForPlatform(b.goos, b.goarch)
-	if capabilities.vmSizing {
-		detectedHostMemoryMB = detectLocalHostMemoryMB(context.Background())
-	}
-	runtimeConfig, err := resolveLocalRuntimeConfigForPlatform(
-		b.manifest, detectedHostMemoryMB, b.goos, b.goarch,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defaults := defaultLocalRuntimeConfig(detectedHostMemoryMB)
-
-	// nolint: prealloc
-	values := []DeploymentConfigValue{{
-		Name:       localPortsConfigName,
-		Type:       ConfigVariableTypeString,
-		Value:      runtimeConfig.ports,
-		Default:    "",
-		RawValue:   runtimeConfig.ports,
-		RawDefault: "",
-	}}
-
-	if capabilities.vmSizing {
-		values = append(values,
-			localIntConfigValue(
-				localCPUCountConfigName,
-				runtimeConfig.cpuCount,
-				defaults.cpuCount,
-			),
-			localIntConfigValue(
-				localMemoryMBConfigName,
-				runtimeConfig.memoryMB,
-				defaults.memoryMB,
-			),
-			localIntConfigValue(
-				localDataSizeGBConfigName,
-				runtimeConfig.dataSizeGB,
-				defaults.dataSizeGB,
-			),
-		)
-	}
-
-	if len(capabilities.containerEngines) > 0 {
-		stored := ""
-		if b.manifest != nil && b.manifest.Local != nil {
-			stored = b.manifest.Local.ContainerEngine
-		}
-		values = append(values,
-			localContainerEngineConfigValue(stored),
-		)
-	}
-
-	return values, nil
-}
-
-func (b *localBackend) ReadDeploymentConfigVariables() (
-	map[string]ConfigVariableDefinition,
-	error,
-) {
-	return localConfigVariableDefinitionsForPlatform(
-		context.Background(), b.manifest, b.goos, b.goarch,
-	), nil
 }
 
 func validateLocalPlatform(goos, goarch string) error {
@@ -485,7 +336,7 @@ type containerEngineDetector func(
 func localContainerEngine(
 	ctx context.Context,
 	deployment config.DeploymentDir,
-	manifest *presets.InfrastructureManifest,
+	manifest *localRecord,
 	goos, goarch string,
 	detect containerEngineDetector,
 ) (localinstall.ContainerEngine, error) {
@@ -528,7 +379,7 @@ func localContainerEngine(
 // applyLocalContainerEngineOverride stores a given engine choice. Only a
 // manifest without the option means auto, so a given value must name one.
 func applyLocalContainerEngineOverride(
-	local *presets.InfrastructureLocal,
+	local *localSettings,
 	name, rawValue string,
 	supported []localinstall.ContainerEngine,
 ) error {
@@ -629,113 +480,18 @@ func parseLocalPositiveIntConfig(name, rawValue string) (int, error) {
 	return parsed, nil
 }
 
-// localContainerEngineConfigValue reports an unset engine as `auto`, which is
-// what manifests without the option mean.
-func localContainerEngineConfigValue(stored string) DeploymentConfigValue {
-	value := stored
-	if value == "" {
-		value = localContainerEngineAuto
-	}
-
-	return DeploymentConfigValue{
-		Name:       localContainerEngineConfigName,
-		Type:       ConfigVariableTypeString,
-		Value:      value,
-		Default:    localContainerEngineAuto,
-		RawValue:   value,
-		RawDefault: localContainerEngineAuto,
-	}
-}
-
-func localIntConfigValue(name string, value, defaultValue int) DeploymentConfigValue {
-	return DeploymentConfigValue{
-		Name:       name,
-		Type:       ConfigVariableTypeNumber,
-		Value:      value,
-		Default:    defaultValue,
-		RawValue:   strconv.Itoa(value),
-		RawDefault: strconv.Itoa(defaultValue),
-	}
-}
-
-func localConfigVariableDefinitions(
-	ctx context.Context,
-	manifest *presets.InfrastructureManifest,
-) map[string]ConfigVariableDefinition {
-	return localConfigVariableDefinitionsForPlatform(
-		ctx, manifest, runtime.GOOS, runtime.GOARCH,
-	)
-}
-
-func localConfigVariableDefinitionsForPlatform(
-	ctx context.Context,
-	manifest *presets.InfrastructureManifest,
-	goos, goarch string,
-) map[string]ConfigVariableDefinition {
-	definitions := map[string]ConfigVariableDefinition{
-		localPortsConfigName: {
-			Name:        localPortsConfigName,
-			Description: "Database port override for the local deployment",
-			Type:        ConfigVariableTypeString,
-		},
-	}
-	if engines := localCapabilitiesForPlatform(goos, goarch).containerEngines; len(engines) > 0 {
-		definitions[localContainerEngineConfigName] = ConfigVariableDefinition{
-			Name: localContainerEngineConfigName,
-			Description: "Container engine for the local deployment: " +
-				localContainerEngineAuto + ", " + formatContainerEngines(engines) +
-				". " + localContainerEngineAuto + " uses the first of them that is installed",
-			Type: ConfigVariableTypeString,
-			// Definitions cannot enumerate allowed values, so the description
-			// lists them.
-			DefaultDisplay: localContainerEngineAuto,
-		}
-	}
-	if !localPlatformSupportsVMSizing(goos, goarch) {
-		return definitions
-	}
-
-	detectedHostMemoryMB := detectLocalHostMemoryMB(ctx)
-	runtimeConfig, err := resolveLocalRuntimeConfigForPlatform(
-		manifest, detectedHostMemoryMB, goos, goarch,
-	)
-	if err != nil {
-		runtimeConfig = defaultLocalRuntimeConfig(detectedHostMemoryMB)
-	}
-	definitions[localCPUCountConfigName] = ConfigVariableDefinition{
-		Name:           localCPUCountConfigName,
-		Description:    "Number of CPUs for the Exasol Local VM",
-		Type:           ConfigVariableTypeNumber,
-		DefaultDisplay: strconv.Itoa(runtimeConfig.cpuCount),
-	}
-	definitions[localMemoryMBConfigName] = ConfigVariableDefinition{
-		Name:           localMemoryMBConfigName,
-		Description:    "Memory in MB for the Exasol Local VM",
-		Type:           ConfigVariableTypeNumber,
-		DefaultDisplay: strconv.Itoa(runtimeConfig.memoryMB),
-	}
-	definitions[localDataSizeGBConfigName] = ConfigVariableDefinition{
-		Name:           localDataSizeGBConfigName,
-		Description:    "VM runtime disk size in GB for Podman images and runtime state.",
-		Type:           ConfigVariableTypeNumber,
-		DefaultDisplay: strconv.Itoa(runtimeConfig.dataSizeGB),
-	}
-
-	return definitions
-}
-
 func ensureLocalManifestConfig(
 	ctx context.Context,
-	manifest *presets.InfrastructureManifest,
+	manifest *localRecord,
 	capabilities localPlatformCapabilities,
-) *presets.InfrastructureLocal {
+) *localSettings {
 	if manifest.Local == nil {
 		if !capabilities.vmSizing {
-			manifest.Local = &presets.InfrastructureLocal{}
+			manifest.Local = &localSettings{}
 			return manifest.Local
 		}
 		defaults := defaultLocalRuntimeConfig(detectLocalHostMemoryMB(ctx))
-		manifest.Local = &presets.InfrastructureLocal{
+		manifest.Local = &localSettings{
 			CPUCount:   defaults.cpuCount,
 			MemoryMB:   defaults.memoryMB,
 			DataSizeGB: defaults.dataSizeGB,
@@ -743,28 +499,6 @@ func ensureLocalManifestConfig(
 	}
 
 	return manifest.Local
-}
-
-func (b *localBackend) OpenHostShell(
-	ctx context.Context,
-	_ string,
-	command []string,
-) error {
-	localRuntime, err := b.localRuntime(ctx)
-	if err != nil {
-		return err
-	}
-
-	return localRuntime.OpenHostShell(ctx, command, os.Stdin, os.Stdout, os.Stderr)
-}
-
-func (b *localBackend) OpenCOSShell(ctx context.Context) error {
-	localRuntime, err := b.localRuntime(ctx)
-	if err != nil {
-		return err
-	}
-
-	return localRuntime.OpenContainerShell(ctx, os.Stdin, os.Stdout, os.Stderr)
 }
 
 type localRuntimeConfig struct {
@@ -807,7 +541,7 @@ func detectLocalHostMemoryMB(ctx context.Context) int {
 }
 
 func resolveLocalRuntimeConfigForPlatform(
-	manifest *presets.InfrastructureManifest,
+	manifest *localRecord,
 	detectedHostMemoryMB int,
 	goos, goarch string,
 ) (localRuntimeConfig, error) {
@@ -1131,7 +865,7 @@ func otherContainerEngine(
 // the runtime again for it.
 func (b *localBackend) saveContainerEngine(engine localinstall.ContainerEngine) error {
 	if b.manifest.Local == nil {
-		b.manifest.Local = &presets.InfrastructureLocal{}
+		b.manifest.Local = &localSettings{}
 	}
 	b.manifest.Local.ContainerEngine = string(engine)
 	if err := b.writeManifest(); err != nil {
@@ -1147,14 +881,14 @@ func (b *localBackend) saveContainerEngine(engine localinstall.ContainerEngine) 
 func (b *localBackend) writeManifest() error {
 	data, err := yaml.Marshal(b.manifest)
 	if err != nil {
-		return fmt.Errorf("failed to encode local infrastructure manifest: %w", err)
+		return fmt.Errorf("failed to encode local runtime settings: %w", err)
 	}
 	if err := os.WriteFile(
-		b.deployment.InfrastructureManifestPath(),
+		localRecordPath(b.deployment),
 		data,
-		localManifestFileMode,
+		localRecordFileMode,
 	); err != nil {
-		return fmt.Errorf("failed to write local infrastructure manifest: %w", err)
+		return fmt.Errorf("failed to write local runtime settings: %w", err)
 	}
 
 	return nil
@@ -1164,7 +898,7 @@ func (b *localBackend) writeManifest() error {
 // runtime preparation or launch. Configure writes only after allocation succeeds.
 func (b *localBackend) normalizeAutomaticPorts(ctx context.Context) error {
 	if b.manifest == nil {
-		return errors.New("local infrastructure manifest is missing")
+		return errors.New("local runtime settings are missing")
 	}
 	rawPorts := ""
 	if b.manifest.Local != nil {
@@ -1177,8 +911,6 @@ func (b *localBackend) normalizeAutomaticPorts(ctx context.Context) error {
 	return b.Configure(
 		ctx,
 		map[string]string{localPortsConfigName: rawPorts},
-		DeploymentMetadata{},
-		DeploymentLayout{},
 	)
 }
 

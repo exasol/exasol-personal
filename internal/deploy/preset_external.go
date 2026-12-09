@@ -15,12 +15,11 @@ import (
 )
 
 // ResolvePreset resolves an external preset URI to a local directory path and
-// verifies the expected manifest file is present for the given preset type.
+// verifies that it holds a preset manifest.
 func ResolvePreset(
 	ctx context.Context,
 	resolver *resource.Resolver,
 	uri string,
-	presetType string,
 ) (PresetRef, error) {
 	descriptor := resource.ParseURI(uri)
 
@@ -31,7 +30,7 @@ func ResolvePreset(
 	}
 	ref := PresetRef{Path: resolvedPath, Identity: sourceIdentity(descriptor, resolvedPath)}
 
-	return ref, verifyPresetManifest(resolvedPath, presetType, uri)
+	return ref, verifyPresetManifest(resolvedPath, uri)
 }
 
 func needsExtraction(url string) bool {
@@ -40,29 +39,14 @@ func needsExtraction(url string) bool {
 		strings.HasSuffix(url, ".zip")
 }
 
-func verifyPresetManifest(resolvedPath, presetType, uri string) error {
-	manifestFile := manifestFilenameFor(presetType)
-	if manifestFile == "" {
-		return nil
-	}
-	manifestPath := filepath.Join(resolvedPath, manifestFile)
+func verifyPresetManifest(resolvedPath, uri string) error {
+	manifestPath := filepath.Join(resolvedPath, presets.ManifestFilename)
 	if _, err := os.Stat(manifestPath); err != nil {
 		return fmt.Errorf(
-			"preset %q resolved to %q but does not contain the expected %s manifest (%s)",
-			uri, resolvedPath, presetType, manifestFile,
+			"preset %q resolved to %q but does not contain a preset manifest (%s)",
+			uri, resolvedPath, presets.ManifestFilename,
 		)
 	}
 
 	return nil
-}
-
-func manifestFilenameFor(presetType string) string {
-	switch presetType {
-	case presets.PresetTypeInfrastructure:
-		return presets.InfrastructureManifestFilename
-	case presets.PresetTypeInstallation:
-		return presets.InstallationManifestFilename
-	default:
-		return ""
-	}
 }

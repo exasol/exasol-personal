@@ -28,7 +28,7 @@ const (
 
 const notInitializedMessage = "No Exasol Personal deployment exists in this " +
 	"deployment directory yet. " +
-	"Run `exasol install <infra preset>` to create and start one, or pass " +
+	"Run `exasol install <preset>` to create and start one, or pass " +
 	"`--deployment-dir <path>` to inspect an existing deployment."
 
 const databaseUnreachableMessage = "The deployment is running but the database is not " +

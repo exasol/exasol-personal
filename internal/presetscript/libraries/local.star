@@ -2,13 +2,17 @@
 
 load("@launcher", "local")
 
+def init(ctx):
+    local.configure(ctx.vars)
+
 def prepare(ctx):
-    local.prepare()
+    local.prepare(ctx.vars)
 
 def deploy(ctx):
     local.deploy()
 
 def start(ctx):
+    local.configure(ctx.vars)
     local.start()
 
 def stop(ctx):

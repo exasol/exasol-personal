@@ -59,14 +59,16 @@ func TestRenderDeploymentInfoJSONSerializesReportDirectly(t *testing.T) {
 		DeploymentDir:   "/deployment",
 		DeploymentID:    "test-deployment",
 		DeploymentState: deploy.StatusRunning,
-		Presets: &deploy.DeploymentPresetSummary{
-			Infrastructure: deploy.PresetIdentityInfo{
+		Presets: []deploy.PresetIdentityInfo{
+			{
+				Preset:      "aws",
 				Selector:    "name:aws",
 				Kind:        "name",
 				Name:        "aws",
 				DisplayName: "AWS",
 			},
-			Installation: deploy.PresetIdentityInfo{
+			{
+				Preset:      "ubuntu",
 				Selector:    "name:ubuntu",
 				Kind:        "name",
 				Name:        "ubuntu",
@@ -106,8 +108,8 @@ func TestRenderDeploymentInfoJSONSerializesReportDirectly(t *testing.T) {
 	if details.DeploymentID != "test-deployment" {
 		t.Fatalf("expected deployment id to be preserved, got %q", details.DeploymentID)
 	}
-	if details.Presets.Infrastructure.Name != "aws" {
-		t.Fatalf("expected infrastructure preset in JSON, got %#v", details.Presets)
+	if len(details.Presets) != 2 || details.Presets[0].Name != "aws" {
+		t.Fatalf("expected presets in JSON, got %#v", details.Presets)
 	}
 	if details.Deployment.ClusterSize != 3 {
 		t.Fatalf("expected cluster size in JSON, got %#v", details.Deployment)
@@ -174,7 +176,7 @@ func TestRenderDeploymentInfoTextOmitsStateGuidance(t *testing.T) {
 	for _, guidance := range []string{
 		"Exasol Product Documentation",
 		"No Exasol Personal deployment exists",
-		"exasol install <infra preset>",
+		"exasol install <preset>",
 		"exasol presets list",
 	} {
 		if strings.Contains(content, guidance) {
@@ -191,10 +193,7 @@ func TestRenderDeploymentInfoTextIncludesInitializedOverview(t *testing.T) {
 		DeploymentDir:   "/deployment",
 		DeploymentID:    "test-deployment",
 		DeploymentState: deploy.StatusInitialized,
-		Presets: &deploy.DeploymentPresetSummary{
-			Infrastructure: deploy.PresetIdentityInfo{DisplayName: "AWS"},
-			Installation:   deploy.PresetIdentityInfo{DisplayName: "Ubuntu"},
-		},
+		Presets:         []deploy.PresetIdentityInfo{{DisplayName: "AWS"}, {DisplayName: "Ubuntu"}},
 	}
 	var output bytes.Buffer
 
@@ -209,8 +208,8 @@ func TestRenderDeploymentInfoTextIncludesInitializedOverview(t *testing.T) {
 		"Deployment directory: /deployment",
 		"Deployment ID: test-deployment",
 		"Deployment State: initialized",
-		"Infrastructure preset: AWS",
-		"Installation preset: Ubuntu",
+		"Preset: AWS",
+		"Preset: Ubuntu",
 	} {
 		if !strings.Contains(content, expected) {
 			t.Fatalf("expected text output to contain %q, got:\n%s", expected, content)
@@ -305,7 +304,7 @@ func TestFormatDeploymentInfoNoticeIncludesStateGuidance(t *testing.T) {
 	for _, expected := range []string{
 		"Exasol Product Documentation",
 		"No Exasol Personal deployment exists",
-		"exasol install <infra preset>",
+		"exasol install <preset>",
 		"exasol presets list",
 	} {
 		if !strings.Contains(content, expected) {

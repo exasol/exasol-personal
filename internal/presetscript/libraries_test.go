@@ -62,7 +62,14 @@ func runLibrary(
 	if err := vars.SetKey(starlark.String("cluster_size"), starlark.MakeInt(1)); err != nil {
 		t.Fatalf("build vars: %v", err)
 	}
-	ctx := starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{"vars": vars})
+	deployment := starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{
+		"id":               starlark.String("d1"),
+		"cluster_identity": starlark.String("c1"),
+		"created_at":       starlark.String("2026-01-01T00:00:00Z"),
+	})
+	ctx := starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{
+		"vars": vars, "deployment": deployment,
+	})
 
 	for _, function := range functions {
 		if err := runtime.Call(t.Context(), "a", function, ctx); err != nil {
@@ -109,7 +116,8 @@ func TestTofuLibraryRunsOpenTofuLifecycle(t *testing.T) {
 	}
 	want := slices.Concat(
 		[]string{
-			`tofu.write_vars({"cluster_size": 1})`,
+			`tofu.write_vars({"cluster_size": 1, "deployment_id": "d1", ` +
+				`"cluster_identity": "c1", "deployment_created_at": "2026-01-01T00:00:00Z"})`,
 			"tofu.init(update_lockfile=False)",
 			"tofu.apply()",
 		},
@@ -130,16 +138,24 @@ func TestLocalLibraryRunsLocalRuntimeLifecycle(t *testing.T) {
 	// Given
 	fake := &fakePrimitives{}
 	launcher := starlark.StringDict{
-		"local": fake.module("local", nil, "prepare", "deploy", "start", "stop", "destroy"),
+		"local": fake.module(
+			"local", nil, "configure", "prepare", "deploy", "start", "stop", "destroy",
+		),
 	}
 
 	// When
 	runLibrary(t, launcher, "@launcher//local.star",
-		"prepare", "deploy", "start", "stop", "destroy")
+		"init", "prepare", "deploy", "start", "stop", "destroy")
 
 	// Then
 	want := []string{
-		"local.prepare()", "local.deploy()", "local.start()", "local.stop()", "local.destroy()",
+		`local.configure({"cluster_size": 1})`,
+		`local.prepare({"cluster_size": 1})`,
+		"local.deploy()",
+		`local.configure({"cluster_size": 1})`,
+		"local.start()",
+		"local.stop()",
+		"local.destroy()",
 	}
 	if !slices.Equal(fake.calls, want) {
 		t.Fatalf("calls = %q, want %q", fake.calls, want)
@@ -157,10 +173,10 @@ func TestPresetOverridesLibraryFunction(t *testing.T) {
 	}
 	preset := writePreset(t, "a", `
 load("@launcher", "local", "record")
-load("@launcher//local.star", "start")
+load("@launcher//local.star", "deploy")
 
-def deploy(ctx):
-    record("own deploy")
+def start(ctx):
+    record("own start")
 `)
 	runtime := New([]Preset{preset}, launcher)
 
@@ -172,7 +188,7 @@ def deploy(ctx):
 	if deployErr != nil || startErr != nil {
 		t.Fatalf("call: %v, %v", deployErr, startErr)
 	}
-	if want := []string{`record("own deploy")`, "local.start()"}; !slices.Equal(fake.calls, want) {
+	if want := []string{"local.deploy()", `record("own start")`}; !slices.Equal(fake.calls, want) {
 		t.Fatalf("calls = %q, want %q", fake.calls, want)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/exasol/exasol-personal/internal/config"
@@ -34,11 +35,10 @@ deployment directories selected via an arbitrary --deployment-dir path.
 // `exasol deployments list`. Status is resolved through the same live path as
 // `exasol status`.
 type deploymentListEntry struct {
-	Name           string `json:"name"`
-	Path           string `json:"path"`
-	Status         string `json:"status"`
-	Infrastructure string `json:"infrastructure,omitempty"`
-	Installation   string `json:"installation,omitempty"`
+	Name    string   `json:"name"`
+	Path    string   `json:"path"`
+	Status  string   `json:"status"`
+	Presets []string `json:"presets,omitempty"`
 }
 
 var deploymentStatusFn = deploy.Status
@@ -140,13 +140,12 @@ func deploymentListEntryFor(ctx context.Context, name, path string) deploymentLi
 		return entry
 	}
 
-	identity, err := deploy.ResolveDeploymentPresetIdentity(ctx, config.NewDeploymentDir(path))
+	identity, err := deploy.ResolveDeploymentPresetIdentity(config.NewDeploymentDir(path))
 	if err != nil {
 		return entry
 	}
 
-	entry.Infrastructure = identity.Infrastructure
-	entry.Installation = identity.Installation
+	entry.Presets = identity
 
 	return entry
 }
@@ -169,8 +168,8 @@ func renderDeploymentsListText(writer io.Writer, entries []deploymentListEntry) 
 
 func deploymentListEntryText(entry deploymentListEntry) string {
 	preset := ""
-	if entry.Infrastructure != "" || entry.Installation != "" {
-		preset = fmt.Sprintf(" preset=%s/%s", entry.Infrastructure, entry.Installation)
+	if len(entry.Presets) > 0 {
+		preset = " presets=" + strings.Join(entry.Presets, ",")
 	}
 
 	return fmt.Sprintf(

@@ -16,7 +16,7 @@ const DefaultLocation = "all"
 const pageSize = int32(100)
 
 // IONOS resources carry no deployment labels except on servers, so the launcher
-// naming scheme identifies them (see assets/infrastructure/ionos/main.tf): the
+// naming scheme identifies them (see assets/presets/ionos/main.tf): the
 // datacenter it creates is named exactly after the deployment, and every other
 // resource is prefixed with the deployment id.
 var (

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/launcherpaths"
-	"github.com/exasol/exasol-personal/internal/presets"
 )
 
 // DeploymentDir represents the root of a deployment directory.
@@ -37,12 +36,12 @@ func (d DeploymentDir) Root() string {
 	return d.root
 }
 
-func (d DeploymentDir) InfrastructureDir() string {
-	return filepath.Join(d.root, InfrastructureFilesDirectory)
+func (d DeploymentDir) PresetDir(name string) string {
+	return filepath.Join(d.root, PresetsDirectory, filepath.FromSlash(name))
 }
 
-func (d DeploymentDir) InstallationDir() string {
-	return filepath.Join(d.root, InstallationFilesDirectory)
+func (d DeploymentDir) FilesDir() string {
+	return filepath.Join(d.root, MergedFilesDirectory)
 }
 
 func (d DeploymentDir) ConnectionInstructionsPath() string {
@@ -70,16 +69,6 @@ func (d DeploymentDir) SecretsPath() string {
 	return d.Resolve(secretsFileName)
 }
 
-// InfrastructureManifestPath returns the canonical path of infrastructure.yaml.
-func (d DeploymentDir) InfrastructureManifestPath() string {
-	return filepath.Join(d.InfrastructureDir(), presets.InfrastructureManifestFilename)
-}
-
-// InstallManifestPath returns the canonical path of installation.yaml.
-func (d DeploymentDir) InstallManifestPath() string {
-	return filepath.Join(d.InstallationDir(), presets.InstallationManifestFilename)
-}
-
 // Resolve interprets pathValue as deployment-owned unless it is already
 // absolute, in which case it is preserved unchanged for legacy compatibility.
 func (d DeploymentDir) Resolve(pathValue string) string {
@@ -88,19 +77,6 @@ func (d DeploymentDir) Resolve(pathValue string) string {
 	}
 
 	return filepath.Join(d.root, pathValue)
-}
-
-// RelativeInfrastructureArtifactDir returns the launcher-owned path from the
-// extracted infrastructure preset directory back to the deployment root.
-func (DeploymentDir) RelativeInfrastructureArtifactDir() string {
-	return RelativeInfrastructureArtifactDir()
-}
-
-// RelativeInstallationPresetDir returns the launcher-owned path from the
-// extracted infrastructure preset directory to the extracted installation
-// preset directory.
-func (DeploymentDir) RelativeInstallationPresetDir() string {
-	return RelativeInstallationPresetDir()
 }
 
 var shellSafePath = regexp.MustCompile(`^[A-Za-z0-9_./:@%+=,~-]+$`)

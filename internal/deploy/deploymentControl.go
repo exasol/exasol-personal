@@ -38,7 +38,7 @@ func workflowStatePermitsStart(
 	case *config.WorkflowStateInitialized:
 		return guidanceOnly(
 			"deployment is initialized but not deployed yet; run `exasol deploy` " +
-				"or the same `exasol install <infra preset>` command to create and start it",
+				"or the same `exasol install <preset>` command to create and start it",
 		), nil
 
 	case *config.WorkflowStateStopped:
@@ -64,7 +64,7 @@ func workflowStatePermitsStart(
 	case *config.WorkflowStateDeploymentFailed:
 		return guidanceOnly(
 			"deployment is in a failed state; fix the reported problem and run `exasol deploy` " +
-				"or the same `exasol install <infra preset>` command again, or run " +
+				"or the same `exasol install <preset>` command again, or run " +
 				"`exasol destroy` to clean up resources",
 		), nil
 
@@ -364,11 +364,7 @@ func startLocked(
 
 		return ErrLifecycleActionSkipped
 	}
-	manifest, err := config.ReadInfrastructureManifest(deployment)
-	if err != nil {
-		return err
-	}
-	backend, err := newDeploymentBackend(ctx, deployment, manifest)
+	backend, err := openPresetLifecycle(ctx, deployment, exasolState)
 	if err != nil {
 		return err
 	}
@@ -414,7 +410,7 @@ func runStartBackend(
 	ctx context.Context,
 	exasolState *config.ExasolPersonalState,
 	deployment config.DeploymentDir,
-	backend deploymentBackend,
+	backend *presetLifecycle,
 	externalCommandOutput io.Writer,
 	waitTimeoutSeconds int,
 ) error {
@@ -507,7 +503,7 @@ func workflowStatePermitsStop(
 	case *config.WorkflowStateInitialized:
 		return guidanceOnly(
 			"deployment is initialized but not deployed yet; there is nothing to stop; " +
-				"run `exasol deploy` or the same `exasol install <infra preset>` command " +
+				"run `exasol deploy` or the same `exasol install <preset>` command " +
 				"to create and start it",
 		), nil
 
@@ -624,11 +620,7 @@ func runStopBackend(
 	// Fallback cleanup
 	defer unregister()
 
-	manifest, err := config.ReadInfrastructureManifest(deployment)
-	if err != nil {
-		return err
-	}
-	backend, err := newDeploymentBackend(ctx, deployment, manifest)
+	backend, err := openPresetLifecycle(ctx, deployment, exasolState)
 	if err != nil {
 		return err
 	}

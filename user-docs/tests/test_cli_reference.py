@@ -12,15 +12,15 @@ INSTALL_HELP = """Initialize, apply configuration, and deploy Exasol in one step
 	Tip: use "exasol presets" to discover and export presets.
 
 Usage:
-	exasol install <infra preset name-or-path> [flags]
+	exasol install <preset name-or-path>... [flags]
 
 Global Flags:
       --log-level string   Set log level
 
-Infrastructure variable flags of preset `aws`:
+Parameters of preset `aws`:
       --cluster-size number   Number of nodes in the cluster (default: 1)
 
-Installation variable flags of preset `ubuntu`:
+Parameters of preset `ubuntu`:
       --exasol-version string   Exasol database version to install
 
 Flags:
@@ -33,7 +33,7 @@ Examples:
 
 @pytest.mark.parametrize(
     "line",
-    ["Usage:", "Global Flags:", "Infrastructure variable flags of preset `aws`:"],
+    ["Usage:", "Global Flags:", "Parameters of preset `aws`:"],
 )
 def test_section_headers_start_at_the_margin(line: str) -> None:
     # Given / When / Then
@@ -55,10 +55,10 @@ def test_preset_flags_keeps_only_the_preset_variable_sections() -> None:
 
     # Then
     assert actual == (
-        "Infrastructure variable flags of preset `aws`:\n"
+        "Parameters of preset `aws`:\n"
         "      --cluster-size number   Number of nodes in the cluster (default: 1)\n"
         "\n"
-        "Installation variable flags of preset `ubuntu`:\n"
+        "Parameters of preset `ubuntu`:\n"
         "      --exasol-version string   Exasol database version to install"
     )
 

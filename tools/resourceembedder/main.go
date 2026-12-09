@@ -246,7 +246,9 @@ func (g *generator) resolveResource(
 		return nil, err
 	}
 
-	return resource.ResourceSpec{resourceID: embeddedEntry(def.Extract, blob, artifact.Subpath)}, nil
+	return resource.ResourceSpec{
+		resourceID: embeddedEntry(def.Extract, blob, artifact.Subpath),
+	}, nil
 }
 
 // Groups are build-only; only their members enter the resolved specification.

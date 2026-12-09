@@ -10,6 +10,7 @@ import (
 	"runtime"
 
 	"github.com/exasol/exasol-personal/internal/config"
+	starlarkjson "go.starlark.net/lib/json"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 )
@@ -42,6 +43,8 @@ func Launcher(env Env) starlark.StringDict {
 		"tofu":       tofuModule(commands),
 		"local":      localModule(env.Local),
 		"resource":   starlark.NewBuiltin("resource", resolveResource),
+		"files":      filesModule(),
+		"json":       starlarkjson.Module,
 		"wait":       waitModule(),
 		"host": module("host", starlark.StringDict{
 			"os":   starlark.String(runtime.GOOS),

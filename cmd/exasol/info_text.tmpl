@@ -4,9 +4,8 @@ Deployment directory: {{ .DeploymentDir }}
 Deployment ID: {{ .DeploymentID }}
 {{- end }}
 Deployment State: {{ .DeploymentState }}
-{{- with .Presets }}
-Infrastructure preset: {{ if .Infrastructure.DisplayName }}{{ .Infrastructure.DisplayName }}{{ else if .Infrastructure.Name }}{{ .Infrastructure.Name }}{{ else if .Infrastructure.Path }}{{ .Infrastructure.Path }}{{ else }}{{ .Infrastructure.Selector }}{{ end }}
-Installation preset: {{ if .Installation.DisplayName }}{{ .Installation.DisplayName }}{{ else if .Installation.Name }}{{ .Installation.Name }}{{ else if .Installation.Path }}{{ .Installation.Path }}{{ else }}{{ .Installation.Selector }}{{ end }}
+{{- range .Presets }}
+Preset: {{ if .DisplayName }}{{ .DisplayName }}{{ else if .Path }}{{ .Path }}{{ else }}{{ .Preset }}{{ end }}
 {{- end }}
 {{- with .Deployment }}
 {{- if .ClusterSize }}
@@ -21,7 +20,7 @@ Database node endpoints (saved eligibility; reachability not checked):
 {{- range .Endpoints }}
   {{ if .Node }}{{ .Node }}: {{ end }}{{ .Host }}:{{ .DBPort }} ({{ if .Eligible }}eligible{{ else }}topology only{{ end }})
 {{- else }}
-  No public database endpoints are recorded by the infrastructure preset.
+  No public database endpoints are recorded by the presets.
 {{- end }}
 {{- end }}
 {{- with .Sidecars }}

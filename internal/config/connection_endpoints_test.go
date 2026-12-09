@@ -5,6 +5,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -153,17 +154,22 @@ func TestConnectionInfoReadsSavedEligibility(t *testing.T) {
 			if err := WriteSecrets(deployment.Root(), &Secrets{DbPassword: "secret"}); err != nil {
 				t.Fatal(err)
 			}
+			state := &ExasolPersonalState{}
 			if test.manifest != "" {
-				if err := os.MkdirAll(deployment.InstallationDir(), 0o700); err != nil {
+				state.Presets = []DeploymentPreset{{Name: "ubuntu"}}
+				if err := os.MkdirAll(deployment.PresetDir("ubuntu"), 0o700); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(
-					deployment.InstallManifestPath(),
+					filepath.Join(deployment.PresetDir("ubuntu"), "preset.yaml"),
 					[]byte(test.manifest),
 					0o600,
 				); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if err := WriteExasolPersonalState(state, deployment); err != nil {
+				t.Fatal(err)
 			}
 			info := endpointTestDeployment()
 			info.Backend = test.backend

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 
 	"github.com/exasol/exasol-personal/internal/localruntime"
 	"github.com/exasol/exasol-personal/internal/presetscript"
@@ -22,11 +23,52 @@ type localLifecycle struct {
 	destroyOptions     DestroyOptions
 	waitTimeoutSeconds int
 	sidecars           DeploymentLifecycleResult
+	// preset names the preset whose script is running.
+	preset string
+	// onConfigure records that the deployment uses the local runtime and saves
+	// the resolved settings as the preset's variables.
+	onConfigure func(preset string, resolved map[string]string) error
 }
 
 var _ presetscript.Local = (*localLifecycle)(nil)
 
-func (l *localLifecycle) Prepare(ctx context.Context) error {
+// Configure applies only the settings that changed since the last configure,
+// so values the launcher resolved, such as allocated ports, stay in effect.
+func (l *localLifecycle) Configure(ctx context.Context, settings map[string]string) error {
+	record := l.backend.manifest
+	changed := map[string]string{}
+	for name, value := range settings {
+		if applied, ok := record.Applied[name]; ok && applied == value {
+			continue
+		}
+		// Zero memory leaves the size to the launcher.
+		if name == localMemoryMBConfigName && value == "0" {
+			continue
+		}
+		changed[name] = value
+	}
+	if record.Local == nil || len(changed) > 0 {
+		if err := l.backend.Configure(ctx, changed); err != nil {
+			return err
+		}
+	}
+	resolved := maps.Clone(settings)
+	if _, ok := resolved[localPortsConfigName]; ok {
+		resolved[localPortsConfigName] = record.Local.Ports
+	}
+	record.Applied = resolved
+	if err := l.backend.writeManifest(); err != nil {
+		return err
+	}
+
+	return l.onConfigure(l.preset, resolved)
+}
+
+func (l *localLifecycle) Prepare(ctx context.Context, settings map[string]string) error {
+	if err := l.Configure(ctx, settings); err != nil {
+		return err
+	}
+
 	return l.backend.Prepare(ctx, l.out, l.outErr, l.prepareOptions)
 }
 

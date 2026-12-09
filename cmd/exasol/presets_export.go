@@ -12,12 +12,12 @@ import (
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/presets"
+	"github.com/exasol/exasol-personal/internal/util"
 	"github.com/spf13/cobra"
 )
 
 var presetsExportFlags = struct {
-	To   string
-	Type string
+	To string
 }{}
 
 func requireEmptyDir(dir string) error {
@@ -44,68 +44,6 @@ func requireEmptyDir(dir string) error {
 	return nil
 }
 
-func embeddedPresetExists(ids []string, name string) bool {
-	needle := strings.TrimSpace(name)
-	if needle == "" {
-		return false
-	}
-
-	return slices.Contains(ids, needle)
-}
-
-func resolveEmbeddedPresetHandler(
-	ctx context.Context,
-	presetName, typeOpt string,
-) (*presetTypeHandler, error) {
-	needle := strings.TrimSpace(presetName)
-	if needle == "" {
-		return nil, errors.New("missing preset name")
-	}
-
-	requestedType := normalizePresetTypeFilter(typeOpt)
-	if requestedType != "" {
-		handler, ok := findPresetTypeHandler(requestedType)
-		if !ok {
-			return nil, fmt.Errorf(
-				"invalid preset type %q (expected one of: %s)",
-				typeOpt,
-				allowedPresetTypes(),
-			)
-		}
-		if !embeddedPresetExists(presets.ListEmbeddedPresets(ctx, handler.Kind), needle) {
-			return nil, fmt.Errorf("unknown %s preset %q", handler.Type, needle)
-		}
-
-		return handler, nil
-	}
-
-	matches := make([]*presetTypeHandler, 0, 1)
-	for i := range presetTypeHandlers {
-		handler := &presetTypeHandlers[i]
-		if embeddedPresetExists(presets.ListEmbeddedPresets(ctx, handler.Kind), needle) {
-			matches = append(matches, handler)
-		}
-	}
-
-	switch len(matches) {
-	case 0:
-		return nil, fmt.Errorf("unknown preset %q", needle)
-	case 1:
-		return matches[0], nil
-	default:
-		types := make([]string, 0, len(matches))
-		for _, handler := range matches {
-			types = append(types, handler.Type)
-		}
-
-		return nil, fmt.Errorf(
-			"preset %q exists for multiple types (%s); use --type to select one",
-			needle,
-			strings.Join(types, ", "),
-		)
-	}
-}
-
 var presetsExportCmd = &cobra.Command{
 	Use:   "export <preset>",
 	Short: "Export an embedded preset to a directory",
@@ -129,22 +67,24 @@ By default, the current working directory is used.
 			return err
 		}
 
-		handler, err := resolveEmbeddedPresetHandler(
-			cmd.Context(),
-			presetName,
-			presetsExportFlags.Type,
-		)
-		if err != nil {
-			return err
-		}
-
-		ref := presets.PresetRef{Name: presetName}
-		if err := presets.WriteDir(cmd.Context(), handler.Kind, ref, target); err != nil {
-			return fmt.Errorf("failed to export preset %q: %w", presetName, err)
-		}
-
-		return nil
+		return exportEmbeddedPreset(cmd.Context(), presetName, target)
 	},
+}
+
+func exportEmbeddedPreset(ctx context.Context, presetName, target string) error {
+	presetName = strings.TrimSpace(presetName)
+	if !slices.Contains(presets.ListEmbeddedPresets(ctx), presetName) {
+		return fmt.Errorf("unknown preset %q", presetName)
+	}
+	dir, err := presets.Dir(ctx, presets.PresetRef{Name: presetName})
+	if err != nil {
+		return err
+	}
+	if err := util.CopyDir(dir, target); err != nil {
+		return fmt.Errorf("failed to export preset %q: %w", presetName, err)
+	}
+
+	return nil
 }
 
 func registerPresetsExportCmd(parent *cobra.Command) {
@@ -155,12 +95,5 @@ func registerPresetsExportCmd(parent *cobra.Command) {
 		"to",
 		"",
 		"Target directory to export to (must be empty)",
-	)
-	presetsExportCmd.Flags().StringVarP(
-		&presetsExportFlags.Type,
-		"type",
-		"t",
-		"",
-		"Preset type (use when the same preset name exists for multiple types)",
 	)
 }

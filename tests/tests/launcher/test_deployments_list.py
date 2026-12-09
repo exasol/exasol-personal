@@ -14,7 +14,7 @@ from .helpers import (
     container_engine_args,
     deployments_root,
     env_with_home,
-    first_infrastructure_preset_id_or_skip,
+    first_preset_id_or_skip,
     record_running_local_deployment,
     run_command,
 )
@@ -135,7 +135,7 @@ def test_deployments_list_reports_named_deployments(
     # Given two named deployments, one initialized and one not
     home = tmp_path / "home"
     home.mkdir()
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     launcher = str(Path(exasol_path).resolve())
     run_command(
         [
@@ -168,12 +168,11 @@ def test_deployments_list_reports_named_deployments(
 
     staging = next(entry for entry in entries if entry["name"] == "staging")
     assert staging["status"] == "initialized"
-    assert staging["infrastructure"]
-    assert staging["installation"]
+    assert staging["presets"][0] == infra_id
 
     empty_named = next(entry for entry in entries if entry["name"] == "empty-named")
     assert empty_named["status"] == "not_initialized"
-    assert "infrastructure" not in empty_named
+    assert "presets" not in empty_named
 
 
 def _set_workflow_state(
@@ -191,7 +190,7 @@ def test_deployments_list_reports_same_status_as_status_command(
     # Given a named deployment whose persisted workflow state is running
     home = tmp_path / "home"
     home.mkdir()
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     launcher = str(Path(exasol_path).resolve())
     named_dir = deployments_root(home) / "staging"
     run_command(
@@ -227,8 +226,7 @@ def test_deployments_list_reports_same_status_as_status_command(
     entries = json.loads(result.stdout)
     staging = next(entry for entry in entries if entry["name"] == "staging")
     assert staging["status"] == json.loads(status_result.stdout)["status"]
-    assert staging["infrastructure"]
-    assert staging["installation"]
+    assert staging["presets"][0] == infra_id
     assert "active" not in staging
 
 

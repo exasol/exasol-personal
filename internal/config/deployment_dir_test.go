@@ -18,16 +18,8 @@ func TestDeploymentDir_LayoutPaths(t *testing.T) {
 	deployment := NewDeploymentDir(root)
 
 	require.Equal(t, root, deployment.Root())
-	require.Equal(
-		t,
-		filepath.Join(root, InfrastructureFilesDirectory),
-		deployment.InfrastructureDir(),
-	)
-	require.Equal(
-		t,
-		filepath.Join(root, InstallationFilesDirectory),
-		deployment.InstallationDir(),
-	)
+	require.Equal(t, filepath.Join(root, PresetsDirectory, "aws"), deployment.PresetDir("aws"))
+	require.Equal(t, filepath.Join(root, MergedFilesDirectory), deployment.FilesDir())
 	require.Equal(
 		t,
 		filepath.Join(root, ConnectionInstruction),

@@ -6,7 +6,11 @@
 load("@launcher", "deployment", "tofu")
 
 def deploy(ctx):
-    tofu.write_vars(ctx.vars)
+    values = dict(ctx.vars)
+    values["deployment_id"] = ctx.deployment.id
+    values["cluster_identity"] = ctx.deployment.cluster_identity
+    values["deployment_created_at"] = ctx.deployment.created_at
+    tofu.write_vars(values)
     tofu.init(update_lockfile = getattr(ctx, "update_lockfile", False))
     tofu.apply()
     publish()

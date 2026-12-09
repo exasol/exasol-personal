@@ -94,14 +94,6 @@ func TestClassifyLocalReachability_NonLocalDeploymentIsNoop(t *testing.T) {
 
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
-		t.Fatalf("create infrastructure dir failed: %v", err)
-	}
-	writeTestFile(t, deployment.InfrastructureManifestPath(), `
-name: Test Infrastructure
-description: test infrastructure
-backend: tofu
-`)
 
 	localRuntime := localruntime.NewMacVMRuntime(deployment, nil)
 
@@ -319,18 +311,12 @@ func newLocalTestDeployment(t *testing.T) config.DeploymentDir {
 	t.Helper()
 
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
-		t.Fatalf("create infrastructure dir failed: %v", err)
-	}
 	// Pinned, because the tests fake Podman and auto would detect a real Docker.
-	writeTestFile(t, deployment.InfrastructureManifestPath(), `
-name: Test Infrastructure
-description: test infrastructure
-backend: local
+	writeTestLocalRecord(t, deployment, `
 local:
   containerEngine: podman
 `)
-	state := &config.ExasolPersonalState{DeploymentId: "local-test"}
+	state := &config.ExasolPersonalState{DeploymentId: "local-test", LocalRuntime: true}
 	if err := state.SetWorkflowStateAndWrite(
 		&config.WorkflowStateInitialized{}, deployment,
 	); err != nil {

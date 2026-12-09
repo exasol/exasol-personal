@@ -28,6 +28,13 @@ type Manifest struct {
 	Variables     map[string]*VariableDef `yaml:"variables,omitempty"`
 	Dependencies  []string                `yaml:"dependencies,omitempty"`
 	Defaults      []string                `yaml:"defaults,omitempty"`
+	// DatabaseConnection describes how clients reach the database nodes the
+	// preset installs.
+	DatabaseConnection DatabaseConnection `yaml:"databaseConnection,omitempty"`
+}
+
+type DatabaseConnection struct {
+	AllowAllNodes bool `yaml:"allowAllNodes,omitempty"`
 }
 
 // ReadManifest reads the manifest of the preset in dir. A preset without a

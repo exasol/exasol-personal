@@ -22,14 +22,14 @@ var (
 func MCPServerURL(ctx context.Context, deployment config.DeploymentDir) (string, error) {
 	var endpoint string
 	err := withDeploymentSharedLock(ctx, deployment, func(directory config.DeploymentDir) error {
-		manifest, err := config.ReadInfrastructureManifest(directory)
-		if errors.Is(err, config.ErrMissingInfrastructureManifest) {
+		state, err := config.ReadExasolPersonalState(directory)
+		if errors.Is(err, config.ErrMissingConfigFile) {
 			return ErrMCPServerNotEnabled
 		}
 		if err != nil {
 			return err
 		}
-		if kind, err := resolveBackendKind(manifest); err != nil || kind != backendTypeLocal {
+		if !state.LocalRuntime {
 			return ErrSidecarsUnsupported
 		}
 		document, err := config.ReadSidecars(directory)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/presets"
@@ -42,70 +43,36 @@ func TestRequireEmptyDir_ErrOnNonEmptyDir(t *testing.T) {
 	}
 }
 
-func TestExportEmbeddedPreset_Infrastructure_WritesManifest(t *testing.T) {
+func TestExportEmbeddedPresetWritesManifest(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	ctx := testResolverContext(t)
-	ids := presets.ListEmbeddedPresets(ctx, presets.Infrastructure)
-	if len(ids) == 0 {
-		t.Skip("no embedded infrastructure presets available")
-	}
+	target := t.TempDir()
 
-	base := t.TempDir()
-	target := filepath.Join(base, "infra")
-	if err := os.MkdirAll(target, 0o700); err != nil {
-		t.Fatalf("failed to create directory: %v", err)
-	}
-	if err := requireEmptyDir(target); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	h, err := resolveEmbeddedPresetHandler(ctx, ids[0], presets.PresetTypeInfrastructure)
+	// When
+	err := exportEmbeddedPreset(ctx, "ubuntu", target)
+	// Then
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	presetRef := presets.PresetRef{Name: ids[0]}
-	err = presets.WriteDir(ctx, h.Kind, presetRef, target)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	_, err = os.Stat(filepath.Join(target, presets.InfrastructureManifestFilename))
-	if err != nil {
+	if _, err := os.Stat(filepath.Join(target, presets.ManifestFilename)); err != nil {
 		t.Fatalf("expected manifest to exist: %v", err)
 	}
 }
 
-func TestExportEmbeddedPreset_Installation_WritesManifest(t *testing.T) {
+func TestExportEmbeddedPresetRejectsUnknownPreset(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	ctx := testResolverContext(t)
-	ids := presets.ListEmbeddedPresets(ctx, presets.Installation)
-	if len(ids) == 0 {
-		t.Skip("no embedded installation presets available")
-	}
+	target := t.TempDir()
 
-	base := t.TempDir()
-	target := filepath.Join(base, "install")
-	if err := os.MkdirAll(target, 0o700); err != nil {
-		t.Fatalf("failed to create directory: %v", err)
-	}
-	if err := requireEmptyDir(target); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	// When
+	err := exportEmbeddedPreset(ctx, "missing", target)
 
-	handler, err := resolveEmbeddedPresetHandler(ctx, ids[0], presets.PresetTypeInstallation)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	presetRef := presets.PresetRef{Name: ids[0]}
-	err = presets.WriteDir(ctx, handler.Kind, presetRef, target)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	manifestPath := filepath.Join(target, presets.InstallationManifestFilename)
-	if _, err := os.Stat(manifestPath); err != nil {
-		t.Fatalf("expected manifest to exist: %v", err)
+	// Then
+	if err == nil || !strings.Contains(err.Error(), `unknown preset "missing"`) {
+		t.Fatalf("expected unknown preset error, got: %v", err)
 	}
 }

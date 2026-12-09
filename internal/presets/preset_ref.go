@@ -9,7 +9,7 @@ import "strings"
 // Exactly one of Name or Path should be set.
 //
 // Name refers to an embedded preset.
-// Path refers to a directory on disk containing a preset manifest (e.g. infrastructure.yaml).
+// Path refers to a directory on disk containing a preset manifest (preset.yaml).
 type PresetRef struct {
 	Name string
 	Path string

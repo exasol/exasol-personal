@@ -20,7 +20,7 @@ COMPLETION_COMMAND = "__complete"
 COMPLETION_DIRECTIVE = ":"
 SKIPPED_COMMANDS = frozenset({"help"})
 PRESET_COMMANDS = ("install", "init")
-PRESET_FLAG_SECTIONS = ("Infrastructure variable flags", "Installation variable flags")
+PRESET_FLAG_SECTIONS = ("Parameters of preset",)
 GLOBAL_FLAGS_SECTION = "Global Flags:"
 HELP_FLAG = "--help"
 NAVIGATION_TRAILER = "for more information about a command."
@@ -134,9 +134,9 @@ def walk(binary: Path, home: Path, path: tuple[str, ...] = ()) -> list[tuple[str
     return discovered
 
 
-def infrastructure_presets(binary: Path, home: Path) -> list[str]:
+def embedded_presets(binary: Path, home: Path) -> list[str]:
     catalog = json.loads(run(binary, home, "presets", "list", "--json"))
-    return [entry["id"] for entry in catalog["infrastructures"]]
+    return [entry["id"] for entry in catalog["presets"]]
 
 
 def is_section_header(line: str) -> bool:
@@ -277,7 +277,7 @@ def command_sections(
 
 
 def render(binary: Path, home: Path) -> str:
-    presets = infrastructure_presets(binary, home)
+    presets = embedded_presets(binary, home)
     paths = walk(binary, home)
     groups = command_groups(normalize(run(binary, home, "--help"), home))
     grouped = {name for _, names in groups for name in names}

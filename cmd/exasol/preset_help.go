@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/deploy"
@@ -21,23 +22,19 @@ func presetCommandLongDesc(baseDesc, presetSection string) string {
 	return baseDesc + presetSection + presetDiscoveryTipHelp
 }
 
-// presetHelpSelection records the presets selected on the command line. Installation is
-// set only when a second preset argument selects it explicitly.
+// presetHelpSelection records the presets selected on the command line, in order.
 //
 // The labels are the arguments as typed. Resolving a preset canonicalizes a local path and
 // resolves a remote preset into the artifact cache, neither of which the user wrote, so the
 // resolved reference is used to read manifests while the label is what help echoes back.
 type presetHelpSelection struct {
-	Infrastructure      deploy.PresetRef
-	InfrastructureLabel string
-	Installation        *deploy.PresetRef
-	InstallationLabel   string
+	Refs   []deploy.PresetRef
+	Labels []string
 }
 
 // selectedPresetHelp holds the preset selection scanned from the raw arguments before Cobra
-// parses them. It is recorded separately from the preset variable flags because registering
-// those stops early for a preset that declares no variables, which would leave such a preset
-// looking unselected.
+// parses them. It is recorded separately from the preset variable flags because a preset
+// that declares no variables registers no flags.
 var selectedPresetHelp *presetHelpSelection
 
 // preparePresetHelpSelection records the preset selection that preset-specific help
@@ -55,30 +52,16 @@ func preparePresetHelpSelection(ctx context.Context, args []string) {
 	if err != nil || len(positionals) == 0 {
 		return
 	}
-
-	infrastructure, err := resolvePresetRef(
-		ctx, positionals[infrastructurePresetArgIndex], presets.PresetTypeInfrastructure,
-	)
+	refs, err := resolvePresetRefs(ctx, positionals)
 	if err != nil {
 		return
 	}
 
-	selection := &presetHelpSelection{
-		Infrastructure:      infrastructure,
-		InfrastructureLabel: strings.TrimSpace(positionals[infrastructurePresetArgIndex]),
+	labels := make([]string, len(positionals))
+	for index, positional := range positionals {
+		labels[index] = strings.TrimSpace(positional)
 	}
-	if len(positionals) > installationPresetArgIndex {
-		installationArg := positionals[installationPresetArgIndex]
-		installation, err := resolvePresetRef(
-			ctx, installationArg, presets.PresetTypeInstallation,
-		)
-		if err != nil {
-			return
-		}
-		selection.Installation = &installation
-		selection.InstallationLabel = strings.TrimSpace(installationArg)
-	}
-	selectedPresetHelp = selection
+	selectedPresetHelp = &presetHelpSelection{Refs: refs, Labels: labels}
 }
 
 // deferPresetHelpText completes cmd's Long text the first time its help is actually
@@ -111,25 +94,27 @@ func applyPresetHelpText(cmd *cobra.Command, baseDesc string) {
 }
 
 // applySelectedPresetHelp describes the selected presets in place of the overview of every
-// embedded preset. It reports whether the selection could be described.
+// embedded preset. It reports whether the selection could be described, so that help falls
+// back to the overview rather than omitting a preset the usage line still advertises.
 func applySelectedPresetHelp(
 	ctx context.Context,
 	cmd *cobra.Command,
 	baseDesc string,
 	selection presetHelpSelection,
 ) bool {
-	manifest, err := readInfrastructureManifestForRef(ctx, selection.Infrastructure)
-	if err != nil {
-		return false
+	manifests := make([]*presets.Manifest, len(selection.Refs))
+	for index, ref := range selection.Refs {
+		manifest, err := readManifestForRef(ctx, ref)
+		if err != nil {
+			return false
+		}
+		manifests[index] = manifest
 	}
+	compatible := compatiblePresetNames(ctx, selection.Refs, manifests)
 
-	compatible := compatibleInstallationPresetNames(ctx, manifest)
-	body, err := renderSelectedPresetHelp(ctx, selection, manifest, compatible)
-	if err != nil {
-		return false
-	}
-
-	cmd.Long = presetCommandLongDesc(baseDesc, body)
+	cmd.Long = presetCommandLongDesc(
+		baseDesc, renderSelectedPresetHelp(selection, manifests, compatible),
+	)
 	cmd.Use = selectedPresetUseLine(cmd.Name(), selection)
 	cmd.Example = selectedPresetExamples(cmd.Name(), selection, compatible)
 
@@ -138,93 +123,59 @@ func applySelectedPresetHelp(
 
 func appendGenericPresetHelp(ctx context.Context, cmd *cobra.Command) {
 	cmd.Long = strings.TrimRight(cmd.Long, "\n") +
-		"\n\t" + presetNamesForHelp(
-		presets.PresetTypeInfrastructure,
-		presets.ListEmbeddedPresets(ctx, presets.Infrastructure),
-	) +
-		"\n\t" + presetNamesForHelp(
-		presets.PresetTypeInstallation,
-		presets.ListEmbeddedPresets(ctx, presets.Installation),
-	)
+		"\n\t" + presetNamesForHelp(presets.ListEmbeddedPresets(ctx))
 	if matrix := embeddedPresetCompatibilityMatrix(ctx); matrix != "" {
 		cmd.Long = strings.TrimRight(cmd.Long, "\n") +
 			"\n\n\t" + strings.ReplaceAll(matrix, "\n", "\n\t")
 	}
 }
 
-// renderSelectedPresetHelp describes the selected presets. It fails when a selected preset
-// cannot be described, so that help falls back to the overview of every preset rather than
-// omitting one preset's description while the usage line still advertises it.
 func renderSelectedPresetHelp(
-	ctx context.Context,
-	selection presetHelpSelection,
-	infraManifest *presets.InfrastructureManifest,
-	compatible []string,
-) (string, error) {
+	selection presetHelpSelection, manifests []*presets.Manifest, compatible []string,
+) string {
 	var builder strings.Builder
-	_ = builder.WriteByte('\n')
-	writePresetHelpEntry(
-		&builder,
-		"Infrastructure",
-		selection.InfrastructureLabel,
-		infraManifest.Description,
-	)
+	for index, manifest := range manifests {
+		_, _ = fmt.Fprintf(&builder, "\n\tPreset `%s`:\n", selection.Labels[index])
+		if description := strings.TrimSpace(manifest.Description); description != "" {
+			_, _ = fmt.Fprintf(&builder, "\t  %s\n", description)
+		}
+	}
 	_, _ = fmt.Fprintf(
 		&builder,
-		"\t  Compatible installation presets: %s\n",
-		compatibleInstallationPresetsForHelp(compatible),
+		"\n\tCompatible presets: %s\n",
+		compatiblePresetsForHelp(compatible),
 	)
 
-	if selection.Installation == nil {
-		return builder.String(), nil
-	}
-
-	installManifest, err := readInstallManifestForRef(ctx, *selection.Installation)
-	if err != nil {
-		return "", err
-	}
-	_ = builder.WriteByte('\n')
-	writePresetHelpEntry(
-		&builder,
-		"Installation",
-		selection.InstallationLabel,
-		installManifest.Description,
-	)
-
-	return builder.String(), nil
+	return builder.String()
 }
 
-func writePresetHelpEntry(builder *strings.Builder, kind, label, description string) {
-	_, _ = fmt.Fprintf(builder, "\t%s preset `%s`:\n", kind, label)
-	if strings.TrimSpace(description) != "" {
-		_, _ = fmt.Fprintf(builder, "\t  %s\n", strings.TrimSpace(description))
-	}
-}
-
-// compatibleInstallationPresetNames lists the embedded installation presets the selected
-// infrastructure preset provides the required capabilities for, using the same comparison
-// that builds the compatibility matrix.
-func compatibleInstallationPresetNames(
-	ctx context.Context, infraManifest *presets.InfrastructureManifest,
+// compatiblePresetNames lists the embedded presets, other than the selected ones, whose
+// requirements the selected presets provide.
+func compatiblePresetNames(
+	ctx context.Context, selected []deploy.PresetRef, manifests []*presets.Manifest,
 ) []string {
-	installIDs := presets.ListEmbeddedPresets(ctx, presets.Installation)
-	installManifests := readEmbeddedInstallationManifests(ctx, installIDs)
-
-	compatible := make([]string, 0, len(installIDs))
-	for _, installID := range installIDs {
-		installManifest, ok := installManifests[installID]
-		if !ok {
-			continue
+	provided := map[string]bool{}
+	for _, manifest := range manifests {
+		for _, capability := range providedCapabilities(manifest) {
+			provided[capability] = true
 		}
-		if embeddedPresetPairCompatible(infraManifest, installManifest) {
-			compatible = append(compatible, installID)
+	}
+
+	names, embedded := readEmbeddedManifests(ctx)
+	compatible := make([]string, 0, len(names))
+	for _, name := range names {
+		isSelected := slices.ContainsFunc(selected, func(ref deploy.PresetRef) bool {
+			return !ref.IsPath() && ref.Name == name
+		})
+		if !isSelected && requirementsMet(embedded[name], provided) {
+			compatible = append(compatible, name)
 		}
 	}
 
 	return compatible
 }
 
-func compatibleInstallationPresetsForHelp(compatible []string) string {
+func compatiblePresetsForHelp(compatible []string) string {
 	if len(compatible) == 0 {
 		return "none"
 	}
@@ -232,37 +183,30 @@ func compatibleInstallationPresetsForHelp(compatible []string) string {
 	return strings.Join(compatible, ", ")
 }
 
-func selectedPresetUseLine(commandName string, selection presetHelpSelection) string {
-	infraArg := shellQuotedPresetArg(selection.InfrastructureLabel)
-	if selection.Installation != nil {
-		return fmt.Sprintf(
-			"%s %s %s",
-			commandName, infraArg, shellQuotedPresetArg(selection.InstallationLabel),
-		)
+func selectedPresetArgs(selection presetHelpSelection) string {
+	args := make([]string, len(selection.Labels))
+	for index, label := range selection.Labels {
+		args[index] = shellQuotedPresetArg(label)
 	}
 
-	return fmt.Sprintf("%s %s [install preset name-or-path]", commandName, infraArg)
+	return strings.Join(args, " ")
+}
+
+func selectedPresetUseLine(commandName string, selection presetHelpSelection) string {
+	return fmt.Sprintf(
+		"%s %s [preset name-or-path]...", commandName, selectedPresetArgs(selection),
+	)
 }
 
 func selectedPresetExamples(
 	commandName string, selection presetHelpSelection, compatible []string,
 ) string {
-	infraArg := shellQuotedPresetArg(selection.InfrastructureLabel)
-	if selection.Installation != nil {
-		return fmt.Sprintf(
-			"  exasol %s %s %s",
-			commandName, infraArg, shellQuotedPresetArg(selection.InstallationLabel),
-		)
-	}
-
-	example := fmt.Sprintf("  exasol %s %s", commandName, infraArg)
+	example := fmt.Sprintf("  exasol %s %s", commandName, selectedPresetArgs(selection))
 	if len(compatible) == 0 {
 		return example
 	}
 
-	return example + fmt.Sprintf(
-		"\n  exasol %s %s %s", commandName, infraArg, shellQuotedPresetArg(compatible[0]),
-	)
+	return example + "\n" + example + " " + shellQuotedPresetArg(compatible[0])
 }
 
 // shellQuotedPresetArg wraps a preset argument in double quotes when it contains
@@ -276,185 +220,109 @@ func shellQuotedPresetArg(arg string) string {
 	return `"` + arg + `"`
 }
 
-func readInfrastructureManifestForRef(
-	ctx context.Context, ref deploy.PresetRef,
-) (*presets.InfrastructureManifest, error) {
-	if ref.IsPath() {
-		return presets.ReadInfrastructureManifestFromDir(ref.Path)
+func readManifestForRef(ctx context.Context, ref deploy.PresetRef) (*presets.Manifest, error) {
+	dir, err := presets.Dir(ctx, ref)
+	if err != nil {
+		return nil, err
 	}
 
-	return presets.ReadInfrastructureManifest(ctx, ref.Name)
+	return presets.ReadManifest(dir)
 }
 
-func readInstallManifestForRef(
-	ctx context.Context, ref deploy.PresetRef,
-) (*presets.InstallManifest, error) {
-	if ref.IsPath() {
-		return presets.ReadInstallManifestFromDir(ref.Path)
-	}
-
-	return presets.ReadInstallManifest(ctx, ref.Name)
-}
-
-func embeddedPresetCompatibilityMatrix(ctx context.Context) string {
-	infraIDs := presets.ListEmbeddedPresets(ctx, presets.Infrastructure)
-	installIDs := presets.ListEmbeddedPresets(ctx, presets.Installation)
-	if len(infraIDs) == 0 || len(installIDs) == 0 {
-		return ""
-	}
-
-	infraManifests := readEmbeddedInfrastructureManifests(ctx, infraIDs)
-	installManifests := readEmbeddedInstallationManifests(ctx, installIDs)
-	if len(infraManifests) == 0 || len(installManifests) == 0 {
-		return ""
-	}
-
-	const compatibleCell = "yes"
-	matrixCtx := compatibilityMatrixContext{
-		installIDs:       installIDs,
-		installManifests: installManifests,
-		columnWidths:     compatibilityMatrixColumnWidths(installManifests, compatibleCell),
-		firstColumnWidth: compatibilityMatrixFirstColumnWidth(infraManifests),
-		compatibleCell:   compatibleCell,
-	}
-
-	var builder strings.Builder
-	_, _ = builder.WriteString("Compatibility matrix (embedded presets):\n")
-	writeCompatibilityMatrixHeader(&builder, matrixCtx)
-
-	for _, infraID := range infraIDs {
-		infraManifest, ok := infraManifests[infraID]
-		if !ok {
-			continue
-		}
-		writeCompatibilityMatrixRow(&builder, matrixCtx, infraID, infraManifest)
-	}
-
-	return strings.TrimRight(builder.String(), "\n")
-}
-
-// compatibilityMatrixContext holds the rendering context shared by the
-// compatibility matrix's header and every row.
-type compatibilityMatrixContext struct {
-	installIDs       []string
-	installManifests map[string]*presets.InstallManifest
-	columnWidths     map[string]int
-	firstColumnWidth int
-	compatibleCell   string
-}
-
-func readEmbeddedInfrastructureManifests(
-	ctx context.Context,
-	infraIDs []string,
-) map[string]*presets.InfrastructureManifest {
-	manifests := map[string]*presets.InfrastructureManifest{}
-	for _, infraID := range infraIDs {
-		manifest, err := presets.ReadInfrastructureManifest(ctx, infraID)
+// readEmbeddedManifests returns the names of the embedded presets with a readable
+// manifest, and those manifests by name.
+func readEmbeddedManifests(ctx context.Context) ([]string, map[string]*presets.Manifest) {
+	names := []string{}
+	manifests := map[string]*presets.Manifest{}
+	for _, name := range presets.ListEmbeddedPresets(ctx) {
+		manifest, err := readManifestForRef(ctx, deploy.PresetRef{Name: name})
 		if err != nil {
 			continue
 		}
-		manifests[infraID] = manifest
+		names = append(names, name)
+		manifests[name] = manifest
 	}
+	slices.Sort(names)
 
-	return manifests
+	return names, manifests
 }
 
-func readEmbeddedInstallationManifests(
-	ctx context.Context,
-	installIDs []string,
-) map[string]*presets.InstallManifest {
-	manifests := map[string]*presets.InstallManifest{}
-	for _, installID := range installIDs {
-		manifest, err := presets.ReadInstallManifest(ctx, installID)
-		if err != nil {
-			continue
-		}
-		manifests[installID] = manifest
+func providedCapabilities(manifest *presets.Manifest) []string {
+	if manifest.Compatibility == nil {
+		return nil
 	}
 
-	return manifests
+	return manifest.Compatibility.Provides
 }
 
-func compatibilityMatrixFirstColumnWidth(
-	infraManifests map[string]*presets.InfrastructureManifest,
-) int {
-	width := len("infrastructure")
-	for infraID := range infraManifests {
-		if len(infraID) > width {
-			width = len(infraID)
-		}
+func requiredCapabilities(manifest *presets.Manifest) []string {
+	if manifest.Compatibility == nil {
+		return nil
 	}
 
-	return width
+	return manifest.Compatibility.Requires
 }
 
-func compatibilityMatrixColumnWidths(
-	installManifests map[string]*presets.InstallManifest, compatibleCell string,
-) map[string]int {
-	widths := map[string]int{}
-	for installID := range installManifests {
-		width := max(len(installID), len(compatibleCell))
-		widths[installID] = width
-	}
-
-	return widths
-}
-
-func writeCompatibilityMatrixHeader(builder *strings.Builder, ctx compatibilityMatrixContext) {
-	_, _ = fmt.Fprintf(builder, "  %-*s", ctx.firstColumnWidth, "infrastructure")
-	for _, installID := range ctx.installIDs {
-		if _, ok := ctx.installManifests[installID]; !ok {
-			continue
-		}
-		_, _ = fmt.Fprintf(builder, "  %-*s", ctx.columnWidths[installID], installID)
-	}
-	_ = builder.WriteByte('\n')
-}
-
-func writeCompatibilityMatrixRow(
-	builder *strings.Builder,
-	ctx compatibilityMatrixContext,
-	infraID string,
-	infraManifest *presets.InfrastructureManifest,
-) {
-	_, _ = fmt.Fprintf(builder, "  %-*s", ctx.firstColumnWidth, infraID)
-	for _, installID := range ctx.installIDs {
-		installManifest, ok := ctx.installManifests[installID]
-		if !ok {
-			continue
-		}
-		cell := "no"
-		if embeddedPresetPairCompatible(infraManifest, installManifest) {
-			cell = ctx.compatibleCell
-		}
-		_, _ = fmt.Fprintf(builder, "  %-*s", ctx.columnWidths[installID], cell)
-	}
-	_ = builder.WriteByte('\n')
-}
-
-func embeddedPresetPairCompatible(
-	infrastructureManifest *presets.InfrastructureManifest,
-	installationManifest *presets.InstallManifest,
-) bool {
-	if infrastructureManifest == nil || installationManifest == nil {
+// requirementsMet reports whether a preset with requirements has all of them provided.
+func requirementsMet(manifest *presets.Manifest, provided map[string]bool) bool {
+	required := requiredCapabilities(manifest)
+	if len(required) == 0 {
 		return false
 	}
-
-	required := installationManifest.RequiredCapabilities()
-	if len(required) == 0 {
-		return true
-	}
-
-	providedSet := map[string]struct{}{}
-	for _, capability := range infrastructureManifest.ProvidedCapabilities() {
-		providedSet[capability] = struct{}{}
-	}
-
 	for _, capability := range required {
-		if _, ok := providedSet[capability]; !ok {
+		if !provided[strings.TrimSpace(capability)] {
 			return false
 		}
 	}
 
 	return true
+}
+
+// embeddedPresetCompatibilityMatrix shows which embedded presets that provide capabilities
+// (rows) meet the requirements of the embedded presets that require them (columns).
+func embeddedPresetCompatibilityMatrix(ctx context.Context) string {
+	names, manifests := readEmbeddedManifests(ctx)
+	var providers, requirers []string
+	for _, name := range names {
+		if len(providedCapabilities(manifests[name])) > 0 {
+			providers = append(providers, name)
+		}
+		if len(requiredCapabilities(manifests[name])) > 0 {
+			requirers = append(requirers, name)
+		}
+	}
+	if len(providers) == 0 || len(requirers) == 0 {
+		return ""
+	}
+
+	const compatibleCell = "yes"
+	firstColumnWidth := len("preset")
+	for _, provider := range providers {
+		firstColumnWidth = max(firstColumnWidth, len(provider))
+	}
+
+	var builder strings.Builder
+	_, _ = builder.WriteString("Compatibility matrix (embedded presets):\n")
+	_, _ = fmt.Fprintf(&builder, "  %-*s", firstColumnWidth, "preset")
+	for _, requirer := range requirers {
+		_, _ = fmt.Fprintf(&builder, "  %-*s", max(len(requirer), len(compatibleCell)), requirer)
+	}
+	_ = builder.WriteByte('\n')
+	for _, provider := range providers {
+		provided := map[string]bool{}
+		for _, capability := range providedCapabilities(manifests[provider]) {
+			provided[strings.TrimSpace(capability)] = true
+		}
+		_, _ = fmt.Fprintf(&builder, "  %-*s", firstColumnWidth, provider)
+		for _, requirer := range requirers {
+			cell := "no"
+			if requirementsMet(manifests[requirer], provided) {
+				cell = compatibleCell
+			}
+			_, _ = fmt.Fprintf(&builder, "  %-*s", max(len(requirer), len(compatibleCell)), cell)
+		}
+		_ = builder.WriteByte('\n')
+	}
+
+	return strings.TrimRight(builder.String(), "\n")
 }

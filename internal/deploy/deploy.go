@@ -9,16 +9,11 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localports"
-	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/remote"
-	"github.com/exasol/exasol-personal/internal/task_runner"
 	"github.com/exasol/exasol-personal/internal/util"
-	"github.com/gobwas/glob"
 )
 
 const (
@@ -47,15 +42,8 @@ func appendDeployFailureHint(
 }
 
 func deployFailureResourceHint(deployment config.DeploymentDir) string {
-	manifest, err := config.ReadInfrastructureManifest(deployment)
-	if err != nil {
-		return cloudDeployFailureResourceHint
-	}
-	backend, err := resolveBackendKind(manifest)
-	if err != nil {
-		return cloudDeployFailureResourceHint
-	}
-	if backend == backendTypeLocal {
+	state, err := config.ReadExasolPersonalState(deployment)
+	if err == nil && state.LocalRuntime {
 		return localDeployFailureResourceHint
 	}
 
@@ -82,8 +70,10 @@ func Deploy(
 ) error {
 	slog.Debug("Running deploy")
 
-	// Execute according to infrastructure/installation manifests instead of exasolConfig.yaml
-	return deployFromManifests(ctx, deployment, verbose, options)
+	return withDeploymentExclusiveLock(ctx, deployment,
+		func(deployment config.DeploymentDir) error {
+			return deployLocked(ctx, deployment, verbose, options)
+		})
 }
 
 func WorkflowStatePermitsDeploy(
@@ -123,19 +113,6 @@ func WorkflowStatePermitsDeploy(
 	return newBlockedStateError(deployment, ErrUnexpectedDeploymentStatus)
 }
 
-//nolint:revive
-func deployFromManifests(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	verbose bool,
-	options DeployOptions,
-) error {
-	return withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			return deployLocked(ctx, deployment, verbose, options)
-		})
-}
-
 //nolint:revive // verbose mirrors the command-level --verbose flag.
 func deployLocked(
 	ctx context.Context,
@@ -152,30 +129,7 @@ func deployLocked(
 	if err := WorkflowStatePermitsDeploy(exasolState, deployment); err != nil {
 		return err
 	}
-	infrastructureManifest, err := config.ReadInfrastructureManifest(deployment)
-	if err != nil {
-		return err
-	}
-
-	// Runs before anything is recorded as in progress, so a rejected invocation
-	// leaves the deployment untouched.
-	if err := validateDeployOptionsForManifest(infrastructureManifest, options); err != nil {
-		return err
-	}
-
-	infrastructureContext, err := presetPhaseContext(
-		ctx, deployment, presets.Infrastructure,
-	)
-	if err != nil {
-		return err
-	}
-	installationContext, err := presetPhaseContext(
-		ctx, deployment, presets.Installation,
-	)
-	if err != nil {
-		return err
-	}
-	backend, err := newDeploymentBackend(ctx, deployment, infrastructureManifest)
+	lifecycle, err := openPresetLifecycle(ctx, deployment, exasolState)
 	if err != nil {
 		return err
 	}
@@ -186,8 +140,8 @@ func deployLocked(
 	// Prepare before recording an operation in progress: a declined or
 	// failed prerequisite must leave the deployment retryable rather than
 	// stranded mid-operation.
-	if err := backend.Prepare(
-		infrastructureContext,
+	if err := lifecycle.Prepare(
+		ctx,
 		externalCommandOutput,
 		externalCommandOutput,
 		options.RuntimePreparation,
@@ -201,29 +155,25 @@ func deployLocked(
 		slog.Error("failed to set workflow state to in-progress", "error", err.Error())
 	}
 
-	return runDeployBackend(
-		infrastructureContext,
-		installationContext,
+	return runDeployLifecycle(
+		ctx,
 		exasolState,
 		deployment,
-		backend,
+		lifecycle,
 		externalCommandOutput,
 		options,
 	)
 }
 
-// runDeployBackend registers the interruption signal handler, runs the
-// manifest-driven deploy and installation phases, and commits the final
-// state. It is split out from deployLocked so the signal-handler lifetime
-// (registered right before the backend calls, unregistered right after)
-// stays scoped to a single, easy-to-audit block.
+// runDeployLifecycle keeps the interruption signal handler registered only
+// while the preset scripts run.
 //
 //nolint:revive // verbose mirrors the command-level --verbose flag.
-func runDeployBackend(
-	infrastructureContext, installationContext context.Context,
+func runDeployLifecycle(
+	ctx context.Context,
 	exasolState *config.ExasolPersonalState,
 	deployment config.DeploymentDir,
-	backend deploymentBackend,
+	presetLifecycle *presetLifecycle,
 	externalCommandOutput io.Writer,
 	options DeployOptions,
 ) error {
@@ -240,13 +190,8 @@ func runDeployBackend(
 	})
 	defer unregister()
 
-	installManifest, err := config.ReadInstallManifest(deployment)
-	if err != nil {
-		return err
-	}
-
-	lifecycle := backend.Deploy(
-		infrastructureContext,
+	lifecycle := presetLifecycle.Deploy(
+		ctx,
 		externalCommandOutput,
 		externalCommandOutput,
 		options,
@@ -266,17 +211,6 @@ func runDeployBackend(
 		return recordDeployFailure(exasolState, deployment, err)
 	}
 
-	if err := runInstallSteps(
-		installationContext,
-		deployment,
-		installManifest,
-		externalCommandOutput,
-		externalCommandOutput,
-	); err != nil {
-		unregister()
-
-		return recordDeployFailure(exasolState, deployment, err)
-	}
 	// Stop handling interrupts before committing success state
 	unregister()
 
@@ -289,28 +223,7 @@ func runDeployBackend(
 		slog.Warn("sidecar reconciliation failed", "error", lifecycle.SidecarReconciliation)
 	}
 
-	return finalizeSuccessfulDeploy(infrastructureContext, exasolState, deployment)
-}
-
-func presetPhaseContext(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	presetType presets.PresetKind,
-) (context.Context, error) {
-	presetDir := deployment.InstallationDir()
-	if presetType == presets.Infrastructure {
-		presetDir = deployment.InfrastructureDir()
-	}
-	phaseContext, _, err := presets.ResourceContext(
-		ctx,
-		presetType,
-		PresetRef{Path: presetDir},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return phaseContext, nil
+	return finalizeSuccessfulDeploy(ctx, exasolState, deployment)
 }
 
 // recordDeployFailure appends diagnostic hints to err and persists the
@@ -371,138 +284,4 @@ func finalizeSuccessfulDeploy(
 	slog.Info("Completed deploying")
 
 	return nil
-}
-
-type nodeLookupImpl struct {
-	deployment config.DeploymentDir
-}
-
-var _ task_runner.NodeFinder = &nodeLookupImpl{}
-
-func NewNodeLookup(deployment config.DeploymentDir) task_runner.NodeFinder {
-	return &nodeLookupImpl{
-		deployment: deployment,
-	}
-}
-
-func (s *nodeLookupImpl) Find(
-	nodeNameGlob string,
-) ([]task_runner.RunScriptNode, error) {
-	nodeListBuilder, err := newNodeListBuilder(s.deployment)
-	if err != nil {
-		return nil, util.LoggedError(err, "failed to create node list builder")
-	}
-
-	nodes, err := nodeListBuilder.BuildForNodeGlob(nodeNameGlob)
-	if err != nil {
-		return nil, util.LoggedError(err, "failed to build node list", "node", nodeNameGlob)
-	}
-
-	return nodes, nil
-}
-
-type nodeListBuilder struct {
-	deployment  config.DeploymentDir
-	nodeDetails *config.NodeDetails
-}
-
-func newNodeListBuilder(deployment config.DeploymentDir) (*nodeListBuilder, error) {
-	nodeDetails, err := config.ReadNodeDetails(deployment)
-	if err != nil {
-		return nil, err
-	}
-
-	return &nodeListBuilder{
-		deployment:  deployment,
-		nodeDetails: nodeDetails,
-	}, nil
-}
-
-func (builder *nodeListBuilder) BuildForNodeGlob(
-	nodeGlob string,
-) ([]task_runner.RunScriptNode, error) {
-	search, err := glob.Compile(nodeGlob)
-	if err != nil {
-		return nil, err
-	}
-
-	result := []task_runner.RunScriptNode{}
-
-	for _, nodeName := range builder.nodeDetails.ListNodes() {
-		if search.Match(nodeName) {
-			remoteConn, err := builder.getRemote(nodeName)
-			if err != nil {
-				return nil, err
-			}
-
-			result = append(result, task_runner.RunScriptNode{
-				Name:              nodeName,
-				ConnectionOptions: remoteConn,
-			})
-		}
-	}
-
-	return result, nil
-}
-
-func (builder *nodeListBuilder) getRemote(node string) (*remote.SSHConnectionOptions, error) {
-	sshDetails, err := builder.nodeDetails.GetSSHDetails(node, builder.deployment)
-	if err != nil {
-		return nil, err
-	}
-
-	keyFilePath := sshDetails.KeyFile
-	keyData, err := os.ReadFile(keyFilePath)
-	if err != nil {
-		return nil, fmt.Errorf("%w: could not read SSH key file %s", err, keyFilePath)
-	}
-
-	return &remote.SSHConnectionOptions{
-		Host: sshDetails.Host,
-		User: sshDetails.User,
-		Port: sshDetails.Port,
-		Key:  keyData,
-	}, nil
-}
-
-func runInstallSteps(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	im *presets.InstallManifest,
-	out, outErr io.Writer,
-) error {
-	tasks := buildInstallTasks(im)
-	if len(tasks) == 0 {
-		slog.Info("no installation steps defined; skipping")
-		return nil
-	}
-
-	return task_runner.NewTaskRunner(
-		&task_runner.LocalCommandRunnerImpl{},
-		&task_runner.RemoteScriptRunnerImpl{},
-		NewNodeLookup(deployment),
-	).RunTasks(ctx, tasks, deployment, out, outErr)
-}
-
-func buildInstallTasks(installManifest *presets.InstallManifest) []config.Task {
-	if installManifest == nil {
-		return nil
-	}
-
-	tasks := []config.Task{}
-	for _, step := range installManifest.Install {
-		if step.RemoteExec != nil {
-			remoteExec := *step.RemoteExec
-			if remoteExec.Filename != "" {
-				remoteExec.Filename = filepath.Join("installation", remoteExec.Filename)
-			}
-			tasks = append(tasks, config.Task{RemoteExec: &remoteExec})
-		}
-		if step.LocalCommand != nil {
-			localCommand := *step.LocalCommand
-			tasks = append(tasks, config.Task{LocalCommand: &localCommand})
-		}
-	}
-
-	return tasks
 }

@@ -10,7 +10,7 @@ import pytest
 from .helpers import (
     deployments_root,
     env_with_home,
-    first_infrastructure_preset_id_or_skip,
+    first_preset_id_or_skip,
     run_command,
 )
 
@@ -44,18 +44,18 @@ def _assert_deployment_dir_logged(
     )
 
 
-def _infrastructure_presets_or_skip(exasol_path: str, count: int) -> list[str]:
+def _presets_or_skip(exasol_path: str, count: int) -> list[str]:
     result = run_command([exasol_path, "presets", "list", "--json"])
     data = json.loads(result.stdout)
-    infra_presets = data.get("infrastructures")
+    infra_presets = data.get("presets")
     if not isinstance(infra_presets, list) or len(infra_presets) < count:
-        pytest.skip(f"need at least {count} infrastructure presets")
+        pytest.skip(f"need at least {count} presets")
 
     ids: list[str] = []
     for preset in infra_presets[:count]:
         preset_id = preset.get("id")
         if not isinstance(preset_id, str):
-            pytest.skip("infrastructure preset list contains invalid IDs")
+            pytest.skip("preset list contains invalid IDs")
         ids.append(preset_id)
 
     return ids
@@ -235,7 +235,7 @@ def test_named_deployment_dir_wins_over_current_directory(
     home = tmp_path / "home"
     home.mkdir()
     current_dir = tmp_path / "current"
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     launcher = str(Path(exasol_path).resolve())
     run_command(
         [
@@ -304,7 +304,7 @@ def test_deployment_shorthand_wins_over_current_directory(
     home = tmp_path / "home"
     home.mkdir()
     current_dir = tmp_path / "current"
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     launcher = str(Path(exasol_path).resolve())
     run_command(
         [
@@ -384,7 +384,7 @@ def test_status_reports_current_deployment_dir(
 ) -> None:
     # Given the current working directory is a recognized deployment directory
     deployment_dir = tmp_path / "deployment"
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     launcher = str(Path(exasol_path).resolve())
     subprocess.run(
         [
@@ -424,7 +424,7 @@ def test_init_creates_default_deployment_dir(exasol_path: str, tmp_path: Path) -
     home.mkdir()
     cwd.mkdir()
     default_dir = deployments_root(home) / "default"
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     launcher = str(Path(exasol_path).resolve())
 
     # When init is invoked
@@ -454,7 +454,7 @@ def test_init_creates_named_deployment_dir(exasol_path: str, tmp_path: Path) -> 
     home = tmp_path / "home"
     home.mkdir()
     named_dir = deployments_root(home) / "staging"
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     launcher = str(Path(exasol_path).resolve())
 
     # When init is invoked with --deployment
@@ -487,7 +487,7 @@ def test_init_refuses_different_preset_in_named_deployment_dir(
     home = tmp_path / "home"
     home.mkdir()
     named_dir = deployments_root(home) / "staging"
-    first_preset, second_preset = _infrastructure_presets_or_skip(exasol_path, 2)
+    first_preset, second_preset = _presets_or_skip(exasol_path, 2)
     launcher = str(Path(exasol_path).resolve())
     run_command(
         [
@@ -550,7 +550,7 @@ def test_info_reports_uninitialized_resolved_default_dir(
     # on stderr; next-step guidance is shown for text output (interactive or not).
     assert str(default_dir) in result.stdout
     assert "No Exasol Personal deployment exists" in result.stderr
-    assert "exasol install <infra preset>" in result.stderr
+    assert "exasol install <preset>" in result.stderr
 
 
 def test_status_reports_resolved_default_dir(exasol_path: str, tmp_path: Path) -> None:

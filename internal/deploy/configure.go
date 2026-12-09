@@ -4,15 +4,10 @@
 package deploy
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"log/slog"
-	"time"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/version_check"
 )
 
 var ErrConfigureNotAllowed = errors.New("deployment cannot be configured in its current state")
@@ -29,29 +24,12 @@ const configureNotAllowedHint = "the deployment may already have resources;\n" +
 const localConfigureNotAllowedHint = "the local deployment is active; " +
 	"run `exasol stop` before changing its configuration"
 
-type DeploymentID string
-
-type ClusterIdentity string
-
-type RelativeDeploymentPath string
-
-type DeploymentMetadata struct {
-	ID              DeploymentID
-	ClusterIdentity ClusterIdentity
-	CreatedAt       time.Time
-}
-
-type DeploymentLayout struct {
-	InfrastructureArtifactDir RelativeDeploymentPath
-	InstallationPresetDir     RelativeDeploymentPath
-}
-
 // WorkflowStatePermitsConfigure permits initialized deployments and stopped
 // local deployments. Other local and cloud states retain their lifecycle-specific
 // recovery requirements.
 func WorkflowStatePermitsConfigure(
 	exasolState *config.ExasolPersonalState,
-	backendKind string,
+	localRuntime bool,
 ) error {
 	workflowState, err := exasolState.GetWorkflowState()
 	if err != nil {
@@ -61,7 +39,7 @@ func WorkflowStatePermitsConfigure(
 	if _, ok := workflowState.(*config.WorkflowStateInitialized); ok {
 		return nil
 	}
-	if backendKind == backendTypeLocal {
+	if localRuntime {
 		if _, ok := workflowState.(*config.WorkflowStateStopped); ok {
 			return nil
 		}
@@ -72,89 +50,4 @@ func WorkflowStatePermitsConfigure(
 	}
 
 	return fmt.Errorf("%w: %s", ErrConfigureNotAllowed, configureNotAllowedHint)
-}
-
-func writeDeploymentConfiguration(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	exasolState *config.ExasolPersonalState,
-	configuration DeploymentConfiguration,
-) error {
-	infraManifest, installManifest, err := readExtractedManifests(deployment)
-	if err != nil {
-		return err
-	}
-	backend, err := newDeploymentBackend(ctx, deployment, infraManifest)
-	if err != nil {
-		return err
-	}
-
-	metadata, err := resolveDeploymentMetadata(exasolState)
-	if err != nil {
-		return err
-	}
-	layout := DeploymentLayout{
-		InfrastructureArtifactDir: RelativeDeploymentPath(
-			deployment.RelativeInfrastructureArtifactDir(),
-		),
-		InstallationPresetDir: RelativeDeploymentPath(deployment.RelativeInstallationPresetDir()),
-	}
-	if err := backend.Configure(
-		ctx,
-		configValuesRawMap(configuration.Infrastructure.Options),
-		metadata,
-		layout,
-	); err != nil {
-		return err
-	}
-
-	return writeInstallationVariablesFile(
-		deployment.InstallationDir(),
-		installManifest.Variables,
-		string(metadata.ClusterIdentity),
-		string(metadata.ID),
-		version_check.GetVersionCheckURL(),
-		configValuesRawMap(configuration.Installation.Options),
-	)
-}
-
-func resolveDeploymentMetadata(
-	exasolState *config.ExasolPersonalState,
-) (DeploymentMetadata, error) {
-	deploymentId := exasolState.DeploymentId
-	if deploymentId == "" {
-		return DeploymentMetadata{}, errors.New("deployment state is missing deployment id")
-	}
-	clusterIdentity := exasolState.ClusterIdentity
-	if clusterIdentity == "" {
-		return DeploymentMetadata{}, errors.New("deployment state is missing cluster identity")
-	}
-	createdAt := exasolState.CreatedAt
-	if createdAt.IsZero() {
-		// Older deployment-state files predate the launcher-owned
-		// createdAt field; fall back to "now" to keep behaviour stable.
-		createdAt = time.Now().UTC()
-	}
-
-	return DeploymentMetadata{
-		ID:              DeploymentID(deploymentId),
-		ClusterIdentity: ClusterIdentity(clusterIdentity),
-		CreatedAt:       createdAt.UTC(),
-	}, nil
-}
-
-func readExtractedManifests(
-	deployment config.DeploymentDir,
-) (*presets.InfrastructureManifest, *presets.InstallManifest, error) {
-	slog.Debug("loading preset manifests")
-	infraManifest, err := presets.ReadInfrastructureManifestFromDir(deployment.InfrastructureDir())
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to read extracted infrastructure manifest: %w", err)
-	}
-	installManifest, err := presets.ReadInstallManifestFromDir(deployment.InstallationDir())
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to read extracted installation manifest: %w", err)
-	}
-
-	return infraManifest, installManifest, nil
 }

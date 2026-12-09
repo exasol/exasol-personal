@@ -55,7 +55,7 @@ def _configured_db_port(deployment: Deployment) -> int:
         capture_output=True,
     )
     data = json.loads(result.stdout)
-    mapping = data["infrastructure"]["options"]["ports"]
+    mapping = data["presets"][0]["options"]["ports"]
     service, separator, raw_port = mapping.partition(":")
     assert (service, separator) == ("db", ":")
 

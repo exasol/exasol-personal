@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,8 +113,10 @@ func TestPreviousLauncher_ConnectsWithMultiNodeManifest(t *testing.T) {
 	fingerprint := sha256.Sum256(server.Certificate().Raw)
 	deployment := config.NewDeploymentDir(t.TempDir())
 	require.NoError(t, config.WriteDeploymentVersionMarker(deployment, "0.0.0"))
-	require.NoError(t, os.MkdirAll(deployment.InstallationDir(), 0o700))
-	require.NoError(t, os.WriteFile(deployment.InstallManifestPath(),
+	// The previous launcher reads the deployment layout it was released with.
+	installationDir := filepath.Join(deployment.Root(), "installation")
+	require.NoError(t, os.MkdirAll(installationDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(installationDir, "installation.yaml"),
 		[]byte("name: Test\ndatabaseConnection:\n  allowAllNodes: true\n"), 0o600))
 	state := &config.ExasolPersonalState{VersionCheckEnabled: false}
 	require.NoError(t, state.SetWorkflowStateAndWrite(&config.WorkflowStateRunning{}, deployment))
@@ -259,8 +262,10 @@ func TestLauncher_MultiNodeEligibility(t *testing.T) {
 	fingerprint := sha256.Sum256(server.Certificate().Raw)
 	deployment := config.NewDeploymentDir(t.TempDir())
 	require.NoError(t, config.WriteDeploymentVersionMarker(deployment, "0.0.0"))
-	require.NoError(t, os.MkdirAll(deployment.InstallationDir(), 0o700))
-	state := &config.ExasolPersonalState{VersionCheckEnabled: false}
+	state := &config.ExasolPersonalState{
+		VersionCheckEnabled: false,
+		Presets:             []config.DeploymentPreset{{Name: connectionTestPreset}},
+	}
 	require.NoError(t, state.SetWorkflowStateAndWrite(&config.WorkflowStateRunning{}, deployment))
 	require.NoError(
 		t,
@@ -288,14 +293,8 @@ func TestLauncher_MultiNodeEligibility(t *testing.T) {
 	for _, allNodes := range []bool{true, false} {
 		t.Run(strconv.FormatBool(allNodes), func(t *testing.T) {
 			// Given
-			require.NoError(t, os.WriteFile(
-				deployment.InstallManifestPath(),
-				fmt.Appendf(
-					nil,
-					"name: Test\ndatabaseConnection:\n  allowAllNodes: %t\n",
-					allNodes,
-				),
-				0o600,
+			writeConnectionManifest(t, deployment, fmt.Sprintf(
+				"name: Test\ndatabaseConnection:\n  allowAllNodes: %t\n", allNodes,
 			))
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()

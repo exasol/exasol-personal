@@ -33,12 +33,12 @@ type ConnectionDetails struct {
 }
 
 type DeploymentInfoReport struct {
-	DeploymentDir   string                   `json:"deploymentDir"`
-	DeploymentID    string                   `json:"deploymentId,omitempty"`
-	DeploymentState string                   `json:"deploymentState"`
-	Presets         *DeploymentPresetSummary `json:"presets,omitempty"`
-	Deployment      *config.DeploymentInfo   `json:"deployment,omitempty"`
-	Connection      *ConnectionDetails       `json:"connection,omitempty"`
+	DeploymentDir   string                 `json:"deploymentDir"`
+	DeploymentID    string                 `json:"deploymentId,omitempty"`
+	DeploymentState string                 `json:"deploymentState"`
+	Presets         []PresetIdentityInfo   `json:"presets,omitempty"`
+	Deployment      *config.DeploymentInfo `json:"deployment,omitempty"`
+	Connection      *ConnectionDetails     `json:"connection,omitempty"`
 	// Nil for a deployment that cannot run sidecars.
 	Sidecars []SidecarSummary `json:"sidecars,omitzero"`
 	// SuggestMCP feeds terminal guidance; JSON consumers read Sidecars.
@@ -49,11 +49,6 @@ type SidecarSummary struct {
 	Name      string            `json:"name"`
 	Enabled   bool              `json:"enabled"`
 	Endpoints []SidecarEndpoint `json:"endpoints"`
-}
-
-type DeploymentPresetSummary struct {
-	Infrastructure PresetIdentityInfo `json:"infrastructure"`
-	Installation   PresetIdentityInfo `json:"installation"`
 }
 
 type DeploymentAttributes struct {
@@ -204,11 +199,10 @@ func getDeploymentInfoReportWithExistingLock(
 		return nil, fmt.Errorf("failed to get status: %w", err)
 	}
 
-	return deploymentInfoReportFromState(ctx, deployment, deploymentStatus.Status)
+	return deploymentInfoReportFromState(deployment, deploymentStatus.Status)
 }
 
 func deploymentInfoReportFromState(
-	ctx context.Context,
 	deployment config.DeploymentDir,
 	deploymentState string,
 ) (*DeploymentInfoReport, error) {
@@ -217,7 +211,7 @@ func deploymentInfoReportFromState(
 		return report, nil
 	}
 
-	if err := addDeploymentIdentity(ctx, deployment, report); err != nil {
+	if err := addDeploymentIdentity(deployment, report); err != nil {
 		if deploymentState == StatusOperationInProgress {
 			return report, nil
 		}
@@ -256,7 +250,6 @@ func minimalDeploymentInfoReport(
 }
 
 func addDeploymentIdentity(
-	ctx context.Context,
 	deployment config.DeploymentDir,
 	report *DeploymentInfoReport,
 ) error {
@@ -265,13 +258,12 @@ func addDeploymentIdentity(
 		return err
 	}
 	report.DeploymentID = exasolState.DeploymentId
-	configuration, err := readDeploymentConfiguration(ctx, deployment)
+	configuration, err := readDeploymentConfiguration(deployment)
 	if err != nil {
 		return err
 	}
-	report.Presets = &DeploymentPresetSummary{
-		Infrastructure: configuration.Infrastructure.Identity,
-		Installation:   configuration.Installation.Identity,
+	for _, section := range configuration.Presets {
+		report.Presets = append(report.Presets, section.Identity)
 	}
 
 	return nil
@@ -325,13 +317,7 @@ func savedSidecarEndpoints(definition sidecar.Definition) []SidecarEndpoint {
 }
 
 func supportsSidecars(deployment config.DeploymentDir) bool {
-	manifest, err := config.ReadInfrastructureManifest(deployment)
-	if err != nil {
-		return false
-	}
-	kind, err := resolveBackendKind(manifest)
-
-	return err == nil && kind == backendTypeLocal
+	return isLocalDeployment(deployment)
 }
 
 func displayHostname(connectionDetails *ConnectionDetails) string {

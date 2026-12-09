@@ -66,6 +66,8 @@ type NodeAccess struct {
 	Executable string   `json:"executable,omitempty"`
 	Shell      []string `json:"shell,omitempty"`
 	Exec       []string `json:"exec,omitempty"`
+	// ExecTty replaces Exec for a command that runs in a terminal.
+	ExecTty []string `json:"execTty,omitempty"`
 }
 
 // NodeCommand is a command that runs on a node through the node's access.
@@ -331,12 +333,6 @@ func normalizeDeploymentInfo(info *DeploymentInfo) {
 			info.Connection.Username = defaultUsername
 		}
 		normalizeAdminUIConnection(info.Connection)
-	}
-
-	if info.Backend == "" {
-		if len(info.Nodes) > 0 || info.Region != "" || info.VpcId != "" || info.SubnetId != "" {
-			info.Backend = "tofu"
-		}
 	}
 }
 

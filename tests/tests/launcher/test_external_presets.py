@@ -22,8 +22,7 @@ import pytest
 
 from .helpers import (
     export_preset,
-    first_infrastructure_preset_id_or_skip,
-    installation_preset_id_or_skip,
+    first_preset_id_or_skip,
     preset_id_or_skip,
     run_command,
 )
@@ -60,11 +59,11 @@ def http_file_server(tmp_path: Path) -> Iterator[tuple[Path, str]]:
 def test_init_accepts_file_uri_directory_infra_preset(
     exasol_path: str, tmp_path: Path
 ) -> None:
-    # Given an infrastructure preset exported to a local directory
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset exported to a local directory
+    infra_id = first_preset_id_or_skip(exasol_path)
     preset_dir = tmp_path / "preset"
     preset_dir.mkdir()
-    export_preset(exasol_path, infra_id, "infrastructure", str(preset_dir))
+    export_preset(exasol_path, infra_id, str(preset_dir))
 
     # Given an empty deployment directory
     deployment_dir = tmp_path / "deployment"
@@ -89,11 +88,11 @@ def test_init_accepts_file_uri_directory_infra_preset(
 def test_init_accepts_file_uri_tar_gz_infra_preset(
     exasol_path: str, tmp_path: Path
 ) -> None:
-    # Given an infrastructure preset exported to a local directory
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset exported to a local directory
+    infra_id = first_preset_id_or_skip(exasol_path)
     preset_dir = tmp_path / "preset"
     preset_dir.mkdir()
-    export_preset(exasol_path, infra_id, "infrastructure", str(preset_dir))
+    export_preset(exasol_path, infra_id, str(preset_dir))
 
     # Given the preset directory archived as a .tar.gz
     archive_path = tmp_path / "preset.tar.gz"
@@ -125,11 +124,11 @@ def test_init_accepts_file_uri_tar_gz_infra_preset(
 def test_init_accepts_file_uri_zip_infra_preset(
     exasol_path: str, tmp_path: Path
 ) -> None:
-    # Given an infrastructure preset exported to a local directory
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset exported to a local directory
+    infra_id = first_preset_id_or_skip(exasol_path)
     preset_dir = tmp_path / "preset"
     preset_dir.mkdir()
-    export_preset(exasol_path, infra_id, "infrastructure", str(preset_dir))
+    export_preset(exasol_path, infra_id, str(preset_dir))
 
     # Given the preset directory archived as a .zip
     archive_path = tmp_path / "preset.zip"
@@ -161,20 +160,17 @@ def test_init_accepts_file_uri_zip_infra_preset(
 def test_init_accepts_file_uri_directory_install_preset(
     exasol_path: str, tmp_path: Path
 ) -> None:
-    # Given both preset types exported to local directories
-    # ubuntu is used for the install preset because it is compatible with the
-    # first available infrastructure preset (same pairing as the existing
-    # test_init_accepts_install_preset_path_as_second_arg test).
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
-    install_id = installation_preset_id_or_skip(exasol_path, "ubuntu")
+    # Given a providing and a requiring preset exported to local directories
+    infra_id = first_preset_id_or_skip(exasol_path)
+    install_id = preset_id_or_skip(exasol_path, "ubuntu")
 
     infra_dir = tmp_path / "infra"
     infra_dir.mkdir()
-    export_preset(exasol_path, infra_id, "infrastructure", str(infra_dir))
+    export_preset(exasol_path, infra_id, str(infra_dir))
 
     install_dir = tmp_path / "install"
     install_dir.mkdir()
-    export_preset(exasol_path, install_id, "installation", str(install_dir))
+    export_preset(exasol_path, install_id, str(install_dir))
 
     # Given an empty deployment directory
     deployment_dir = tmp_path / "deployment"
@@ -239,9 +235,9 @@ def test_file_uri_plain_file_without_manifest_returns_error(
     exasol_path: str, tmp_path: Path
 ) -> None:
     # Given a plain file that isn't a preset directory or archive, and so
-    # can't contain infrastructure.yaml
+    # can't contain a preset manifest
     plain_file = tmp_path / "preset.yaml"
-    plain_file.write_text("kind: infrastructure\n")
+    plain_file.write_text("name: Not a directory\n")
 
     # Given a deployment directory
     deployment_dir = tmp_path / "deployment"
@@ -258,17 +254,17 @@ def test_file_uri_plain_file_without_manifest_returns_error(
     with pytest.raises(CalledProcessError) as exc:
         run_command(args)
 
-    # Then it fails with an error about the missing infrastructure manifest
+    # Then it fails with an error about the missing preset manifest
     assert exc.value.returncode != 0
-    assert "infrastructure manifest" in exc.value.stderr
+    assert "preset manifest" in exc.value.stderr
 
 
 def test_at_sign_remains_in_file_preset_path(exasol_path: str, tmp_path: Path) -> None:
     # Given
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
-    preset_dir = tmp_path / "preset@v1"
-    preset_dir.mkdir()
-    export_preset(exasol_path, infra_id, "infrastructure", str(preset_dir))
+    infra_id = first_preset_id_or_skip(exasol_path)
+    preset_dir = tmp_path / "release@v1" / "preset"
+    preset_dir.mkdir(parents=True)
+    export_preset(exasol_path, infra_id, str(preset_dir))
 
     deployment_dir = tmp_path / "deployment"
     deployment_dir.mkdir()
@@ -294,13 +290,13 @@ def test_init_accepts_http_tar_gz_infra_preset(
     tmp_path: Path,
     http_file_server: tuple[Path, str],
 ) -> None:
-    # Given an infrastructure preset archived as .tar.gz and served over HTTP
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset archived as .tar.gz and served over HTTP
+    infra_id = first_preset_id_or_skip(exasol_path)
     serve_dir, base_url = http_file_server
 
     preset_dir = serve_dir / "preset"
     preset_dir.mkdir()
-    export_preset(exasol_path, infra_id, "infrastructure", str(preset_dir))
+    export_preset(exasol_path, infra_id, str(preset_dir))
 
     archive_path = serve_dir / "preset.tar.gz"
     with tarfile.open(archive_path, "w:gz") as tar:
@@ -333,13 +329,13 @@ def test_init_accepts_http_zip_infra_preset(
     tmp_path: Path,
     http_file_server: tuple[Path, str],
 ) -> None:
-    # Given an infrastructure preset archived as .zip and served over HTTP
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset archived as .zip and served over HTTP
+    infra_id = first_preset_id_or_skip(exasol_path)
     serve_dir, base_url = http_file_server
 
     preset_dir = serve_dir / "preset"
     preset_dir.mkdir()
-    export_preset(exasol_path, infra_id, "infrastructure", str(preset_dir))
+    export_preset(exasol_path, infra_id, str(preset_dir))
 
     archive_path = serve_dir / "preset.zip"
     with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -368,22 +364,22 @@ def test_init_accepts_http_zip_infra_preset(
 
 
 def _manifest_name(preset_dir: Path) -> str:
-    for line in (preset_dir / "infrastructure.yaml").read_text().splitlines():
+    for line in (preset_dir / "preset.yaml").read_text().splitlines():
         key, _, value = line.partition(":")
         if key == "name":
             return value.strip().strip('"')
-    msg = f"no name in {preset_dir / 'infrastructure.yaml'}"
+    msg = f"no name in {preset_dir / 'preset.yaml'}"
     raise AssertionError(msg)
 
 
 def _export_multi_preset_tree(exasol_path: str, root: Path) -> dict[str, str]:
-    """Export two infrastructure presets under infra/<id>; map subpath to name."""
+    """Export two presets under infra/<id>; map subpath to name."""
     names: dict[str, str] = {}
     for preset_id in SUBPATH_PRESET_IDS:
-        preset_id_or_skip(exasol_path, "infrastructures", preset_id)
+        preset_id_or_skip(exasol_path, preset_id)
         preset_dir = root / "infra" / preset_id
         preset_dir.mkdir(parents=True)
-        export_preset(exasol_path, preset_id, "infrastructure", str(preset_dir))
+        export_preset(exasol_path, preset_id, str(preset_dir))
         names[f"infra/{preset_id}"] = _manifest_name(preset_dir)
 
     return names
@@ -420,7 +416,7 @@ def _init_from(
     )
 
 
-def _selected_infrastructure_name(exasol_path: str, deployment_dir: Path) -> str:
+def _first_selected_preset_name(exasol_path: str, deployment_dir: Path) -> str:
     result = run_command(
         [
             exasol_path,
@@ -431,7 +427,8 @@ def _selected_infrastructure_name(exasol_path: str, deployment_dir: Path) -> str
             str(deployment_dir),
         ]
     )
-    return str(json.loads(result.stdout)["infrastructure"]["identity"]["displayName"])
+    presets = json.loads(result.stdout)["presets"]
+    return str(presets[0]["identity"]["displayName"])
 
 
 def _assert_selects(
@@ -439,7 +436,7 @@ def _assert_selects(
 ) -> None:
     result = _init_from(exasol_path, source, deployment_dir)
     assert result.returncode == 0, result.stderr
-    assert _selected_infrastructure_name(exasol_path, deployment_dir) == expected_name
+    assert _first_selected_preset_name(exasol_path, deployment_dir) == expected_name
 
 
 @pytest.mark.openspec("preset-source-fetching")
@@ -547,7 +544,7 @@ def test_missing_subpath_fragment_reports_missing_manifest(
     # Then it fails naming the subpath and the missing manifest, without initializing
     assert result.returncode != 0
     assert "infra/missing" in result.stderr
-    assert "infrastructure manifest" in result.stderr
+    assert "preset manifest" in result.stderr
     assert not (deployment_dir / ".exasolLauncherState.json").exists()
 
 
@@ -653,12 +650,12 @@ def test_init_accepts_git_http_preset_with_and_without_ref(
     tmp_path: Path,
     git_http_server: tuple[Path, str],
 ) -> None:
-    # Given a git repository whose root is an infrastructure preset, tagged v1
+    # Given a git repository whose root is a preset, tagged v1
     repos_dir, base_url = git_http_server
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     work_dir = tmp_path / "work"
     work_dir.mkdir()
-    export_preset(exasol_path, infra_id, "infrastructure", str(work_dir))
+    export_preset(exasol_path, infra_id, str(work_dir))
     expected_name = _manifest_name(work_dir)
     _git("init", "--quiet", "-b", "main", cwd=work_dir)
     _git("add", "-A", cwd=work_dir)
@@ -724,4 +721,4 @@ def test_git_ref_and_subpath_select_preset_content_at_that_ref(
 
     # Then resolution fails with the missing manifest
     assert result.returncode != 0
-    assert "infrastructure manifest" in result.stderr
+    assert "preset manifest" in result.stderr

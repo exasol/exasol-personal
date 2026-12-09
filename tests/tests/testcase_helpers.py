@@ -20,9 +20,7 @@ import pytest
 from tests.launcher.helpers import (
     container_engine_args,
     export_preset,
-    first_infrastructure_preset_id_or_skip,
-    first_installation_preset_id_or_skip,
-    installation_preset_id_or_skip,
+    first_preset_id_or_skip,
     preset_id_or_skip,
     run_command,
 )
@@ -34,10 +32,8 @@ __all__ = [
     "container_engine",
     "container_engine_args",
     "export_preset",
-    "first_infrastructure_preset_id_or_skip",
-    "first_installation_preset_id_or_skip",
+    "first_preset_id_or_skip",
     "host_command",
-    "installation_preset_id_or_skip",
     "local_deploy_base_args",
     "preset_id_or_skip",
     "requires_posix_pty",

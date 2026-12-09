@@ -12,7 +12,11 @@ from typing import Final
 
 import pytest
 
-from .helpers import container_engine_args, record_running_local_deployment, run_command
+from .helpers import (
+    container_engine_args,
+    record_running_local_deployment,
+    run_command,
+)
 
 pytestmark = pytest.mark.openspec("deployment-status-timeout")
 

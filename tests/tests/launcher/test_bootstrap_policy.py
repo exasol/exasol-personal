@@ -13,9 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 def test_minimal_iam_policy_includes_bootstrap_bucket_actions() -> None:
     # Given
-    policy_path = (
-        REPO_ROOT / "assets" / "infrastructure" / "aws" / "iam-policy.minimal.json"
-    )
+    policy_path = REPO_ROOT / "assets" / "presets" / "aws" / "iam-policy.minimal.json"
     if not policy_path.exists():
         pytest.skip(f"minimal IAM policy not found at {policy_path}")
 

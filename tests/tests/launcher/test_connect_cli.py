@@ -9,7 +9,7 @@ from subprocess import CalledProcessError
 
 import pytest
 
-from .helpers import first_infrastructure_preset_id_or_skip, run_command
+from .helpers import first_preset_id_or_skip, run_command
 
 
 def test_help_describes_invocation_json_contract(exasol_path: str) -> None:
@@ -138,7 +138,7 @@ def test_connect_without_deploy_fails_clearly(
     deployment_dir = tmp_path / "deployment"
     deployment_dir.mkdir()
 
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     run_command(
         [
             exasol_path,
@@ -185,7 +185,7 @@ def test_connect_with_corrupt_deployment_info_fails_clearly(
     # Given an initialized deployment dir with a corrupted deployment-info.txt
     deployment_dir = tmp_path / "deployment"
     deployment_dir.mkdir()
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     run_command(
         [
             exasol_path,

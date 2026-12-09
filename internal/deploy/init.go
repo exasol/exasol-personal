@@ -10,8 +10,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/exasol/exasol-personal/internal/config"
@@ -40,33 +38,29 @@ var (
 	)
 )
 
-// InitOptions bundles the preset selection, variable overrides, and version-check
+// InitOptions bundles the preset selection, variable values, and version-check
 // metadata needed to initialize a deployment directory.
 type InitOptions struct {
-	InfrastructurePreset PresetRef
-	InstallationPreset   PresetRef
-	InfraVars            map[string]string
-	InstallVars          map[string]string
-	VersionCheckEnabled  bool
-	CurrentVersion       string
+	Presets []PresetRef
+	// Variables holds raw values keyed by variable flag name.
+	Variables           map[string]string
+	VersionCheckEnabled bool
+	CurrentVersion      string
 }
 
-// InitDeployment initializes a new deployment directory by extracting presets and
-// creating the variables file based on the infrastructure manifest.
+// InitDeployment initializes a new deployment directory with copies of the
+// composed presets, then runs their init functions.
 func InitDeployment(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 	options InitOptions,
 ) error {
-	infrastructureContext, infrastructureDir, err := presets.ResourceContext(
-		ctx, presets.Infrastructure, options.InfrastructurePreset,
-	)
+	slog.Info("validating presets")
+	composed, err := ComposePresets(ctx, options.Presets)
 	if err != nil {
 		return err
 	}
-	_, installationDir, err := presets.ResourceContext(
-		ctx, presets.Installation, options.InstallationPreset,
-	)
+	variables, err := variablesByPreset(ComposedVariableFlags(composed), options.Variables)
 	if err != nil {
 		return err
 	}
@@ -76,12 +70,6 @@ func InitDeployment(
 		_, _, _ = CheckLatestVersionUpdate(ctx, options.CurrentVersion, deployment)
 	}
 
-	if err := validateInitRequest(
-		infrastructureContext, deployment, options, infrastructureDir, installationDir,
-	); err != nil {
-		return err
-	}
-
 	if err := ensureDeploymentDirReady(deployment); err != nil {
 		return err
 	}
@@ -89,66 +77,8 @@ func InitDeployment(
 	// Lock the deployment directory with exclusive access
 	return withDeploymentExclusiveLock(ctx, deployment,
 		func(deployment config.DeploymentDir) error {
-			return initializeDeploymentLocked(
-				ctx,
-				infrastructureContext,
-				deployment,
-				options,
-				infrastructureDir,
-				installationDir,
-			)
+			return initializeDeploymentLocked(ctx, deployment, options, composed, variables)
 		})
-}
-
-// validateInitRequest proactively validates the preset selection and target
-// environment to produce friendly errors before any state is mutated.
-func validateInitRequest(
-	infrastructureContext context.Context,
-	deployment config.DeploymentDir,
-	options InitOptions,
-	infrastructureDir, installationDir string,
-) error {
-	slog.Info("validating presets")
-	infrastructureManifest, err := presets.ReadInfrastructureManifestFromDir(infrastructureDir)
-	if err != nil {
-		return fmt.Errorf(
-			"failed to load infrastructure preset %q: %w",
-			options.InfrastructurePreset.Label(),
-			err,
-		)
-	}
-	if _, err := resolveBackendKind(infrastructureManifest); err != nil {
-		return err
-	}
-	installationManifest, err := presets.ReadInstallManifestFromDir(installationDir)
-	if err != nil {
-		return fmt.Errorf(
-			"failed to load installation preset %q: %w",
-			options.InstallationPreset.Label(),
-			err,
-		)
-	}
-	if err := validatePresetCompatibility(
-		options.InfrastructurePreset,
-		infrastructureManifest,
-		options.InstallationPreset,
-		installationManifest,
-	); err != nil {
-		return err
-	}
-	backend, err := newDeploymentBackend(
-		infrastructureContext, deployment, infrastructureManifest,
-	)
-	if err != nil {
-		return err
-	}
-	if err := backend.ValidateEnvironment(); err != nil {
-		return err
-	}
-
-	return validateLocalInitMemory(
-		infrastructureContext, infrastructureManifest, options.InfraVars,
-	)
 }
 
 // ensureDeploymentDirReady makes sure the deployment directory has no prior
@@ -174,28 +104,17 @@ func ensureDeploymentDirReady(deployment config.DeploymentDir) error {
 }
 
 func initializeDeploymentLocked(
-	launcherContext, infrastructureContext context.Context,
+	ctx context.Context,
 	deployment config.DeploymentDir,
 	options InitOptions,
-	infrastructureDir, installationDir string,
+	composed []ComposedPreset,
+	variables map[string]map[string]string,
 ) error {
 	deploymentId, err := GenerateDeploymentId()
 	if err != nil {
 		return fmt.Errorf("failed to generate deployment id: %w", err)
 	}
-	clusterIdentity := ComputeClusterIdentity(
-		deploymentId,
-		options.InfrastructurePreset,
-		options.InstallationPreset,
-	)
-
-	// Copy the presets into the deployment directory
-	if err := extractPresets(
-		launcherContext,
-		infrastructureDir,
-		installationDir,
-		deployment,
-	); err != nil {
+	if err := extractPresets(ctx, deployment, composed); err != nil {
 		return err
 	}
 
@@ -204,31 +123,10 @@ func initializeDeploymentLocked(
 		options.VersionCheckEnabled,
 		options.CurrentVersion,
 		deploymentId,
-		clusterIdentity,
 		time.Now().UTC(),
-		options.InfrastructurePreset,
-		options.InstallationPreset,
+		composed,
 	)
-	infraManifest, _, err := readExtractedManifests(deployment)
-	if err != nil {
-		return err
-	}
-	backend, err := newDeploymentBackend(launcherContext, deployment, infraManifest)
-	if err != nil {
-		return err
-	}
-	if err := backend.SetupWorkspace(infrastructureContext); err != nil {
-		return err
-	}
-	if err := writeDeploymentConfiguration(
-		infrastructureContext,
-		deployment,
-		exasolState,
-		newDeploymentConfigurationFromRaw(options.InfraVars, options.InstallVars),
-	); err != nil {
-		return err
-	}
-
+	exasolState.Variables = variables
 	if err := exasolState.SetWorkflowStateAndWrite(
 		&config.WorkflowStateInitialized{},
 		deployment,
@@ -238,75 +136,55 @@ func initializeDeploymentLocked(
 	if err := config.WriteDeploymentVersionMarker(deployment, options.CurrentVersion); err != nil {
 		return err
 	}
+	if err := runInitFunctions(ctx, deployment, exasolState); err != nil {
+		return err
+	}
 
-	slog.Info(
-		"successfully initialized deployment",
-		"infrastructure",
-		options.InfrastructurePreset.Label(),
-		"installation",
-		options.InstallationPreset.Label(),
-	)
+	slog.Info("successfully initialized deployment", "presets", presetNames(composed))
 
 	return nil
 }
 
-// extractPresets writes infrastructure, installation,
-// and shared assets into the deployment directory.
+func presetNames(composed []ComposedPreset) []string {
+	names := make([]string, len(composed))
+	for index, preset := range composed {
+		names[index] = preset.Name
+	}
+
+	return names
+}
+
+// runInitFunctions lets presets generate files from the current variable
+// values.
+func runInitFunctions(
+	ctx context.Context,
+	deployment config.DeploymentDir,
+	exasolState *config.ExasolPersonalState,
+) error {
+	lifecycle, err := openPresetLifecycle(ctx, deployment, exasolState)
+	if err != nil {
+		return err
+	}
+
+	return lifecycle.Init(ctx, nil)
+}
+
+// extractPresets writes the shared assets and a copy of every preset into the
+// deployment directory.
 func extractPresets(
 	ctx context.Context,
-	infrastructureSourceDir, installationSourceDir string,
 	deployment config.DeploymentDir,
+	composed []ComposedPreset,
 ) error {
-	slog.Info("extracting preset files",
-		"infrastructure", infrastructureSourceDir,
-		"installation", installationSourceDir)
-
-	infrastructureDir := deployment.InfrastructureDir()
-	installationDir := deployment.InstallationDir()
-
-	// Write shared assets
 	slog.Debug("writing shared files to deployment directory", "dest", ".")
-	err := presets.WriteSharedDir(ctx, deployment.Root())
-	if err != nil {
-		slog.Error(
-			"Failed to write shared assets",
-			"err", err,
-			"dir", util.AbsPathNoFail(deployment.Root()),
-		)
-
-		return err
+	if err := presets.WriteSharedDir(ctx, deployment.Root()); err != nil {
+		return fmt.Errorf("failed to write shared assets: %w", err)
 	}
-
-	// Write infrastructure preset
-	slog.Debug("writing infrastructure preset to deployment directory", "path", infrastructureDir)
-	err = presets.WriteDir(
-		ctx, presets.Infrastructure, PresetRef{Path: infrastructureSourceDir}, infrastructureDir,
-	)
-	if err != nil {
-		slog.Error(
-			"Failed to write infrastructure preset",
-			"err", err,
-			"infrastructure", infrastructureSourceDir,
-			"dir", util.AbsPathNoFail(infrastructureDir),
-		)
-
-		return err
-	}
-
-	// Write installation preset into installation directory
-	slog.Debug("writing installation preset to deployment directory", "path", installationDir)
-	err = presets.WriteDir(
-		ctx, presets.Installation, PresetRef{Path: installationSourceDir}, installationDir,
-	)
-	if err != nil {
-		slog.Error(
-			"Failed to write installation preset",
-			"err", err,
-			"installation", installationSourceDir,
-			"dir", util.AbsPathNoFail(installationDir),
-		)
-
-		return err
+	for _, preset := range composed {
+		slog.Debug("writing preset to deployment directory", "preset", preset.Name)
+		if err := util.CopyDir(preset.Dir, deployment.PresetDir(preset.Name)); err != nil {
+			return fmt.Errorf("failed to write preset %q: %w", preset.Name, err)
+		}
 	}
 
 	return nil
@@ -335,80 +213,33 @@ func newInitializedState(
 	versionCheckEnabled bool,
 	deploymentVersion string,
 	deploymentId string,
-	clusterIdentity string,
 	createdAt time.Time,
-	infrastructurePreset PresetRef,
-	installationPreset PresetRef,
+	composed []ComposedPreset,
 ) *config.ExasolPersonalState {
 	lastVersionCheck := time.Date(1970, time.January, 1, 0, 0, 0, 0, time.UTC)
 	if versionCheckEnabled {
 		lastVersionCheck = time.Now()
 	}
+	selected := []string{}
+	deploymentPresets := make([]config.DeploymentPreset, len(composed))
+	for index, preset := range composed {
+		if preset.Identity != "" {
+			selected = append(selected, preset.Name)
+		}
+		deploymentPresets[index] = config.DeploymentPreset{
+			Name:         preset.Name,
+			Identity:     preset.Identity,
+			Dependencies: preset.Manifest.Dependencies,
+		}
+	}
 
 	return &config.ExasolPersonalState{
-		DeploymentId:                 deploymentId,
-		ClusterIdentity:              clusterIdentity,
-		CreatedAt:                    createdAt.UTC(),
-		DeploymentVersion:            deploymentVersion,
-		VersionCheckEnabled:          versionCheckEnabled,
-		LastVersionCheck:             lastVersionCheck,
-		InfrastructurePresetIdentity: presetIdentityOf(infrastructurePreset),
-		InstallationPresetIdentity:   presetIdentityOf(installationPreset),
+		DeploymentId:        deploymentId,
+		ClusterIdentity:     ComputeClusterIdentity(deploymentId, selected),
+		CreatedAt:           createdAt.UTC(),
+		DeploymentVersion:   deploymentVersion,
+		VersionCheckEnabled: versionCheckEnabled,
+		LastVersionCheck:    lastVersionCheck,
+		Presets:             deploymentPresets,
 	}
-}
-
-func validateInfrastructurePreset(ctx context.Context, infrastructurePreset PresetRef) error {
-	return validatePreset(
-		infrastructurePreset, "infrastructure.yaml", "infrastructure preset",
-		presets.ListEmbeddedPresets(ctx, presets.Infrastructure),
-	)
-}
-
-func validateInstallationPreset(ctx context.Context, installationPreset PresetRef) error {
-	return validatePreset(
-		installationPreset, "installation.yaml", "installation preset",
-		presets.ListEmbeddedPresets(ctx, presets.Installation),
-	)
-}
-
-// validatePreset validates a preset reference: a path reference must point
-// at a directory containing requiredManifestFile; a named reference must
-// appear in known.
-func validatePreset(preset PresetRef, requiredManifestFile, label string, known []string) error {
-	if preset.IsPath() {
-		return validatePresetDir(preset.Path, requiredManifestFile)
-	}
-	if slices.Contains(known, preset.Name) {
-		return nil
-	}
-
-	return fmt.Errorf("unknown %s %q; available: %s", label, preset.Name, strings.Join(known, ", "))
-}
-
-func validatePresetDir(dir, requiredFile string) error {
-	info, err := os.Stat(dir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("preset path %q does not exist", dir)
-		}
-
-		return fmt.Errorf("failed to access preset path %q: %w", dir, err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("preset path %q is not a directory", dir)
-	}
-	if _, err := os.Stat(filepath.Join(dir, requiredFile)); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("preset path %q is missing required file %q", dir, requiredFile)
-		}
-
-		return fmt.Errorf(
-			"failed to validate preset path %q (required file %q): %w",
-			dir,
-			requiredFile,
-			err,
-		)
-	}
-
-	return nil
 }

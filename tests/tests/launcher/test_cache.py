@@ -10,7 +10,7 @@ from subprocess import CalledProcessError
 
 import pytest
 
-from tests.testcase_helpers import first_infrastructure_preset_id_or_skip, run_command
+from tests.testcase_helpers import first_preset_id_or_skip, run_command
 
 from .helpers import env_with_home
 
@@ -29,7 +29,7 @@ def test_cache_list_json_reports_entry_metadata(
     exasol_path: str, tmp_path: Path
 ) -> None:
     # Given
-    preset = first_infrastructure_preset_id_or_skip(exasol_path)
+    preset = first_preset_id_or_skip(exasol_path)
     target = tmp_path / "preset"
     target.mkdir()
     run_command(
@@ -38,8 +38,6 @@ def test_cache_list_json_reports_entry_metadata(
             "presets",
             "export",
             preset,
-            "--type",
-            "infrastructure",
             "--to",
             str(target),
         ]

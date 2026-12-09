@@ -31,7 +31,7 @@ var deployCmd = &cobra.Command{
 			deployment,
 			commonFlags.DeployVerbose,
 			deploy.DeployOptions{
-				BackendOptions: collectBackendOptions(cmd),
+				UpdateLockfile: commonFlags.UpdateLockfile,
 				RuntimePreparation: hostRuntimePreparationOptions(
 					cmd, rootOpts.ApprovalMode(),
 				),
@@ -53,5 +53,6 @@ func init() {
 	requireDeploymentFileLogging(deployCmd)
 	registerDeploymentDirFlag(deployCmd, commonFlags)
 	registerVerboseFlag(deployCmd, commonFlags)
+	registerUpdateLockfileFlag(deployCmd, commonFlags)
 	rootCmd.AddCommand(deployCmd)
 }

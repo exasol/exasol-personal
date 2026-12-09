@@ -5,25 +5,29 @@ package deploy
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/presets"
+)
+
+type ConfigVariableType string
+
+const (
+	ConfigVariableTypeString ConfigVariableType = "string"
+	ConfigVariableTypeBool   ConfigVariableType = "bool"
+	ConfigVariableTypeNumber ConfigVariableType = "number"
 )
 
 // DeploymentConfigValue describes a single configurable variable as seen by
-// the launcher. The Name is the canonical variable name (underscore form, as
-// it appears in backend manifests). Use DisplayName() to obtain the
-// hyphenated form used in user-facing output and CLI flag names.
+// the launcher. Name is the variable name in its preset; Flag is the name of
+// its CLI flag, which carries the preset name when presets share a variable.
 type DeploymentConfigValue struct {
 	Name       string
+	Flag       string
 	Type       ConfigVariableType
 	Value      any
 	Default    any
@@ -31,17 +35,20 @@ type DeploymentConfigValue struct {
 	RawDefault string
 }
 
-// DisplayName returns the user-facing form of the variable name, where any
-// underscores in the canonical name are rendered as hyphens.
 func (v DeploymentConfigValue) DisplayName() string {
+	if v.Flag != "" {
+		return v.Flag
+	}
+
 	return strings.ReplaceAll(v.Name, "_", "-")
 }
 
-// PresetIdentityInfo describes the preset identity that owns a configuration
-// section. Selector is the stable persisted identity used for comparisons
-// (for example "name:aws" or "path:/abs/preset"); DisplayName and
-// Description come from the extracted manifest and are informational only.
+// PresetIdentityInfo describes the preset that owns a configuration section.
+// Selector is the stable persisted identity used for comparisons (for example
+// "name:aws" or "path:/abs/preset"), and is empty for a dependency.
+// DisplayName and Description come from the preset manifest.
 type PresetIdentityInfo struct {
+	Preset      string `json:"preset"`
 	Selector    string `json:"selector,omitempty"`
 	Kind        string `json:"kind,omitempty"`
 	Name        string `json:"name,omitempty"`
@@ -55,16 +62,11 @@ type DeploymentConfigurationSection struct {
 	Options  []DeploymentConfigValue
 }
 
+// DeploymentConfiguration holds one section per preset, in run order.
 type DeploymentConfiguration struct {
-	Infrastructure DeploymentConfigurationSection
-	Installation   DeploymentConfigurationSection
-	ApplyCommand   string
+	Presets      []DeploymentConfigurationSection
+	ApplyCommand string
 }
-
-const (
-	ConfigScopeInfrastructure = "infrastructure"
-	ConfigScopeInstallation   = "installation"
-)
 
 func GetDeploymentConfiguration(
 	ctx context.Context,
@@ -74,7 +76,7 @@ func GetDeploymentConfiguration(
 	var configuration DeploymentConfiguration
 	err := withDeploymentSharedLock(ctx, deployment, func(deployment config.DeploymentDir) error {
 		var err error
-		configuration, err = readDeploymentConfiguration(ctx, deployment)
+		configuration, err = readDeploymentConfiguration(deployment)
 		if err != nil {
 			return err
 		}
@@ -89,13 +91,13 @@ func GetDeploymentConfiguration(
 	return configuration, nil
 }
 
+// SetDeploymentConfiguration persists values keyed by variable flag name.
 func SetDeploymentConfiguration(
 	ctx context.Context,
-	infraVars map[string]string,
-	installVars map[string]string,
+	values map[string]string,
 	deployment config.DeploymentDir,
 ) (DeploymentConfiguration, error) {
-	if len(infraVars) == 0 && len(installVars) == 0 {
+	if len(values) == 0 {
 		return DeploymentConfiguration{}, errors.New("no configuration options were provided")
 	}
 
@@ -106,17 +108,26 @@ func SetDeploymentConfiguration(
 			if err != nil {
 				return err
 			}
-			backendKind, err := deploymentBackendKind(deployment)
+			composed, err := deploymentPresetsOf(deployment, exasolState)
 			if err != nil {
 				return err
 			}
-			if err := WorkflowStatePermitsConfigure(exasolState, backendKind); err != nil {
+			changes, err := variablesByPreset(ComposedVariableFlags(composed), values)
+			if err != nil {
+				return err
+			}
+			if err := WorkflowStatePermitsConfigure(
+				exasolState,
+				exasolState.LocalRuntime,
+			); err != nil {
 				// Stopping is not enough to change the engine, so that refusal comes first.
-				if backendKind == backendTypeLocal {
-					if engineErr := rejectRecordedContainerEngineChange(
-						deployment, infraVars,
-					); engineErr != nil {
-						return engineErr
+				if exasolState.LocalRuntime {
+					for _, variables := range changes {
+						if engineErr := rejectRecordedContainerEngineChange(
+							deployment, variables,
+						); engineErr != nil {
+							return engineErr
+						}
 					}
 				}
 
@@ -126,14 +137,17 @@ func SetDeploymentConfiguration(
 			if err != nil {
 				return err
 			}
+			if exasolState.Variables == nil {
+				exasolState.Variables = map[string]map[string]string{}
+			}
+			for preset, variables := range changes {
+				if exasolState.Variables[preset] == nil {
+					exasolState.Variables[preset] = map[string]string{}
+				}
+				maps.Copy(exasolState.Variables[preset], variables)
+			}
 
-			return writeDeploymentConfigurationPatch(
-				ctx,
-				deployment,
-				exasolState,
-				infraVars,
-				installVars,
-			)
+			return writeDeploymentVariables(ctx, deployment, exasolState)
 		})
 	if err != nil {
 		return DeploymentConfiguration{}, err
@@ -191,6 +205,7 @@ func validateResetSelection(optionNames []string, resetAll bool) error {
 	return nil
 }
 
+//nolint:revive // resetAll mirrors the command-level --all flag.
 func resetDeploymentConfigurationLocked(
 	ctx context.Context,
 	deployment config.DeploymentDir,
@@ -201,11 +216,7 @@ func resetDeploymentConfigurationLocked(
 	if err != nil {
 		return "", err
 	}
-	backendKind, err := deploymentBackendKind(deployment)
-	if err != nil {
-		return "", err
-	}
-	if err := WorkflowStatePermitsConfigure(exasolState, backendKind); err != nil {
+	if err := WorkflowStatePermitsConfigure(exasolState, exasolState.LocalRuntime); err != nil {
 		return "", err
 	}
 	applyCommand, err := configurationApplyCommand(exasolState)
@@ -213,34 +224,41 @@ func resetDeploymentConfigurationLocked(
 		return "", err
 	}
 
-	configuration, err := readDeploymentConfiguration(ctx, deployment)
-	if err != nil {
-		return "", err
-	}
-	configuration, err = applyConfigurationReset(configuration, optionNames, resetAll)
-	if err != nil {
-		return "", err
+	if resetAll {
+		exasolState.Variables = nil
+	} else {
+		configuration, err := readDeploymentConfiguration(deployment)
+		if err != nil {
+			return "", err
+		}
+		if _, err := filterDeploymentConfiguration(configuration, optionNames); err != nil {
+			return "", err
+		}
+		for _, section := range configuration.Presets {
+			for _, option := range section.Options {
+				if containsOption(optionNames, option) {
+					delete(exasolState.Variables[section.Identity.Preset], option.Name)
+				}
+			}
+		}
 	}
 
-	if err := writeDeploymentConfiguration(
-		ctx,
-		deployment,
-		exasolState,
-		configuration,
-	); err != nil {
-		return "", err
-	}
-
-	return applyCommand, nil
+	return applyCommand, writeDeploymentVariables(ctx, deployment, exasolState)
 }
 
-func deploymentBackendKind(deployment config.DeploymentDir) (string, error) {
-	manifest, err := config.ReadInfrastructureManifest(deployment)
-	if err != nil {
-		return "", err
+// writeDeploymentVariables runs the init functions on the new values before
+// persisting them, so a value a preset rejects leaves the configuration
+// unchanged.
+func writeDeploymentVariables(
+	ctx context.Context,
+	deployment config.DeploymentDir,
+	exasolState *config.ExasolPersonalState,
+) error {
+	if err := runInitFunctions(ctx, deployment, exasolState); err != nil {
+		return err
 	}
 
-	return resolveBackendKind(manifest)
+	return config.WriteExasolPersonalState(exasolState, deployment)
 }
 
 func configurationApplyCommand(exasolState *config.ExasolPersonalState) (string, error) {
@@ -255,117 +273,65 @@ func configurationApplyCommand(exasolState *config.ExasolPersonalState) (string,
 	return "deploy", nil
 }
 
-// applyConfigurationReset resets either the explicitly selected options or,
-// when resetAll is set, every option in the configuration.
-//
-//nolint:revive // resetAll mirrors the command-level --all flag.
-func applyConfigurationReset(
-	configuration DeploymentConfiguration,
-	optionNames []string,
-	resetAll bool,
-) (DeploymentConfiguration, error) {
-	if resetAll {
-		resetAllConfigurationValues(configuration.Infrastructure.Options)
-		resetAllConfigurationValues(configuration.Installation.Options)
-
-		return configuration, nil
-	}
-
-	return resetSelectedDeploymentConfiguration(configuration, optionNames)
-}
-
-func readDeploymentConfiguration(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-) (DeploymentConfiguration, error) {
-	infraManifest, installManifest, err := readExtractedManifests(deployment)
-	if err != nil {
-		return DeploymentConfiguration{}, err
-	}
-	backend, err := newDeploymentBackend(ctx, deployment, infraManifest)
-	if err != nil {
-		return DeploymentConfiguration{}, err
-	}
-	infraValues, err := backend.ReadConfiguration()
-	if err != nil {
-		return DeploymentConfiguration{}, err
-	}
-	installValues, err := readInstallationConfigurationValues(deployment, installManifest)
-	if err != nil {
-		return DeploymentConfiguration{}, err
-	}
+func readDeploymentConfiguration(deployment config.DeploymentDir) (DeploymentConfiguration, error) {
 	exasolState, err := config.ReadExasolPersonalState(deployment)
 	if err != nil {
 		return DeploymentConfiguration{}, err
 	}
-	presetIdentities, backfilled, err := resolvePresetIdentity(ctx, exasolState, deployment)
+	composed, err := deploymentPresetsOf(deployment, exasolState)
 	if err != nil {
 		return DeploymentConfiguration{}, err
 	}
-	if backfilled {
-		if err := config.WriteExasolPersonalState(exasolState, deployment); err != nil {
-			return DeploymentConfiguration{}, err
+	flags := ComposedVariableFlags(composed)
+
+	configuration := DeploymentConfiguration{}
+	for _, preset := range composed {
+		section := DeploymentConfigurationSection{
+			Identity: presetIdentityInfo(
+				preset.Name,
+				preset.Identity,
+				preset.Manifest.Name,
+				preset.Manifest.Description,
+			),
 		}
-	}
-	sortConfigurationValues(infraValues)
-	sortConfigurationValues(installValues)
-
-	return DeploymentConfiguration{
-		Infrastructure: DeploymentConfigurationSection{
-			Identity: presetIdentityInfo(
-				presetIdentities.infrastructure,
-				infrastructureManifestName(infraManifest),
-				infrastructureManifestDescription(infraManifest),
-			),
-			Options: infraValues,
-		},
-		Installation: DeploymentConfigurationSection{
-			Identity: presetIdentityInfo(
-				presetIdentities.installation,
-				installationManifestName(installManifest),
-				installationManifestDescription(installManifest),
-			),
-			Options: installValues,
-		},
-	}, nil
-}
-
-func infrastructureManifestName(manifest *presets.InfrastructureManifest) string {
-	if manifest == nil {
-		return ""
-	}
-
-	return strings.TrimSpace(manifest.Name)
-}
-
-func infrastructureManifestDescription(manifest *presets.InfrastructureManifest) string {
-	if manifest == nil {
-		return ""
+		for _, flag := range flags {
+			if flag.Preset != preset.Name {
+				continue
+			}
+			values := exasolState.Variables[preset.Name]
+			value, err := parseVariable(flag.Definition, values, flag.Variable)
+			if err != nil {
+				return DeploymentConfiguration{}, fmt.Errorf("preset %q: %w", preset.Name, err)
+			}
+			defaultValue, err := parseVariable(flag.Definition, nil, flag.Variable)
+			if err != nil {
+				return DeploymentConfiguration{}, fmt.Errorf("preset %q: %w", preset.Name, err)
+			}
+			kind, err := flag.Definition.EffectiveType()
+			if err != nil {
+				return DeploymentConfiguration{}, err
+			}
+			section.Options = append(section.Options, DeploymentConfigValue{
+				Name:       flag.Variable,
+				Flag:       flag.Flag,
+				Type:       ConfigVariableType(kind),
+				Value:      value,
+				Default:    defaultValue,
+				RawValue:   fmt.Sprint(value),
+				RawDefault: fmt.Sprint(defaultValue),
+			})
+		}
+		configuration.Presets = append(configuration.Presets, section)
 	}
 
-	return strings.TrimSpace(manifest.Description)
-}
-
-func installationManifestName(manifest *presets.InstallManifest) string {
-	if manifest == nil {
-		return ""
-	}
-
-	return strings.TrimSpace(manifest.Name)
-}
-
-func installationManifestDescription(manifest *presets.InstallManifest) string {
-	if manifest == nil {
-		return ""
-	}
-
-	return strings.TrimSpace(manifest.Description)
+	return configuration, nil
 }
 
 func presetIdentityInfo(
-	selector, displayName, description string,
+	preset, selector, displayName, description string,
 ) PresetIdentityInfo {
 	info := PresetIdentityInfo{
+		Preset:      preset,
 		Selector:    strings.TrimSpace(selector),
 		DisplayName: strings.TrimSpace(displayName),
 		Description: strings.TrimSpace(description),
@@ -387,6 +353,8 @@ func presetIdentityInfo(
 	return info
 }
 
+// filterDeploymentConfiguration keeps the selected options, which a user
+// names by flag in hyphen or underscore form.
 func filterDeploymentConfiguration(
 	configuration DeploymentConfiguration,
 	optionNames []string,
@@ -395,23 +363,20 @@ func filterDeploymentConfiguration(
 		return configuration, nil
 	}
 
-	selected := map[string]struct{}{}
-	for _, optionName := range optionNames {
-		selected[normalizeConfigOptionName(optionName)] = struct{}{}
-	}
-
-	filtered := DeploymentConfiguration{
-		Infrastructure: DeploymentConfigurationSection{
-			Identity: configuration.Infrastructure.Identity,
-			Options:  filterConfigurationValues(configuration.Infrastructure.Options, selected),
-		},
-		Installation: DeploymentConfigurationSection{
-			Identity: configuration.Installation.Identity,
-			Options:  filterConfigurationValues(configuration.Installation.Options, selected),
-		},
+	filtered := DeploymentConfiguration{ApplyCommand: configuration.ApplyCommand}
+	found := map[string]bool{}
+	for _, section := range configuration.Presets {
+		kept := DeploymentConfigurationSection{Identity: section.Identity}
+		for _, option := range section.Options {
+			if containsOption(optionNames, option) {
+				kept.Options = append(kept.Options, option)
+				found[normalizeConfigOptionName(option.DisplayName())] = true
+			}
+		}
+		filtered.Presets = append(filtered.Presets, kept)
 	}
 	for _, optionName := range optionNames {
-		if !configurationContainsOption(filtered, optionName) {
+		if !found[normalizeConfigOptionName(optionName)] {
 			return DeploymentConfiguration{}, fmt.Errorf(
 				"unknown configuration option %q", optionName,
 			)
@@ -421,324 +386,14 @@ func filterDeploymentConfiguration(
 	return filtered, nil
 }
 
-func filterConfigurationValues(
-	values []DeploymentConfigValue,
-	selected map[string]struct{},
-) []DeploymentConfigValue {
-	filtered := make([]DeploymentConfigValue, 0, len(values))
-	for _, value := range values {
-		if _, ok := selected[normalizeConfigOptionName(value.Name)]; ok {
-			filtered = append(filtered, value)
-		}
-	}
-
-	return filtered
-}
-
-func configurationContainsOption(configuration DeploymentConfiguration, optionName string) bool {
-	normalized := normalizeConfigOptionName(optionName)
-	return configurationValuesContainOption(configuration.Infrastructure.Options, normalized) ||
-		configurationValuesContainOption(configuration.Installation.Options, normalized)
-}
-
-func configurationValuesContainOption(values []DeploymentConfigValue, normalized string) bool {
-	for _, value := range values {
-		if normalizeConfigOptionName(value.Name) == normalized {
-			return true
-		}
-	}
-
-	return false
-}
-
-func resetSelectedDeploymentConfiguration(
-	configuration DeploymentConfiguration,
-	optionNames []string,
-) (DeploymentConfiguration, error) {
-	selected := map[string]struct{}{}
-	for _, optionName := range optionNames {
-		selected[normalizeConfigOptionName(optionName)] = struct{}{}
-	}
-	found := map[string]struct{}{}
-	resetSelectedConfigurationValues(configuration.Infrastructure.Options, selected, found)
-	resetSelectedConfigurationValues(configuration.Installation.Options, selected, found)
-
-	missing := make([]string, 0, len(selected))
-	for optionName := range selected {
-		if _, ok := found[optionName]; !ok {
-			missing = append(missing, optionName)
-		}
-	}
-	if len(missing) > 0 {
-		slices.Sort(missing)
-
-		return DeploymentConfiguration{}, fmt.Errorf("unknown configuration option %q", missing[0])
-	}
-
-	return configuration, nil
-}
-
-func resetSelectedConfigurationValues(
-	values []DeploymentConfigValue,
-	selected map[string]struct{},
-	found map[string]struct{},
-) {
-	for idx := range values {
-		normalized := normalizeConfigOptionName(values[idx].Name)
-		if _, ok := selected[normalized]; !ok {
-			continue
-		}
-		values[idx].RawValue = values[idx].RawDefault
-		values[idx].Value = values[idx].Default
-		found[normalized] = struct{}{}
-	}
-}
-
-func resetAllConfigurationValues(values []DeploymentConfigValue) {
-	for idx := range values {
-		values[idx].RawValue = values[idx].RawDefault
-		values[idx].Value = values[idx].Default
-	}
-}
-
-func newDeploymentConfigurationFromRaw(
-	infraVars, installVars map[string]string,
-) DeploymentConfiguration {
-	return DeploymentConfiguration{
-		Infrastructure: DeploymentConfigurationSection{Options: rawConfigValues(infraVars)},
-		Installation:   DeploymentConfigurationSection{Options: rawConfigValues(installVars)},
-	}
-}
-
-func rawConfigValues(values map[string]string) []DeploymentConfigValue {
-	result := make([]DeploymentConfigValue, 0, len(values))
-	for name, rawValue := range values {
-		result = append(result, DeploymentConfigValue{
-			Name:     name,
-			RawValue: rawValue,
-		})
-	}
-
-	return result
-}
-
-func configValuesRawMap(values []DeploymentConfigValue) map[string]string {
-	result := make(map[string]string, len(values))
-	for _, value := range values {
-		name := strings.TrimSpace(value.Name)
-		if name == "" {
-			continue
-		}
-		result[name] = value.RawValue
-	}
-
-	return result
-}
-
-func writeDeploymentConfigurationPatch(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	exasolState *config.ExasolPersonalState,
-	infraVars map[string]string,
-	installVars map[string]string,
-) error {
-	configuration, err := readDeploymentConfiguration(ctx, deployment)
-	if err != nil {
-		return err
-	}
-	configuration.Infrastructure.Options = patchConfigurationValues(
-		configuration.Infrastructure.Options,
-		infraVars,
-	)
-	configuration.Installation.Options = patchConfigurationValues(
-		configuration.Installation.Options,
-		installVars,
-	)
-
-	return writeDeploymentConfiguration(
-		ctx,
-		deployment,
-		exasolState,
-		configuration,
-	)
-}
-
-func patchConfigurationValues(
-	values []DeploymentConfigValue,
-	overrides map[string]string,
-) []DeploymentConfigValue {
-	for name, rawValue := range overrides {
-		matched := false
-		for idx := range values {
-			if values[idx].Name != name {
-				continue
-			}
-			values[idx].RawValue = rawValue
-			matched = true
-
-			break
-		}
-		if !matched {
-			values = append(values, DeploymentConfigValue{
-				Name:     name,
-				RawValue: rawValue,
-			})
-		}
-	}
-
-	return values
-}
-
-func readInstallationConfigurationValues(
-	deployment config.DeploymentDir,
-	manifest *presets.InstallManifest,
-) ([]DeploymentConfigValue, error) {
-	if !manifestHasInstallationVariables(manifest) {
-		return []DeploymentConfigValue{}, nil
-	}
-
-	currentValues, err := readCurrentInstallationVariables(deployment, manifest)
-	if err != nil {
-		return nil, err
-	}
-
-	values := make([]DeploymentConfigValue, 0, len(manifest.Variables.Vars))
-	for name, def := range manifest.Variables.Vars {
-		value, included, err := installationConfigValue(name, def, currentValues)
-		if err != nil {
-			return nil, err
-		}
-		if included {
-			values = append(values, value)
-		}
-	}
-
-	return values, nil
-}
-
-func manifestHasInstallationVariables(manifest *presets.InstallManifest) bool {
-	return manifest != nil && manifest.Variables != nil && len(manifest.Variables.Vars) > 0
-}
-
-// installationConfigValue builds the DeploymentConfigValue for a single
-// installation variable definition. included is false for names that should
-// be skipped entirely (blank, nil definition, or reserved).
-func installationConfigValue(
-	name string,
-	def *presets.VariableDef,
-	currentValues map[string]any,
-) (DeploymentConfigValue, bool, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || def == nil || isReservedInstallationVariableName(name) {
-		return DeploymentConfigValue{}, false, nil
-	}
-
-	defaultValue, err := def.DefaultScalar()
-	if err != nil {
-		return DeploymentConfigValue{}, false, fmt.Errorf(
-			"invalid default for installation variable %q: %w", name, err,
-		)
-	}
-	effectiveType, err := def.EffectiveType()
-	if err != nil {
-		return DeploymentConfigValue{}, false, fmt.Errorf(
-			"invalid definition of installation variable %q: %w", name, err,
-		)
-	}
-
-	currentValue := defaultValue
-	if current, ok := currentValues[name]; ok {
-		currentValue = current
-	}
-	rawValue, err := scalarToRawString(currentValue)
-	if err != nil {
-		return DeploymentConfigValue{}, false, fmt.Errorf(
-			"invalid current value for installation variable %q: %w", name, err,
-		)
-	}
-	rawDefault, err := scalarToRawString(defaultValue)
-	if err != nil {
-		return DeploymentConfigValue{}, false, fmt.Errorf(
-			"invalid default value for installation variable %q: %w", name, err,
-		)
-	}
-
-	return DeploymentConfigValue{
-		Name:       name,
-		Type:       installationVariableType(effectiveType),
-		Value:      currentValue,
-		Default:    defaultValue,
-		RawValue:   rawValue,
-		RawDefault: rawDefault,
-	}, true, nil
-}
-
-func readCurrentInstallationVariables(
-	deployment config.DeploymentDir,
-	manifest *presets.InstallManifest,
-) (map[string]any, error) {
-	result := map[string]any{}
-	if manifest == nil || manifest.Variables == nil {
-		return result, nil
-	}
-	outputRel := strings.TrimSpace(manifest.Variables.OutputFile)
-	if outputRel == "" {
-		return result, nil
-	}
-	outPath := filepath.Join(deployment.InstallationDir(), filepath.Clean(outputRel))
-	data, err := os.ReadFile(outPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return result, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, fmt.Errorf("failed to read installation variables: %w", err)
-	}
-
-	return result, nil
-}
-
-func scalarToRawString(value any) (string, error) {
-	switch typed := value.(type) {
-	case string:
-		return typed, nil
-	case bool:
-		return strconv.FormatBool(typed), nil
-	case int:
-		return strconv.Itoa(typed), nil
-	case int64:
-		return strconv.FormatInt(typed, 10), nil
-	case float64:
-		return strconv.FormatFloat(typed, 'f', -1, 64), nil
-	case json.Number:
-		return typed.String(), nil
-	default:
-		return "", fmt.Errorf("unsupported scalar type %T", value)
-	}
+func containsOption(optionNames []string, option DeploymentConfigValue) bool {
+	return slices.ContainsFunc(optionNames, func(name string) bool {
+		return normalizeConfigOptionName(name) == normalizeConfigOptionName(option.DisplayName())
+	})
 }
 
 // normalizeConfigOptionName converts a user-supplied option name (either
-// hyphen or underscore form) into the canonical underscore form used
-// internally as DeploymentConfigValue.Name.
+// hyphen or underscore form) into the canonical underscore form.
 func normalizeConfigOptionName(name string) string {
 	return strings.ReplaceAll(strings.TrimSpace(name), "-", "_")
-}
-
-func installationVariableType(raw string) ConfigVariableType {
-	switch strings.TrimSpace(raw) {
-	case string(ConfigVariableTypeBool):
-		return ConfigVariableTypeBool
-	case string(ConfigVariableTypeNumber):
-		return ConfigVariableTypeNumber
-	default:
-		return ConfigVariableTypeString
-	}
-}
-
-func sortConfigurationValues(values []DeploymentConfigValue) {
-	slices.SortFunc(values, func(left, right DeploymentConfigValue) int {
-		return strings.Compare(left.Name, right.Name)
-	})
 }

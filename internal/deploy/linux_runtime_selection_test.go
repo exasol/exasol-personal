@@ -12,7 +12,6 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localruntime"
-	"github.com/exasol/exasol-personal/internal/presets"
 )
 
 //nolint:paralleltest // The fake Podman executable requires a process-wide PATH override.
@@ -85,7 +84,7 @@ func newLinuxLocalWorkflowTestDeployment(
 ) (config.DeploymentDir, *config.ExasolPersonalState) {
 	t.Helper()
 	deployment := newLocalTestDeployment(t)
-	state := &config.ExasolPersonalState{DeploymentId: "local-test"}
+	state := &config.ExasolPersonalState{DeploymentId: "local-test", LocalRuntime: true}
 	if err := state.SetWorkflowStateAndWrite(
 		&config.WorkflowStateRunning{}, deployment,
 	); err != nil {
@@ -127,10 +126,7 @@ func installFakePodmanStatus(t *testing.T, state fakePodmanContainerState) {
 func TestLocalStateKeepsRunningWhileDockerIsUnreachable(t *testing.T) {
 	requireLinuxLocalPlatform(t)
 	deployment, state := newLinuxLocalWorkflowTestDeployment(t)
-	writeTestFile(t, deployment.InfrastructureManifestPath(), `
-name: Test Infrastructure
-description: test infrastructure
-backend: local
+	writeTestLocalRecord(t, deployment, `
 local:
   containerEngine: docker
 `)
@@ -169,10 +165,7 @@ local:
 func TestStopFailureKeepsStopRetryableWhileDockerIsUnreachable(t *testing.T) {
 	requireLinuxLocalPlatform(t)
 	deployment, state := newLinuxLocalWorkflowTestDeployment(t)
-	writeTestFile(t, deployment.InfrastructureManifestPath(), `
-name: Test Infrastructure
-description: test infrastructure
-backend: local
+	writeTestLocalRecord(t, deployment, `
 local:
   containerEngine: docker
 `)
@@ -221,17 +214,13 @@ func TestLocalBackendConfigurationLeavesTheContainerEngineAlone(t *testing.T) {
 	}
 	t.Setenv("PATH", directory)
 	deployment := newLocalTestDeployment(t)
-	manifest := &presets.InfrastructureManifest{Backend: backendTypeLocal}
 
-	backend, err := newDeploymentBackend(testResolverContext(t), deployment, manifest)
+	backend, err := newLocalBackendForDeployment(testResolverContext(t), deployment)
 	if err != nil {
 		t.Fatalf("expected the backend to be created, got %v", err)
 	}
 	if err := backend.ValidateEnvironment(); err != nil {
 		t.Fatalf("expected the environment to be valid, got %v", err)
-	}
-	if _, err := backend.ReadConfiguration(); err != nil {
-		t.Fatalf("expected the configuration to be read, got %v", err)
 	}
 
 	if recorded, err := os.ReadFile(calls); err == nil {

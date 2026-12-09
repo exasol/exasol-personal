@@ -8,45 +8,69 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localports"
+	"github.com/exasol/exasol-personal/internal/localruntime"
+	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/exasol/exasol-personal/internal/resource"
 )
 
-type unavailablePortBackend struct {
-	deploymentBackend
+const localTestPresetScript = `
+load("@launcher", "local")
 
-	err error
+def deploy(ctx):
+    local.deploy()
+
+def start(ctx):
+    local.start()
+`
+
+// newFailingLocalLifecycle gives the deployment one preset that runs the
+// local runtime, whose runtime fails to open with runtimeErr.
+func newFailingLocalLifecycle(
+	t *testing.T,
+	deployment config.DeploymentDir,
+	state *config.ExasolPersonalState,
+	runtimeErr error,
+) *presetLifecycle {
+	t.Helper()
+
+	preset := config.DeploymentPreset{Name: "test"}
+	writeTestPreset(t, deployment, preset.Name, localTestPresetScript)
+	state.Presets = []config.DeploymentPreset{preset}
+	if err := config.WriteExasolPersonalState(state, deployment); err != nil {
+		t.Fatalf("write state failed: %v", err)
+	}
+	// Linux needs no VM sizing, so the runtime opens without host checks.
+	backend := newLocalBackendForPlatform(
+		deployment, &localRecord{Local: &localSettings{}}, nil, "linux", "amd64",
+	)
+	backend.newRuntime = func(context.Context) (localruntime.Runtime, error) {
+		return nil, runtimeErr
+	}
+
+	return &presetLifecycle{
+		deployment: deployment,
+		state:      state,
+		members: []deploymentMember{
+			{DeploymentPreset: preset, manifest: &presets.Manifest{}},
+		},
+		local: &localLifecycle{
+			backend:     backend,
+			onConfigure: func(string, map[string]string) error { return nil },
+		},
+	}
 }
 
-func (backend unavailablePortBackend) Deploy(
-	context.Context,
-	io.Writer,
-	io.Writer,
-	DeployOptions,
-) DeploymentLifecycleResult {
-	return DeploymentLifecycleResult{Database: backend.err}
-}
-
-func (backend unavailablePortBackend) Start(
-	context.Context,
-	io.Writer,
-	io.Writer,
-	int,
-) DeploymentLifecycleResult {
-	return DeploymentLifecycleResult{Database: backend.err}
-}
-
-func newUnavailablePortBackend() unavailablePortBackend {
-	return unavailablePortBackend{err: &localports.UnavailableError{
+func newUnavailablePortError() error {
+	return &localports.UnavailableError{
 		Service: "db",
 		Port:    28563,
 		Cause:   errors.New("runtime command failed"),
-	}}
+	}
 }
 
 func TestRestoreStateAfterUnavailableLocalPortPreservesCauseAndMarksRecovery(t *testing.T) {
@@ -144,7 +168,7 @@ func TestRestoreStateAfterUnavailableLocalPortReturnsPersistenceFailure(t *testi
 	}
 }
 
-func TestRunDeployBackendRestoresInitializedAfterUnavailablePort(t *testing.T) {
+func TestRunDeployLifecycleRestoresInitializedAfterUnavailablePort(t *testing.T) {
 	t.Parallel()
 
 	// Given
@@ -152,24 +176,11 @@ func TestRunDeployBackendRestoresInitializedAfterUnavailablePort(t *testing.T) {
 		t,
 		&config.WorkflowStateOperationInProgress{Operation: config.DeployOperation},
 	)
-	if err := os.MkdirAll(deployment.InstallationDir(), 0o700); err != nil {
-		t.Fatalf("create installation dir failed: %v", err)
-	}
-	writeTestFile(t, deployment.InstallManifestPath(), `
-name: Test Installation
-description: test installation
-install: []
-`)
+	lifecycle := newFailingLocalLifecycle(t, deployment, state, newUnavailablePortError())
 
 	// When
-	err := runDeployBackend(
-		context.Background(),
-		context.Background(),
-		state,
-		deployment,
-		newUnavailablePortBackend(),
-		io.Discard,
-		DeployOptions{},
+	err := runDeployLifecycle(
+		testResolverContext(t), state, deployment, lifecycle, io.Discard, DeployOptions{},
 	)
 
 	// Then
@@ -194,14 +205,9 @@ func TestRunStartBackendRestoresStoppedAfterUnavailablePort(t *testing.T) {
 		&config.WorkflowStateOperationInProgress{Operation: config.StartOperation},
 	)
 
-	err := runStartBackend(
-		context.Background(),
-		state,
-		deployment,
-		newUnavailablePortBackend(),
-		io.Discard,
-		0,
-	)
+	lifecycle := newFailingLocalLifecycle(t, deployment, state, newUnavailablePortError())
+
+	err := runStartBackend(testResolverContext(t), state, deployment, lifecycle, io.Discard, 0)
 
 	if _, recoverable := errors.AsType[*LocalPortRecoveryError](err); !recoverable {
 		t.Fatalf("expected recoverable local port error, got %v", err)

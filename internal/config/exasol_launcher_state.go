@@ -70,10 +70,15 @@ type ExasolPersonalState struct {
 	DeploymentVersion   string    `json:"deploymentVersion"`
 	LastVersionCheck    time.Time `json:"lastVersionCheck"`
 	VersionCheckEnabled bool      `json:"versionCheckEnabled"`
-	// InfrastructurePresetIdentity is the stable selector used to initialize this deployment.
-	InfrastructurePresetIdentity string `json:"infrastructurePresetIdentity,omitempty"`
-	// InstallationPresetIdentity is the stable selector used to initialize this deployment.
-	InstallationPresetIdentity string `json:"installationPresetIdentity,omitempty"`
+	// Presets are the deployment's presets and dependencies in the order
+	// their lifecycle functions run.
+	Presets []DeploymentPreset `json:"presets,omitempty"`
+	// Variables holds the values a user set, by preset and variable name.
+	// Unset variables take their declared default.
+	Variables map[string]map[string]string `json:"variables,omitempty"`
+	// LocalRuntime records that a preset runs the database in the local
+	// runtime, which enables the features that need it.
+	LocalRuntime bool `json:"localRuntime,omitempty"`
 	// CreatedAt is the launcher-owned timestamp marking when this deployment
 	// directory was initialized. It is persisted here so that backends can be
 	// re-configured without needing to consult their own state storage to learn
@@ -89,6 +94,14 @@ type ExasolPersonalState struct {
 	InstalledSLCs []InstalledSLC `json:"installedSlcs,omitempty"`
 	//nolint:tagliatelle // JSON key mirrors the "SLC" domain abbreviation.
 	InstalledCustomSLCs []InstalledCustomSLC `json:"installedCustomSlcs,omitempty"`
+}
+
+// DeploymentPreset is one preset as copied into `presets/<Name>`. Identity is
+// the selector a user gave, and is empty for a dependency.
+type DeploymentPreset struct {
+	Name         string   `json:"name"`
+	Identity     string   `json:"identity,omitempty"`
+	Dependencies []string `json:"dependencies,omitempty"`
 }
 
 // InstalledSLC records one installed script language container so the launcher can

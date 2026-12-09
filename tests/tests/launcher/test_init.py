@@ -15,9 +15,9 @@ import pytest
 from .conftest import get_version_check_count
 from .helpers import (
     export_preset,
-    first_infrastructure_preset_id_or_skip,
-    installation_preset_id_or_skip,
+    first_preset_id_or_skip,
     preset_description_or_skip,
+    preset_id_or_skip,
     run_command,
 )
 
@@ -33,10 +33,9 @@ def test_init_defaults_and_help(exasol_path: str) -> None:
     assert "Initialize a new deployment directory" in output
 
     # Then I see which preset names I can pass
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
-    assert "Available infrastructure presets:" in output
-    assert infra_id in output
-    assert "Available installation presets:" in output
+    preset_id = first_preset_id_or_skip(exasol_path)
+    assert "Available presets:" in output
+    assert preset_id in output
 
     # And the help nudges users towards presets discovery/export
     assert "exasol presets" in output
@@ -48,24 +47,24 @@ def test_init_defaults_and_help(exasol_path: str) -> None:
 def test_init_help_describes_the_selected_infrastructure_preset(
     exasol_path: str,
 ) -> None:
-    # Given an infrastructure preset
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
-    description = preset_description_or_skip(exasol_path, "infrastructures", infra_id)
+    # Given a preset
+    preset_id = first_preset_id_or_skip(exasol_path)
+    description = preset_description_or_skip(exasol_path, preset_id)
 
     # When help is invoked for that preset
-    result = run_command([exasol_path, "init", infra_id, "--help"])
+    result = run_command([exasol_path, "init", preset_id, "--help"])
     output: str = result.stdout.strip()
 
     # Then the help describes the selected preset and how to combine it
-    assert f"Infrastructure preset `{infra_id}`:" in output
+    assert f"Preset `{preset_id}`:" in output
     assert description in output
-    assert "Compatible installation presets:" in output
+    assert "Compatible presets:" in output
 
     # Then the help exemplifies the command with the selected preset
-    assert f"exasol init {infra_id}" in output
+    assert f"exasol init {preset_id}" in output
 
     # Then the help does not repeat the overview of every preset
-    assert "Available infrastructure presets:" not in output
+    assert "Available presets:" not in output
     assert "Compatibility matrix" not in output
 
 
@@ -74,7 +73,7 @@ def test_init_requires_infra_preset_arg(exasol_path: str) -> None:
     with pytest.raises(CalledProcessError) as exc:
         run_command([exasol_path, "init"])
 
-    # Then it fails because the required infra preset argument is missing
+    # Then it fails because the required preset argument is missing
     assert exc.value.returncode != 0
     assert (
         "requires" in (exc.value.stderr or "").lower()
@@ -87,8 +86,8 @@ def test_init_succeeds(exasol_path: str, tmp_path: Path) -> None:
     deployment_dir = tmp_path / "deployment"
     deployment_dir.mkdir()
 
-    # Given an infrastructure preset ID
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset ID
+    infra_id = first_preset_id_or_skip(exasol_path)
 
     # When `exasol init` is invoked
     result = run_command(
@@ -129,8 +128,8 @@ def test_init_creates_deployment_dir(exasol_path: str, tmp_path: Path) -> None:
     # Given an deployment directory path
     deployment_dir = tmp_path / "deployment"
 
-    # Given an infrastructure preset ID
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset ID
+    infra_id = first_preset_id_or_skip(exasol_path)
 
     # When `exasol init` is invoked
     result = run_command(
@@ -156,8 +155,8 @@ def test_init_allows_deployment_dir_flag_before_preset_arg(
     deployment_dir = tmp_path / "deployment"
     deployment_dir.mkdir()
 
-    # Given an infrastructure preset ID
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset ID
+    infra_id = first_preset_id_or_skip(exasol_path)
 
     # When `--deployment-dir` is provided before the preset argument
     result = run_command(
@@ -183,8 +182,8 @@ def test_init_fails_on_non_empty_directory(exasol_path: str, tmp_path: Path) -> 
     # Given a random other file in the directory
     (deployment_dir / "somefile.txt").write_text("test content")
 
-    # Given an infrastructure preset ID
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset ID
+    infra_id = first_preset_id_or_skip(exasol_path)
 
     # When `exasol init` is invoked
     args = [
@@ -209,8 +208,8 @@ def test_init_idempotent(exasol_path: str, tmp_path: Path) -> None:
     deployment_dir = tmp_path / "deployment"
     deployment_dir.mkdir()
 
-    # Given an infrastructure preset ID
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset ID
+    infra_id = first_preset_id_or_skip(exasol_path)
 
     # When `exasol init` is invoked
     result1 = run_command(
@@ -250,18 +249,18 @@ def test_init_idempotent(exasol_path: str, tmp_path: Path) -> None:
 
 
 def test_init_accepts_infra_preset_path(exasol_path: str, tmp_path: Path) -> None:
-    # Given an infrastructure preset exported to a directory
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    # Given a preset exported to a directory
+    infra_id = first_preset_id_or_skip(exasol_path)
 
     infra_dir = tmp_path / "infra_export"
     infra_dir.mkdir()
-    export_preset(exasol_path, infra_id, "infrastructure", str(infra_dir))
+    export_preset(exasol_path, infra_id, str(infra_dir))
 
     # Given an empty deployment directory
     deployment_dir = tmp_path / "deployment"
     deployment_dir.mkdir()
 
-    # When init is invoked with the infra preset directory path
+    # When init is invoked with the preset directory path
     result = run_command(
         [
             exasol_path,
@@ -280,13 +279,13 @@ def test_init_accepts_infra_preset_path(exasol_path: str, tmp_path: Path) -> Non
 def test_init_accepts_install_preset_path_as_second_arg(
     exasol_path: str, tmp_path: Path
 ) -> None:
-    # Given an installation preset exported to a directory
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
-    install_id = installation_preset_id_or_skip(exasol_path, "ubuntu")
+    # Given a requiring preset exported to a directory
+    infra_id = first_preset_id_or_skip(exasol_path)
+    install_id = preset_id_or_skip(exasol_path, "ubuntu")
 
     install_dir = tmp_path / "install_export"
     install_dir.mkdir()
-    export_preset(exasol_path, install_id, "installation", str(install_dir))
+    export_preset(exasol_path, install_id, str(install_dir))
 
     # Given an empty deployment directory
     deployment_dir = tmp_path / "deployment"
@@ -485,7 +484,7 @@ def test_init_in_non_writable_dir_fails_with_clear_error(
     deployment_dir.mkdir()
     deployment_dir.chmod(stat.S_IRUSR | stat.S_IXUSR)
 
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
 
     # When init is invoked against it
     try:

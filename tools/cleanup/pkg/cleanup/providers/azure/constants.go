@@ -15,7 +15,7 @@ const ProviderName = "azure"
 const DefaultLocation = "all"
 
 // Tag keys the launcher sets on every Azure resource and resource group
-// (see assets/infrastructure/azure/main.tf, local.common_tags).
+// (see assets/presets/azure/main.tf, local.common_tags).
 const (
 	tagProject    = "Project"
 	tagDeployment = "Deployment"

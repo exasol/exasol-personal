@@ -17,14 +17,13 @@ func initLocalDeploymentForInfoTest(t *testing.T) config.DeploymentDir {
 	require.NoError(t, InitDeployment(
 		testResolverContext(t),
 		deployment,
-		InitOptions{
-			InfrastructurePreset: PresetRef{Name: "local"},
-			InstallationPreset:   PresetRef{Name: "local"},
-			InfraVars:            map[string]string{},
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "0.0.0",
-		},
+		InitOptions{Presets: []PresetRef{{Name: "local"}}, CurrentVersion: "0.0.0"},
 	))
+	// The local runtime records its use when it prepares, which init does not run.
+	state, err := config.ReadExasolPersonalState(deployment)
+	require.NoError(t, err)
+	state.LocalRuntime = true
+	require.NoError(t, config.WriteExasolPersonalState(state, deployment))
 
 	return deployment
 }

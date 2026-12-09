@@ -28,18 +28,12 @@ shared-assets:
     any:
       url: assets/shared
       download_path: shared-assets.tar.gz
-infrastructure-presets:
+presets:
   glob: "*"
   embed: always
   artifact:
     any:
-      url: assets/infrastructure
-installation-presets:
-  glob: "*"
-  embed: always
-  artifact:
-    any:
-      url: assets/installation
+      url: assets/presets
 exasol-local-runner:
   extract: true
   embed: true

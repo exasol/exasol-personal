@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -165,7 +166,7 @@ func TestListDeploymentDirectories_ReportsUnparseableStateFileAsNotInitialized(t
 	if len(entries) != 1 || entries[0].Status != deploy.StatusNotInitialized {
 		t.Fatalf("expected a single not_initialized entry, got: %#v", entries)
 	}
-	if entries[0].Infrastructure != "" || entries[0].Installation != "" {
+	if len(entries[0].Presets) != 0 {
 		t.Fatalf("expected no preset identity, got: %#v", entries[0])
 	}
 }
@@ -181,7 +182,7 @@ func TestListDeploymentDirectories_ReportsCanonicalStatusAndPresetIdentity(t *te
 	}
 	runningDir := filepath.Join(deploymentsRoot, "running")
 	mkdirTest(t, runningDir)
-	writeRunningStateWithPresetIdentity(t, runningDir, "name:aws", "name:standard")
+	writeRunningStateWithPresetIdentity(t, runningDir, "aws", "ubuntu")
 	stubDeploymentStatus(t, func(
 		ctx context.Context,
 		_ config.DeploymentDir,
@@ -204,7 +205,7 @@ func TestListDeploymentDirectories_ReportsCanonicalStatusAndPresetIdentity(t *te
 	if entries[0].Status != deploy.StatusDatabaseReady {
 		t.Fatalf("expected status %q, got %#v", deploy.StatusDatabaseReady, entries[0])
 	}
-	if entries[0].Infrastructure != "aws" || entries[0].Installation != "standard" {
+	if !slices.Equal(entries[0].Presets, []string{"aws", "ubuntu"}) {
 		t.Fatalf("expected preset identity to be displayed, got: %#v", entries[0])
 	}
 }
@@ -327,15 +328,16 @@ func stubDeploymentStatus(
 func writeRunningStateWithPresetIdentity(
 	t *testing.T,
 	deploymentPath string,
-	infrastructureIdentity string,
-	installationIdentity string,
+	presetNames ...string,
 ) {
 	t.Helper()
 
 	deployment := config.NewDeploymentDir(deploymentPath)
-	state := &config.ExasolPersonalState{
-		InfrastructurePresetIdentity: infrastructureIdentity,
-		InstallationPresetIdentity:   installationIdentity,
+	state := &config.ExasolPersonalState{}
+	for _, name := range presetNames {
+		state.Presets = append(
+			state.Presets, config.DeploymentPreset{Name: name, Identity: "name:" + name},
+		)
 	}
 	err := state.SetWorkflowStateAndWrite(&config.WorkflowStateRunning{}, deployment)
 	if err != nil {

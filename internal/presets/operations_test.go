@@ -43,7 +43,7 @@ func TestResourceContextWithoutSpecificationKeepsLauncherResources(t *testing.T)
 	})
 
 	// When
-	layered, resolvedDir, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+	layered, resolvedDir, err := ResourceContext(ctx, PresetRef{Path: presetDir})
 	var resolvedResource string
 	if err == nil {
 		resolvedResource, err = resource.FromContext(layered).Resolve(layered, "tool")
@@ -78,7 +78,7 @@ func TestResourceContextIgnoresInvalidSpecificationWithWarning(t *testing.T) {
 	})
 
 	// When
-	layered, _, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+	layered, _, err := ResourceContext(ctx, PresetRef{Path: presetDir})
 	var resolvedResource string
 	if err == nil {
 		resolvedResource, err = resource.FromContext(layered).Resolve(layered, "tool")
@@ -123,7 +123,7 @@ func TestResourceContextIgnoresBuildDirectivesWithWarnings(t *testing.T) {
 			ctx := testResolverContext(t, resource.ResourceSpec{})
 
 			// When
-			layered, _, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+			layered, _, err := ResourceContext(ctx, PresetRef{Path: presetDir})
 			if err == nil {
 				_, err = resource.FromContext(layered).Resolve(layered, "tool")
 			}
@@ -140,17 +140,18 @@ func TestResourceContextIgnoresBuildDirectivesWithWarnings(t *testing.T) {
 	}
 }
 
-func TestPresetDir_UnknownInfrastructureNameReturnsErrUnknownInfrastructure(t *testing.T) {
+func TestDir_UnknownNameReturnsErrUnknownPreset(t *testing.T) {
 	t.Parallel()
 
 	// Given
 	ctx := testResolverContext(t, resource.ResourceSpec{})
 
 	// When
-	_, err := presetDir(ctx, Infrastructure, "this-preset-does-not-exist")
+	_, err := Dir(ctx, PresetRef{Name: "this-preset-does-not-exist"})
+
 	// Then
-	if !errors.Is(err, ErrUnknownInfrastructure) {
-		t.Fatalf("expected ErrUnknownInfrastructure, got %v", err)
+	if !errors.Is(err, ErrUnknownPreset) {
+		t.Fatalf("expected ErrUnknownPreset, got %v", err)
 	}
 }
 
@@ -185,7 +186,7 @@ func TestResourceContextOverridesLauncherResourcesTemporarily(t *testing.T) {
 	})
 
 	// When
-	layered, _, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+	layered, _, err := ResourceContext(ctx, PresetRef{Path: presetDir})
 	if err != nil {
 		t.Fatalf("build preset resource context: %v", err)
 	}
@@ -229,17 +230,17 @@ func TestResourceContextKeepsPresetLayersIsolated(t *testing.T) {
 		writePresetSpec(t, dir, "tool:\n  artifact:\n    any:\n      url: file://"+tool+"\n")
 	}
 	base := testResolverContext(t, resource.ResourceSpec{
-		"infrastructure-presets/custom": memberDef(infrastructureDir),
-		"installation-presets/custom":   memberDef(installationDir),
-		"launcher-tool":                 memberDef(launcherTool),
+		"presets/infrastructure": memberDef(infrastructureDir),
+		"presets/installation":   memberDef(installationDir),
+		"launcher-tool":          memberDef(launcherTool),
 	})
 
-	for kind, want := range map[PresetKind]string{
-		Infrastructure: infrastructureTool,
-		Installation:   installationTool,
+	for name, want := range map[string]string{
+		"infrastructure": infrastructureTool,
+		"installation":   installationTool,
 	} {
 		// When
-		layered, _, err := ResourceContext(base, kind, PresetRef{Name: "custom"})
+		layered, _, err := ResourceContext(base, PresetRef{Name: name})
 		if err != nil {
 			t.Fatalf("add preset resources: %v", err)
 		}
@@ -277,7 +278,7 @@ func TestResourceContextResolvesRelativeLocationsFromPresetDirectory(t *testing.
 		t.Chdir(t.TempDir())
 
 		// When
-		layered, _, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+		layered, _, err := ResourceContext(ctx, PresetRef{Path: presetDir})
 		if err != nil {
 			t.Fatalf("build preset resource context: %v", err)
 		}
@@ -332,7 +333,7 @@ func TestResourceContextResolvesARevisionOfARelativeGitRepository(t *testing.T) 
 	ctx := testResolverContext(t, resource.ResourceSpec{})
 
 	// When
-	layered, _, err := ResourceContext(ctx, Infrastructure, PresetRef{Path: presetDir})
+	layered, _, err := ResourceContext(ctx, PresetRef{Path: presetDir})
 	if err != nil {
 		t.Fatalf("build preset resource context: %v", err)
 	}
@@ -350,166 +351,55 @@ func TestResourceContextResolvesARevisionOfARelativeGitRepository(t *testing.T) 
 	}
 }
 
-func TestPresetDir_UnknownInstallationNameReturnsErrUnknownInstallation(t *testing.T) {
-	t.Parallel()
-
-	// Given
-	ctx := testResolverContext(t, resource.ResourceSpec{})
-
-	// When
-	_, err := presetDir(ctx, Installation, "this-preset-does-not-exist")
-	// Then
-	if !errors.Is(err, ErrUnknownInstallation) {
-		t.Fatalf("expected ErrUnknownInstallation, got %v", err)
-	}
-}
-
-func TestListEmbeddedPresets_ReturnsNamesDeclaredUnderKind(t *testing.T) {
+func TestListEmbeddedPresets_ReturnsBuiltinNames(t *testing.T) {
 	t.Parallel()
 
 	// Given
 	ctx := testResolverContext(t, resource.ResourceSpec{
-		infrastructurePresetsResource + "/aws":   memberDef(t.TempDir()),
-		infrastructurePresetsResource + "/azure": memberDef(t.TempDir()),
+		presetsResource + "/aws":   memberDef(t.TempDir()),
+		presetsResource + "/azure": memberDef(t.TempDir()),
 	})
 
 	// When
-	names := ListEmbeddedPresets(ctx, Infrastructure)
+	names := ListEmbeddedPresets(ctx)
 	// Then
 	if len(names) != 2 || names[0] != "aws" || names[1] != "azure" {
 		t.Fatalf("expected [aws azure], got %v", names)
 	}
 }
 
-func TestListEmbeddedPresets_EmptyForKindWithNoMembers(t *testing.T) {
+func TestListEmbeddedPresets_EmptyWithoutPresets(t *testing.T) {
 	t.Parallel()
 
 	// Given
 	ctx := testResolverContext(t, resource.ResourceSpec{})
 
 	// When
-	names := ListEmbeddedPresets(ctx, Infrastructure)
+	names := ListEmbeddedPresets(ctx)
 	// Then
 	if len(names) != 0 {
 		t.Fatalf("expected no preset names, got %v", names)
 	}
 }
 
-func TestWriteDir_NamedPresetCopiesResolvedDirectory(t *testing.T) {
-	t.Parallel()
-
-	// Given
-	srcDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(srcDir, "aws"), 0o700); err != nil {
-		t.Fatalf("failed to create fixture subdirectory: %v", err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(srcDir, "aws", "infrastructure.yaml"),
-		[]byte("content"),
-		0o600,
-	); err != nil {
-		t.Fatalf("failed to write fixture: %v", err)
-	}
-	ctx := testResolverContext(t, resource.ResourceSpec{
-		infrastructurePresetsResource + "/aws": memberDef(filepath.Join(srcDir, "aws")),
-	})
-	outDir := filepath.Join(t.TempDir(), "out")
-
-	// When
-	err := WriteDir(ctx, Infrastructure, PresetRef{Name: "aws"}, outDir)
-	// Then
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(outDir, "infrastructure.yaml")); err != nil {
-		t.Fatalf("expected copied file to exist, got %v", err)
-	}
-}
-
-func TestWriteDir_UnknownNamedPresetReturnsErrUnknownInfrastructure(t *testing.T) {
-	t.Parallel()
-
-	// Given
-	ctx := testResolverContext(t, resource.ResourceSpec{})
-
-	// When
-	err := WriteDir(ctx, Infrastructure, PresetRef{Name: "does-not-exist"}, t.TempDir())
-	// Then
-	if !errors.Is(err, ErrUnknownInfrastructure) {
-		t.Fatalf("expected ErrUnknownInfrastructure, got %v", err)
-	}
-}
-
-func TestWriteDir_PathPresetCopiesDirectoryDirectly(t *testing.T) {
-	t.Parallel()
-
-	// Given
-	srcDir := t.TempDir()
-	if err := os.WriteFile(
-		filepath.Join(srcDir, "installation.yaml"),
-		[]byte("content"),
-		0o600,
-	); err != nil {
-		t.Fatalf("failed to write fixture: %v", err)
-	}
-	ctx := testResolverContext(t, resource.ResourceSpec{})
-	outDir := filepath.Join(t.TempDir(), "out")
-
-	// When
-	err := WriteDir(ctx, Installation, PresetRef{Path: srcDir}, outDir)
-	// Then
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(outDir, "installation.yaml")); err != nil {
-		t.Fatalf("expected copied file to exist, got %v", err)
-	}
-}
-
-func TestWriteDir_ResolutionFailurePropagatesInsteadOfReportingUnknownPreset(t *testing.T) {
+func TestDir_ResolutionFailurePropagatesInsteadOfReportingUnknownPreset(t *testing.T) {
 	t.Parallel()
 
 	// Given
 	ctx := testResolverContext(t, resource.ResourceSpec{
-		infrastructurePresetsResource + "/aws": memberDef(
-			filepath.Join(t.TempDir(), "does-not-exist"),
-		),
+		presetsResource + "/aws": memberDef(filepath.Join(t.TempDir(), "does-not-exist")),
 	})
 
 	// When
-	err := WriteDir(ctx, Infrastructure, PresetRef{Name: "aws"}, t.TempDir())
+	_, err := Dir(ctx, PresetRef{Name: "aws"})
+
 	// Then
 	if err == nil {
 		t.Fatal("expected an error, got none")
 	}
-	if errors.Is(err, ErrUnknownInfrastructure) {
+	if errors.Is(err, ErrUnknownPreset) {
 		t.Fatalf("expected the underlying resolution error, got the unknown-preset sentinel: %v",
 			err)
-	}
-}
-
-func TestReadInfrastructureFile_RejectsPathEscapingThePresetDirectory(t *testing.T) {
-	t.Parallel()
-
-	// Given
-	presetsRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(presetsRoot, "aws"), 0o700); err != nil {
-		t.Fatalf("failed to create fixture subdirectory: %v", err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(presetsRoot, "secret.txt"), []byte("outside the preset"), 0o600,
-	); err != nil {
-		t.Fatalf("failed to write fixture file: %v", err)
-	}
-	ctx := testResolverContext(t, resource.ResourceSpec{
-		infrastructurePresetsResource + "/aws": memberDef(filepath.Join(presetsRoot, "aws")),
-	})
-
-	// When
-	_, err := ReadInfrastructureFile(ctx, "aws", "../secret.txt")
-	// Then
-	if err == nil {
-		t.Fatal("expected an error for a relPath escaping the preset directory, got none")
 	}
 }
 

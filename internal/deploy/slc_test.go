@@ -171,15 +171,8 @@ func TestUpdateSLCFindsInstalledEntryAfterFlavorChange(t *testing.T) {
 	previous.Image += "-previous"
 
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o750); err != nil {
-		t.Fatalf("create infrastructure directory: %v", err)
-	}
-	if err := os.WriteFile(
-		deployment.InfrastructureManifestPath(), []byte("backend: local\n"), 0o600,
-	); err != nil {
-		t.Fatalf("write infrastructure manifest: %v", err)
-	}
 	state := &config.ExasolPersonalState{
+		LocalRuntime:      true,
 		DeploymentVersion: "0.0.0",
 		InstalledSLCs:     []config.InstalledSLC{previous},
 	}

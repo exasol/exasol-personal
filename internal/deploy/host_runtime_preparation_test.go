@@ -36,6 +36,7 @@ func assertWorkflowState[T any](t *testing.T, deployment config.DeploymentDir) {
 func TestDeployPreparationFailurePreservesInitializedWorkflowState(t *testing.T) {
 	requireLinuxLocalPlatform(t)
 	deployment := newLocalTestDeployment(t)
+	useTestLocalPreset(t, deployment)
 	t.Setenv("PATH", t.TempDir())
 
 	err := deployLocked(testResolverContext(t), deployment, false, DeployOptions{})
@@ -50,6 +51,7 @@ func TestDeployPreparationFailurePreservesInitializedWorkflowState(t *testing.T)
 func TestStartPreparationFailurePreservesStoppedWorkflowState(t *testing.T) {
 	requireLinuxLocalPlatform(t)
 	deployment := newLocalTestDeployment(t)
+	useTestLocalPreset(t, deployment)
 	state, err := config.ReadExasolPersonalState(deployment)
 	if err != nil {
 		t.Fatalf("failed to read workflow state: %v", err)
@@ -67,4 +69,22 @@ func TestStartPreparationFailurePreservesStoppedWorkflowState(t *testing.T) {
 		t.Fatalf("expected a Podman preparation failure, got %v", err)
 	}
 	assertWorkflowState[*config.WorkflowStateStopped](t, deployment)
+}
+
+// useTestLocalPreset gives the deployment a preset whose prepare function
+// prepares the local runtime.
+func useTestLocalPreset(t *testing.T, deployment config.DeploymentDir) {
+	t.Helper()
+
+	writeTestPreset(t, deployment, "local", `
+load("@launcher//local.star", "deploy", "prepare", "start")
+`)
+	state, err := config.ReadExasolPersonalState(deployment)
+	if err != nil {
+		t.Fatalf("failed to read workflow state: %v", err)
+	}
+	state.Presets = []config.DeploymentPreset{{Name: "local"}}
+	if err := config.WriteExasolPersonalState(state, deployment); err != nil {
+		t.Fatalf("failed to write workflow state: %v", err)
+	}
 }

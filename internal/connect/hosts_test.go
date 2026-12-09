@@ -5,11 +5,24 @@ package connect
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
+	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/stretchr/testify/require"
 )
+
+const connectionTestPreset = "ubuntu"
+
+func writeConnectionManifest(t *testing.T, deployment config.DeploymentDir, manifest string) {
+	t.Helper()
+	dir := deployment.PresetDir(connectionTestPreset)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(dir, presets.ManifestFilename), []byte(manifest), 0o600,
+	))
+}
 
 func TestDatabaseAddress(t *testing.T) {
 	t.Parallel()
@@ -94,9 +107,10 @@ func TestDatabaseAddressCombinesSavedPolicyAndInfrastructureOutputs(t *testing.T
 			t.Parallel()
 			// Given
 			deployment := config.NewDeploymentDir(t.TempDir())
-			require.NoError(t, os.MkdirAll(deployment.InstallationDir(), 0o700))
-			require.NoError(t, os.WriteFile(deployment.InstallManifestPath(),
-				[]byte("databaseConnection:\n  allowAllNodes: true\n"), 0o600))
+			require.NoError(t, config.WriteExasolPersonalState(&config.ExasolPersonalState{
+				Presets: []config.DeploymentPreset{{Name: connectionTestPreset}},
+			}, deployment))
+			writeConnectionManifest(t, deployment, "databaseConnection:\n  allowAllNodes: true\n")
 			require.NoError(
 				t,
 				config.WriteSecrets(deployment.Root(), &config.Secrets{DbPassword: "secret"}),

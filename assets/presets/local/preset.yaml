@@ -1,0 +1,32 @@
+name: Exasol Local
+description: Exasol Local deployment using a macOS VM, or Docker or Podman on Linux and Windows.
+
+compatibility:
+  provides:
+    - local-exasol
+
+variables:
+  ports:
+    description: Database port override for the local deployment
+    type: string
+    default: auto
+  container_engine:
+    description: "Container engine for the local deployment: auto, docker, podman. auto uses the first of them that is installed"
+    type: string
+    default: auto
+    platforms: [linux, windows]
+  cpu_count:
+    description: Number of CPUs for the Exasol Local VM
+    type: number
+    default: 2
+    platforms: [darwin]
+  memory_mb:
+    description: Memory in MB for the Exasol Local VM. 0 sizes it from the host memory
+    type: number
+    default: 0
+    platforms: [darwin]
+  data_size_gb:
+    description: VM runtime disk size in GB for Podman images and runtime state
+    type: number
+    default: 100
+    platforms: [darwin]

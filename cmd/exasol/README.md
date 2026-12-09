@@ -26,8 +26,8 @@ Preset selection uses explicit flags:
 
 Preset selection uses positional arguments:
 
-- `exasol init <infra preset name-or-path> [install preset name-or-path]`
-- `exasol install <infra preset name-or-path> [install preset name-or-path]`
+- `exasol init <preset name-or-path>...`
+- `exasol install <preset name-or-path>...`
 
 The infrastructure preset is required.
 The installation preset is optional and defaults to the embedded installation preset.

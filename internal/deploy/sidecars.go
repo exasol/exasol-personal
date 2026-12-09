@@ -86,19 +86,15 @@ func ListSidecars(
 	deployment config.DeploymentDir,
 ) ([]SidecarAvailability, error) {
 	// The catalog stays browsable before a deployment exists.
-	manifest, err := config.ReadInfrastructureManifest(deployment)
-	if errors.Is(err, config.ErrMissingInfrastructureManifest) {
+	state, err := config.ReadExasolPersonalState(deployment)
+	if errors.Is(err, config.ErrMissingConfigFile) {
 		return catalogAvailability(sidecar.Document{}, runtime.GOARCH)
 	}
 	if err != nil {
 		return nil, err
 	}
-	kind, err := resolveBackendKind(manifest)
-	if err != nil {
-		return nil, err
-	}
-	if kind != backendTypeLocal {
-		return unsupportedAvailability(kind, nil)
+	if !state.LocalRuntime {
+		return unsupportedAvailability(nil)
 	}
 	var result []SidecarAvailability
 	err = withDeploymentSharedLock(ctx, deployment, func(directory config.DeploymentDir) error {
@@ -116,9 +112,7 @@ func ListSidecars(
 
 // unsupportedAvailability reports the catalog against a deployment that
 // cannot run sidecars at all.
-func unsupportedAvailability(
-	kind string, templates sidecar.Resolver,
-) ([]SidecarAvailability, error) {
+func unsupportedAvailability(templates sidecar.Resolver) ([]SidecarAvailability, error) {
 	catalog, err := sidecarCatalog(templates)
 	if err != nil {
 		return nil, err
@@ -131,7 +125,7 @@ func unsupportedAvailability(
 			Description:   entries[name].Description,
 			Architectures: slices.Clone(entries[name].Architectures),
 			Ports:         hostPortEntries(entries[name].Container.Ports),
-			Unsupported:   "not supported for " + kind + " deployments",
+			Unsupported:   "supported only for deployments that use the local runtime",
 		})
 	}
 
@@ -294,16 +288,12 @@ func newDeploymentSidecars(
 	deployment config.DeploymentDir,
 	templates sidecar.Resolver,
 ) (*deploymentSidecars, error) {
-	manifest, err := config.ReadInfrastructureManifest(deployment)
-	if err != nil {
-		return nil, err
-	}
-	kind, err := resolveBackendKind(manifest)
-	if err != nil {
-		return nil, err
-	}
-	if kind != backendTypeLocal {
+	if !isLocalDeployment(deployment) {
 		return nil, ErrSidecarsUnsupported
+	}
+	record, err := readLocalRecord(deployment)
+	if err != nil {
+		return nil, err
 	}
 	selected, err := newLocalRuntime(ctx, deployment)
 	if err != nil {
@@ -316,8 +306,8 @@ func newDeploymentSidecars(
 		runtime:    selected,
 		ports:      newLocalPortAllocator(),
 	}
-	if manifest.Local != nil {
-		operations.databasePorts = manifest.Local.Ports
+	if record.Local != nil {
+		operations.databasePorts = record.Local.Ports
 	}
 
 	return operations, nil

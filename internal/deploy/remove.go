@@ -186,21 +186,9 @@ func ensureRemovableDeploymentDirectory(deployment config.DeploymentDir) error {
 		}
 	}
 
-	hasInfrastructureManifest, err := regularFileExists(deployment.InfrastructureManifestPath())
-	if err != nil {
-		return err
-	}
-	hasInstallManifest, err := regularFileExists(deployment.InstallManifestPath())
-	if err != nil {
-		return err
-	}
-	if hasInfrastructureManifest && hasInstallManifest {
-		return nil
-	}
-
 	return fmt.Errorf(
 		"%w: refusing to remove %q because it does not contain launcher state, "+
-			"a launcher version marker, a legacy workflow marker, or extracted preset manifests",
+			"a launcher version marker, or a legacy workflow marker",
 		ErrNotExasolPersonalDeploymentDirectory,
 		deployment.Root(),
 	)

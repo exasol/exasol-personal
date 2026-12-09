@@ -250,15 +250,12 @@ func LocalDeploymentRunning(ctx context.Context, deployment config.DeploymentDir
 	return status.Running, nil
 }
 
+// isLocalDeployment reports whether a preset of the deployment has used the
+// local runtime.
 func isLocalDeployment(deployment config.DeploymentDir) bool {
-	manifest, err := config.ReadInfrastructureManifest(deployment)
-	if err != nil {
-		return false
-	}
+	state, err := config.ReadExasolPersonalState(deployment)
 
-	kind, err := resolveBackendKind(manifest)
-
-	return err == nil && kind == backendTypeLocal
+	return err == nil && state.LocalRuntime
 }
 
 func stopLocalRuntime(

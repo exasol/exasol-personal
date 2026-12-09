@@ -12,13 +12,13 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPTS = REPO_ROOT / "assets/installation/ubuntu/files/opt/exasol_launcher/scripts"
+SCRIPTS = REPO_ROOT / "assets/presets/ubuntu/files/root/opt/exasol_launcher/scripts"
 pytestmark = pytest.mark.openspec("bucketfs-credentials")
 
 
 @pytest.mark.parametrize("provider", ["aws", "azure", "exoscale", "ionos", "stackit"])
 def test_cloud_bucketfs_credentials_contract(provider: str) -> None:
-    root = REPO_ROOT / "assets/infrastructure" / provider
+    root = REPO_ROOT / "assets/presets" / provider
     secrets = (root / "secrets.tf").read_text()
     outputs = (root / "outputs.tf").read_text()
     cloudinit = (root / "cloudinit.tf").read_text()
@@ -35,8 +35,11 @@ def test_cloud_bucketfs_credentials_contract(provider: str) -> None:
             rf"password\s*= random_password.bucketfs_{identity}.result", outputs
         )
         assert f"base64encode(random_password.bucketfs_{identity}.result)" in cloudinit
-    assert 'resource "local_sensitive_file" "deployment_secrets"' in outputs
-    assert re.search(r'file_permission\s*=\s*"0600"', outputs)
+    assert re.search(
+        r'output "secrets" {[^}]*value\s*= local.deployment_secrets\s+'
+        r"sensitive\s*= true",
+        outputs,
+    )
     assert re.search(
         r"path\s*= local.infrastructure_json_target_path\s+"
         r"(?:#[^\n]*\n\s*)*defer\s*= true\s+"
@@ -45,7 +48,7 @@ def test_cloud_bucketfs_credentials_contract(provider: str) -> None:
     )
     service = (
         REPO_ROOT
-        / "assets/installation/ubuntu/files/etc/systemd/system"
+        / "assets/presets/ubuntu/files/root/etc/systemd/system"
         / "exasol_launcher_post_install.service"
     ).read_text()
     assert service.index("configureBucketFS.sh") < service.index(

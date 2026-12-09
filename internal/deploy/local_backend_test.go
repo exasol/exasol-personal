@@ -15,9 +15,7 @@ import (
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
-	"github.com/exasol/exasol-personal/internal/presets"
 )
 
 const testLocalDBPortConfig = "db:28563"
@@ -62,19 +60,12 @@ func TestLocalBackendPrepareNormalizesAutomaticPortsOnce(t *testing.T) {
 		t.Run(fmt.Sprintf("ports_%q", rawPorts), func(t *testing.T) {
 			t.Parallel()
 			deployment := config.NewDeploymentDir(t.TempDir())
-			if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
-				t.Fatalf("create infrastructure directory failed: %v", err)
-			}
-			writeTestFile(t, deployment.InfrastructureManifestPath(), fmt.Sprintf(`
-name: Local
-description: Local
-backend: local
+			writeTestLocalRecord(t, deployment, fmt.Sprintf(`
 local:
   ports: %q
 `, rawPorts))
-			manifest := &presets.InfrastructureManifest{
-				Backend: backendTypeLocal,
-				Local:   &presets.InfrastructureLocal{Ports: rawPorts},
+			manifest := &localRecord{
+				Local: &localSettings{Ports: rawPorts},
 			}
 			backend := newLocalBackendForPlatform(
 				deployment,
@@ -105,7 +96,7 @@ local:
 				t.Fatalf("repeated preparation failed: %v", err)
 			}
 
-			persisted, err := config.ReadInfrastructureManifest(deployment)
+			persisted, err := readLocalRecord(deployment)
 			if err != nil {
 				t.Fatalf("read migrated manifest failed: %v", err)
 			}
@@ -129,9 +120,8 @@ local:
 func TestLocalBackendPreparePreservesExplicitPortMapping(t *testing.T) {
 	t.Parallel()
 
-	manifest := &presets.InfrastructureManifest{
-		Backend: backendTypeLocal,
-		Local:   &presets.InfrastructureLocal{Ports: "db:28563"},
+	manifest := &localRecord{
+		Local: &localSettings{Ports: "db:28563"},
 	}
 	deployment := config.NewDeploymentDir(t.TempDir())
 	backend := newLocalBackendForPlatform(
@@ -160,19 +150,12 @@ func TestLocalBackendPrepareAllocationFailurePreservesManifest(t *testing.T) {
 	t.Parallel()
 
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
-		t.Fatalf("create infrastructure directory failed: %v", err)
-	}
-	original := `name: Local
-description: Local
-backend: local
-local:
+	original := `local:
   ports: auto
 `
-	writeTestFile(t, deployment.InfrastructureManifestPath(), original)
-	manifest := &presets.InfrastructureManifest{
-		Backend: backendTypeLocal,
-		Local:   &presets.InfrastructureLocal{Ports: "auto"},
+	writeTestLocalRecord(t, deployment, original)
+	manifest := &localRecord{
+		Local: &localSettings{Ports: "auto"},
 	}
 	backend := newLocalBackendForPlatform(
 		deployment,
@@ -190,7 +173,7 @@ local:
 	if err == nil || !strings.Contains(err.Error(), `service "db"`) {
 		t.Fatalf("expected allocation failure, got %v", err)
 	}
-	persisted, readErr := os.ReadFile(filepath.Clean(deployment.InfrastructureManifestPath()))
+	persisted, readErr := os.ReadFile(filepath.Clean(localRecordPath(deployment)))
 	if readErr != nil || string(persisted) != original {
 		t.Fatalf("manifest changed after failed migration: %q, %v", persisted, readErr)
 	}
@@ -201,19 +184,12 @@ func TestLocalBackendPrepareAddsMissingDatabaseMapping(t *testing.T) {
 
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
-		t.Fatalf("create infrastructure directory failed: %v", err)
-	}
-	writeTestFile(t, deployment.InfrastructureManifestPath(), `
-name: Local
-description: Local
-backend: local
+	writeTestLocalRecord(t, deployment, `
 local:
   ports: metrics:1234
 `)
-	manifest := &presets.InfrastructureManifest{
-		Backend: backendTypeLocal,
-		Local:   &presets.InfrastructureLocal{Ports: "metrics:1234"},
+	manifest := &localRecord{
+		Local: &localSettings{Ports: "metrics:1234"},
 	}
 	backend := newLocalBackendForPlatform(
 		deployment,
@@ -237,7 +213,7 @@ local:
 	if err != nil {
 		t.Fatalf("preparation failed: %v", err)
 	}
-	persisted, err := config.ReadInfrastructureManifest(deployment)
+	persisted, err := readLocalRecord(deployment)
 	if err != nil {
 		t.Fatalf("read normalized manifest failed: %v", err)
 	}
@@ -281,7 +257,7 @@ func TestResolveLocalRuntimeConfig_UsesDefaults(t *testing.T) {
 
 	// Given / When
 	runtimeConfig, err := resolveLocalRuntimeConfigForPlatform(
-		&presets.InfrastructureManifest{}, 0, localMacOS, localMacArch,
+		&localRecord{}, 0, localMacOS, localMacArch,
 	)
 	expectedDefaults := defaultLocalRuntimeConfig(0)
 	// Then
@@ -313,8 +289,8 @@ func TestResolveLocalRuntimeConfig_UsesManifestValues(t *testing.T) {
 	t.Parallel()
 
 	// Given
-	manifest := &presets.InfrastructureManifest{
-		Local: &presets.InfrastructureLocal{
+	manifest := &localRecord{
+		Local: &localSettings{
 			CPUCount:   4,
 			MemoryMB:   8192,
 			DataSizeGB: 250,
@@ -339,8 +315,8 @@ func TestResolveLocalRuntimeConfig_ExplicitMemoryOverridesComputedDefault(t *tes
 	t.Parallel()
 
 	// Given
-	manifest := &presets.InfrastructureManifest{
-		Local: &presets.InfrastructureLocal{
+	manifest := &localRecord{
+		Local: &localSettings{
 			MemoryMB: 8192,
 		},
 	}
@@ -362,8 +338,8 @@ func TestResolveLocalRuntimeConfig_RejectsInvalidValues(t *testing.T) {
 	t.Parallel()
 
 	// Given
-	manifest := &presets.InfrastructureManifest{
-		Local: &presets.InfrastructureLocal{DataSizeGB: -1},
+	manifest := &localRecord{
+		Local: &localSettings{DataSizeGB: -1},
 	}
 
 	// When
@@ -378,7 +354,7 @@ func TestResolveLocalRuntimeConfig_RejectsInvalidValues(t *testing.T) {
 func TestResolveLocalRuntimeConfig_LinuxIgnoresVMSizing(t *testing.T) {
 	t.Parallel()
 
-	manifest := &presets.InfrastructureManifest{Local: &presets.InfrastructureLocal{
+	manifest := &localRecord{Local: &localSettings{
 		CPUCount: -1, MemoryMB: -1, DataSizeGB: -1, Ports: testLocalDBPortConfig,
 	}}
 
@@ -457,191 +433,6 @@ func TestValidateLocalRuntimeConfig_AcceptsMinimumMemory(t *testing.T) {
 	}
 }
 
-func TestValidateLocalInitMemory_RejectsOverrideBelowMinimum(t *testing.T) {
-	t.Parallel()
-
-	manifest := &presets.InfrastructureManifest{Backend: backendTypeLocal}
-
-	err := validateLocalInitMemoryForPlatform(
-		context.Background(),
-		manifest,
-		map[string]string{localMemoryMBConfigName: "4095"},
-		localMacOS,
-		localMacArch,
-	)
-	if err == nil {
-		t.Fatal("expected minimum memory validation error, got nil")
-	}
-	if !strings.Contains(err.Error(), "local memory-mb must be at least 4096 MB") {
-		t.Fatalf("unexpected minimum memory error: %v", err)
-	}
-}
-
-func TestValidateLocalInitMemory_AcceptsValidOverride(t *testing.T) {
-	t.Parallel()
-
-	manifest := &presets.InfrastructureManifest{Backend: backendTypeLocal}
-
-	err := validateLocalInitMemoryForPlatform(
-		context.Background(),
-		manifest,
-		map[string]string{localMemoryMBConfigName: "4096"},
-		localMacOS,
-		localMacArch,
-	)
-	if err != nil {
-		t.Fatalf("expected valid override to be accepted, got %v", err)
-	}
-}
-
-func TestValidateLocalInitMemory_IgnoresNonLocalBackend(t *testing.T) {
-	t.Parallel()
-
-	manifest := &presets.InfrastructureManifest{Backend: backendTypeTofu}
-
-	err := validateLocalInitMemoryForPlatform(
-		context.Background(),
-		manifest,
-		map[string]string{localMemoryMBConfigName: "4095"},
-		localMacOS,
-		localMacArch,
-	)
-	if err != nil {
-		t.Fatalf("expected non-local backend to be ignored, got %v", err)
-	}
-}
-
-func TestLocalBackendSetupWorkspace_Noops(t *testing.T) {
-	t.Parallel()
-
-	// Given / When
-	backend := newLocalBackend(
-		config.NewDeploymentDir(t.TempDir()),
-		&presets.InfrastructureManifest{},
-		nil,
-	)
-	err := backend.SetupWorkspace(context.Background())
-	// Then
-	if err != nil {
-		t.Fatalf("expected local workspace setup to no-op, got %v", err)
-	}
-}
-
-func TestLocalBackendReadConfiguration_ExposesSizingValues(t *testing.T) {
-	t.Parallel()
-
-	// Given
-	manifest := &presets.InfrastructureManifest{
-		Local: &presets.InfrastructureLocal{
-			CPUCount:   4,
-			MemoryMB:   8192,
-			DataSizeGB: 250,
-		},
-	}
-
-	// When
-	backend := newLocalBackendForPlatform(
-		config.NewDeploymentDir(t.TempDir()), manifest, nil, localMacOS, localMacArch,
-	)
-	values, err := backend.ReadConfiguration()
-	// Then
-	if err != nil {
-		t.Fatalf("expected local configuration values, got %v", err)
-	}
-	defaults := defaultLocalRuntimeConfig(detectLocalHostMemoryMB(context.Background()))
-	assertConfigValue(t, values, localCPUCountConfigName, 4, localDefaultCPUCount)
-	assertConfigValue(t, values, localMemoryMBConfigName, 8192, defaults.memoryMB)
-	assertConfigValue(t, values, localDataSizeGBConfigName, 250, localDefaultDataSizeGB)
-}
-
-func TestLocalBackendDescribesMacOSRuntimeDisk(t *testing.T) {
-	t.Parallel()
-
-	backend := newLocalBackendForPlatform(
-		config.NewDeploymentDir(t.TempDir()),
-		&presets.InfrastructureManifest{},
-		nil,
-		localMacOS,
-		localMacArch,
-	)
-	definitions, err := backend.ReadDeploymentConfigVariables()
-	if err != nil {
-		t.Fatalf("expected local configuration definitions, got %v", err)
-	}
-	definition := definitions[localDataSizeGBConfigName]
-	const wantDescription = "VM runtime disk size in GB for Podman images and runtime state."
-	if definition.Description != wantDescription {
-		t.Fatalf("runtime disk description = %q, want %q", definition.Description, wantDescription)
-	}
-}
-
-func TestLocalBackendReadConfiguration_LinuxExposesPortsAndContainerEngine(t *testing.T) {
-	t.Parallel()
-
-	manifest := &presets.InfrastructureManifest{Local: &presets.InfrastructureLocal{
-		CPUCount: -1, MemoryMB: -1, DataSizeGB: -1, Ports: testLocalDBPortConfig,
-	}}
-	backend := newLocalBackendForPlatform(
-		config.NewDeploymentDir(t.TempDir()), manifest, nil, localLinuxOS, localLinuxAMD64,
-	)
-
-	values, err := backend.ReadConfiguration()
-	if err != nil {
-		t.Fatalf("expected Linux configuration, got %v", err)
-	}
-	if len(values) != 2 || values[0].Name != localPortsConfigName ||
-		values[0].Value != testLocalDBPortConfig {
-		t.Fatalf("expected the port and container engine configuration, got %#v", values)
-	}
-	assertContainerEngineValue(t, values, "auto", "auto")
-	definitions, err := backend.ReadDeploymentConfigVariables()
-	if err != nil {
-		t.Fatalf("expected Linux configuration definitions, got %v", err)
-	}
-	if len(definitions) != 2 || definitions[localPortsConfigName].Name != localPortsConfigName ||
-		definitions[localContainerEngineConfigName].Name != localContainerEngineConfigName {
-		t.Fatalf("expected the port and container engine definitions, got %#v", definitions)
-	}
-}
-
-func TestLocalContainerEngineOption_FollowsPlatformEngines(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name         string
-		goos, goarch string
-		offered      bool
-	}{
-		{name: "linux amd64", goos: localLinuxOS, goarch: localLinuxAMD64, offered: true},
-		{name: "linux arm64", goos: localLinuxOS, goarch: localLinuxARM64, offered: true},
-		{name: "windows amd64", goos: localWindowsOS, goarch: localWindowsAMD64, offered: true},
-		{name: "macos", goos: localMacOS, goarch: localMacArch, offered: false},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-
-			// When
-			definitions := localConfigVariableDefinitionsForPlatform(
-				context.Background(), &presets.InfrastructureManifest{}, test.goos, test.goarch,
-			)
-			definition, offered := definitions[localContainerEngineConfigName]
-
-			// Then
-			if offered != test.offered {
-				t.Fatalf("expected container engine offered=%t, got %#v", test.offered, definitions)
-			}
-			if !offered {
-				return
-			}
-			if definition.DefaultDisplay != "auto" ||
-				!strings.Contains(definition.Description, "auto, docker, podman") {
-				t.Fatalf("unexpected container engine definition: %#v", definition)
-			}
-		})
-	}
-}
-
 func TestLocalBackendConfigure_StoresSupportedContainerEngine(t *testing.T) {
 	t.Parallel()
 
@@ -651,7 +442,7 @@ func TestLocalBackendConfigure_StoresSupportedContainerEngine(t *testing.T) {
 
 			// Given
 			deployment := config.NewDeploymentDir(t.TempDir())
-			manifest := newLocalTestManifestForConfigure(t, deployment)
+			manifest := &localRecord{Local: &localSettings{}}
 			backend := newLocalBackendForPlatform(
 				deployment, manifest, nil, localLinuxOS, localLinuxAMD64,
 			)
@@ -660,7 +451,6 @@ func TestLocalBackendConfigure_StoresSupportedContainerEngine(t *testing.T) {
 			err := backend.Configure(
 				context.Background(),
 				map[string]string{localContainerEngineConfigName: engine},
-				DeploymentMetadata{}, DeploymentLayout{},
 			)
 			// Then
 			if err != nil {
@@ -685,7 +475,7 @@ func TestLocalBackendConfigure_RejectsUnsupportedContainerEngine(t *testing.T) {
 
 			// Given
 			deployment := config.NewDeploymentDir(t.TempDir())
-			manifest := newLocalTestManifestForConfigure(t, deployment)
+			manifest := &localRecord{Local: &localSettings{}}
 			backend := newLocalBackendForPlatform(
 				deployment, manifest, nil, localWindowsOS, localWindowsAMD64,
 			)
@@ -694,7 +484,6 @@ func TestLocalBackendConfigure_RejectsUnsupportedContainerEngine(t *testing.T) {
 			err := backend.Configure(
 				context.Background(),
 				map[string]string{localContainerEngineConfigName: value},
-				DeploymentMetadata{}, DeploymentLayout{},
 			)
 
 			// Then
@@ -714,14 +503,13 @@ func TestLocalBackendConfigure_MacOSIgnoresContainerEngine(t *testing.T) {
 
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
-	manifest := newLocalTestManifestForConfigure(t, deployment)
+	manifest := &localRecord{Local: &localSettings{}}
 	backend := newLocalBackendForPlatform(deployment, manifest, nil, localMacOS, localMacArch)
 
 	// When
 	err := backend.Configure(
 		context.Background(),
 		map[string]string{localContainerEngineConfigName: "docker"},
-		DeploymentMetadata{}, DeploymentLayout{},
 	)
 	// Then
 	if err != nil {
@@ -730,23 +518,6 @@ func TestLocalBackendConfigure_MacOSIgnoresContainerEngine(t *testing.T) {
 	if manifest.Local.ContainerEngine != "" {
 		t.Fatalf("expected no stored engine on macOS, got %q", manifest.Local.ContainerEngine)
 	}
-}
-
-func TestLocalBackendReadConfiguration_ReportsStoredContainerEngine(t *testing.T) {
-	t.Parallel()
-
-	manifest := &presets.InfrastructureManifest{Local: &presets.InfrastructureLocal{
-		ContainerEngine: "docker",
-	}}
-	backend := newLocalBackendForPlatform(
-		config.NewDeploymentDir(t.TempDir()), manifest, nil, localLinuxOS, localLinuxAMD64,
-	)
-
-	values, err := backend.ReadConfiguration()
-	if err != nil {
-		t.Fatalf("expected Linux configuration, got %v", err)
-	}
-	assertContainerEngineValue(t, values, "docker", "auto")
 }
 
 func TestLocalBackendConfigure_KeepsTheRecordedContainerEngine(t *testing.T) {
@@ -767,7 +538,7 @@ func TestLocalBackendConfigure_KeepsTheRecordedContainerEngine(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			deployment := config.NewDeploymentDir(t.TempDir())
-			manifest := newLocalTestManifestForConfigure(t, deployment)
+			manifest := &localRecord{Local: &localSettings{}}
 			writeContainerEngineRecord(t, deployment, test.record)
 			backend := newLocalBackendForPlatform(
 				deployment, manifest, nil, localLinuxOS, localLinuxAMD64,
@@ -776,7 +547,6 @@ func TestLocalBackendConfigure_KeepsTheRecordedContainerEngine(t *testing.T) {
 			err := backend.Configure(
 				context.Background(),
 				map[string]string{localContainerEngineConfigName: test.value},
-				DeploymentMetadata{}, DeploymentLayout{},
 			)
 
 			if !test.wantErr {
@@ -800,14 +570,13 @@ func TestLocalBackendConfigure_KeepsTheRecordedContainerEngine(t *testing.T) {
 func TestLocalBackendConfigure_AcceptsAnyEngineBeforeFirstStart(t *testing.T) {
 	t.Parallel()
 	deployment := config.NewDeploymentDir(t.TempDir())
-	manifest := newLocalTestManifestForConfigure(t, deployment)
+	manifest := &localRecord{Local: &localSettings{}}
 	backend := newLocalBackendForPlatform(deployment, manifest, nil, localLinuxOS, localLinuxAMD64)
 
 	for _, value := range []string{"docker", "podman", "auto"} {
 		err := backend.Configure(
 			context.Background(),
 			map[string]string{localContainerEngineConfigName: value},
-			DeploymentMetadata{}, DeploymentLayout{},
 		)
 		if err != nil {
 			t.Fatalf("expected %q to be accepted before the first start, got %v", value, err)
@@ -815,55 +584,13 @@ func TestLocalBackendConfigure_AcceptsAnyEngineBeforeFirstStart(t *testing.T) {
 	}
 }
 
-func newLocalTestManifestForConfigure(
-	t *testing.T,
-	deployment config.DeploymentDir,
-) *presets.InfrastructureManifest {
-	t.Helper()
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o750); err != nil {
-		t.Fatalf("failed to create infrastructure dir: %v", err)
-	}
-
-	return &presets.InfrastructureManifest{
-		Name: "Local", Backend: backendTypeLocal, Local: &presets.InfrastructureLocal{},
-	}
-}
-
-func assertContainerEngineValue(
-	t *testing.T,
-	values []DeploymentConfigValue,
-	expectedValue, expectedDefault string,
-) {
-	t.Helper()
-
-	for _, value := range values {
-		if value.Name != localContainerEngineConfigName {
-			continue
-		}
-		if value.Value != expectedValue || value.RawValue != expectedValue ||
-			value.Default != expectedDefault || value.RawDefault != expectedDefault {
-			t.Fatalf("expected container engine %q with default %q, got %#v",
-				expectedValue, expectedDefault, value)
-		}
-
-		return
-	}
-	t.Fatalf("expected a container engine value in %#v", values)
-}
-
 func TestLocalBackendConfigure_WritesSizingValuesToManifest(t *testing.T) {
 	t.Parallel()
 
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o750); err != nil {
-		t.Fatalf("failed to create infrastructure dir: %v", err)
-	}
-	manifest := &presets.InfrastructureManifest{
-		Name:        "Local",
-		Description: "Local preset",
-		Backend:     backendTypeLocal,
-		Local:       &presets.InfrastructureLocal{},
+	manifest := &localRecord{
+		Local: &localSettings{},
 	}
 
 	// When
@@ -877,14 +604,12 @@ func TestLocalBackendConfigure_WritesSizingValuesToManifest(t *testing.T) {
 			localMemoryMBConfigName:   "8192",
 			localDataSizeGBConfigName: "250",
 		},
-		DeploymentMetadata{},
-		DeploymentLayout{},
 	)
 	// Then
 	if err != nil {
 		t.Fatalf("expected local configuration to be written, got %v", err)
 	}
-	written, err := presets.ReadInfrastructureManifestFromDir(deployment.InfrastructureDir())
+	written, err := readLocalRecord(deployment)
 	if err != nil {
 		t.Fatalf("expected local infrastructure manifest to be readable, got %v", err)
 	}
@@ -903,14 +628,8 @@ func TestLocalBackendConfigure_PreservesPresetValuesAndAppliesOverrides(t *testi
 
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o750); err != nil {
-		t.Fatalf("failed to create infrastructure dir: %v", err)
-	}
-	manifest := &presets.InfrastructureManifest{
-		Name:        "Local",
-		Description: "Custom local preset",
-		Backend:     backendTypeLocal,
-		Local: &presets.InfrastructureLocal{
+	manifest := &localRecord{
+		Local: &localSettings{
 			CPUCount:   4,
 			MemoryMB:   8192,
 			DataSizeGB: 250,
@@ -925,14 +644,12 @@ func TestLocalBackendConfigure_PreservesPresetValuesAndAppliesOverrides(t *testi
 	err := backend.Configure(
 		context.Background(),
 		map[string]string{localCPUCountConfigName: "8"},
-		DeploymentMetadata{},
-		DeploymentLayout{},
 	)
 	// Then
 	if err != nil {
 		t.Fatalf("expected local configuration to be written, got %v", err)
 	}
-	written, err := presets.ReadInfrastructureManifestFromDir(deployment.InfrastructureDir())
+	written, err := readLocalRecord(deployment)
 	if err != nil {
 		t.Fatalf("expected local infrastructure manifest to be readable, got %v", err)
 	}
@@ -951,14 +668,8 @@ func TestLocalBackendConfigure_PreservesPresetValuesAndAppliesOverrides(t *testi
 func TestLocalBackendConfigure_WarnsForLowMemory(t *testing.T) {
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o750); err != nil {
-		t.Fatalf("failed to create infrastructure dir: %v", err)
-	}
-	manifest := &presets.InfrastructureManifest{
-		Name:        "Local",
-		Description: "Local preset",
-		Backend:     backendTypeLocal,
-		Local:       &presets.InfrastructureLocal{},
+	manifest := &localRecord{
+		Local: &localSettings{},
 	}
 	logCapture := &logCaptureHandler{}
 	originalLogger := slog.Default()
@@ -972,8 +683,6 @@ func TestLocalBackendConfigure_WarnsForLowMemory(t *testing.T) {
 	err := backend.Configure(
 		context.Background(),
 		map[string]string{localMemoryMBConfigName: "8192"},
-		DeploymentMetadata{},
-		DeploymentLayout{},
 	)
 	// Then
 	if err != nil {
@@ -991,18 +700,15 @@ func TestLocalBackendConfigure_WarnsForLowMemory(t *testing.T) {
 
 	logCapture.records = nil
 	linuxDeployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(linuxDeployment.InfrastructureDir(), 0o750); err != nil {
-		t.Fatalf("failed to create Linux infrastructure dir: %v", err)
-	}
 	linuxBackend := newLocalBackendForPlatform(
 		linuxDeployment,
-		&presets.InfrastructureManifest{Backend: backendTypeLocal},
+		&localRecord{},
 		nil,
 		localLinuxOS,
 		localLinuxAMD64,
 	)
 	if err := linuxBackend.Configure(
-		context.Background(), nil, DeploymentMetadata{}, DeploymentLayout{},
+		context.Background(), nil,
 	); err != nil {
 		t.Fatalf("expected Linux configuration to succeed, got %v", err)
 	}
@@ -1018,11 +724,8 @@ func TestLocalBackendConfigure_RejectsInvalidSizingValues(t *testing.T) {
 
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
-	manifest := &presets.InfrastructureManifest{
-		Name:        "Local",
-		Description: "Local preset",
-		Backend:     backendTypeLocal,
-		Local:       &presets.InfrastructureLocal{},
+	manifest := &localRecord{
+		Local: &localSettings{},
 	}
 
 	// When
@@ -1032,8 +735,6 @@ func TestLocalBackendConfigure_RejectsInvalidSizingValues(t *testing.T) {
 	err := backend.Configure(
 		context.Background(),
 		map[string]string{localCPUCountConfigName: "0"},
-		DeploymentMetadata{},
-		DeploymentLayout{},
 	)
 
 	// Then
@@ -1046,11 +747,8 @@ func TestLocalBackendConfigure_RejectsMemoryBelowMinimum(t *testing.T) {
 	t.Parallel()
 
 	deployment := config.NewDeploymentDir(t.TempDir())
-	manifest := &presets.InfrastructureManifest{
-		Name:        "Local",
-		Description: "Local preset",
-		Backend:     backendTypeLocal,
-		Local:       &presets.InfrastructureLocal{},
+	manifest := &localRecord{
+		Local: &localSettings{},
 	}
 
 	backend := newLocalBackendForPlatform(
@@ -1059,8 +757,6 @@ func TestLocalBackendConfigure_RejectsMemoryBelowMinimum(t *testing.T) {
 	err := backend.Configure(
 		context.Background(),
 		map[string]string{localMemoryMBConfigName: "4095"},
-		DeploymentMetadata{},
-		DeploymentLayout{},
 	)
 	if err == nil {
 		t.Fatal("expected minimum memory validation error, got nil")
@@ -1074,11 +770,8 @@ func TestLocalBackendConfigure_LinuxIgnoresVMSizingOverrides(t *testing.T) {
 	t.Parallel()
 
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o750); err != nil {
-		t.Fatalf("failed to create infrastructure dir: %v", err)
-	}
-	manifest := &presets.InfrastructureManifest{
-		Name: "Local", Backend: backendTypeLocal, Local: &presets.InfrastructureLocal{},
+	manifest := &localRecord{
+		Local: &localSettings{},
 	}
 	backend := newLocalBackendForPlatform(
 		deployment, manifest, nil, localLinuxOS, localLinuxAMD64,
@@ -1090,7 +783,6 @@ func TestLocalBackendConfigure_LinuxIgnoresVMSizingOverrides(t *testing.T) {
 			localCPUCountConfigName: "invalid", localMemoryMBConfigName: "-1",
 			localDataSizeGBConfigName: "0", localPortsConfigName: testLocalDBPortConfig,
 		},
-		DeploymentMetadata{}, DeploymentLayout{},
 	)
 	if err != nil {
 		t.Fatalf("expected Linux to ignore VM sizing overrides, got %v", err)
@@ -1099,136 +791,4 @@ func TestLocalBackendConfigure_LinuxIgnoresVMSizingOverrides(t *testing.T) {
 		manifest.Local.DataSizeGB != 0 || manifest.Local.Ports != testLocalDBPortConfig {
 		t.Fatalf("unexpected Linux manifest configuration: %#v", manifest.Local)
 	}
-}
-
-func TestLocalBackend_LinuxShellsAreUnsupported(t *testing.T) {
-	t.Parallel()
-
-	deployment := config.NewDeploymentDir(t.TempDir())
-	backend := newLocalBackendForPlatform(
-		deployment,
-		&presets.InfrastructureManifest{},
-		localruntime.NewHostLinuxRuntime(deployment, nil, localinstall.EnginePodman),
-		localLinuxOS, localLinuxAMD64,
-	)
-	if err := backend.OpenHostShell(
-		context.Background(),
-		"",
-		nil,
-	); !errors.Is(
-		err,
-		localruntime.ErrHostShellUnsupported,
-	) ||
-		!strings.Contains(err.Error(), "linux host runtime") {
-		t.Fatalf("expected explicit Linux host shell error, got %v", err)
-	}
-	if err := backend.OpenCOSShell(
-		context.Background(),
-	); !errors.Is(
-		err,
-		localruntime.ErrContainerShellUnsupported,
-	) ||
-		!strings.Contains(err.Error(), "linux host runtime") {
-		t.Fatalf("expected explicit Linux container shell error, got %v", err)
-	}
-}
-
-func TestLocalBackendShellErrorsBypassReachabilityClassification(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name           string
-		openShell      func(*localBackend) error
-		configureError func(*endpointRuntimeStub, error)
-	}{
-		{
-			name: "host shell",
-			openShell: func(backend *localBackend) error {
-				return backend.OpenHostShell(context.Background(), "", nil)
-			},
-			configureError: func(runtime *endpointRuntimeStub, err error) {
-				runtime.hostShellErr = err
-			},
-		},
-		{
-			name: "container shell",
-			openShell: func(backend *localBackend) error {
-				return backend.OpenCOSShell(context.Background())
-			},
-			configureError: func(runtime *endpointRuntimeStub, err error) {
-				runtime.containerShellErr = err
-			},
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-
-			// Given
-			deployment := newLocalTestDeployment(t)
-			shellErr := errors.New("runtime shell failed")
-			runtime := &endpointRuntimeStub{
-				deployment: deployment,
-				healthResult: &localruntime.HealthCheckResult{
-					Ports: map[string]localruntime.PortHealth{
-						"db": {State: localruntime.PortStateBlocked},
-					},
-				},
-			}
-			test.configureError(runtime, shellErr)
-			backend := newLocalBackendForPlatform(
-				deployment,
-				&presets.InfrastructureManifest{Backend: backendTypeLocal},
-				runtime,
-				localMacOS,
-				localMacArch,
-			)
-
-			// When
-			err := test.openShell(backend)
-
-			// Then
-			if !errors.Is(err, shellErr) {
-				t.Fatalf("expected runtime shell error, got %v", err)
-			}
-			if errors.Is(err, ErrLocalReachability) {
-				t.Fatalf("runtime shell error was replaced by reachability error: %v", err)
-			}
-			if runtime.healthCalls != 0 {
-				t.Fatalf(
-					"expected shell failure not to query endpoint health, got %d calls",
-					runtime.healthCalls,
-				)
-			}
-		})
-	}
-}
-
-func assertConfigValue(
-	t *testing.T,
-	values []DeploymentConfigValue,
-	name string,
-	expectedValue int,
-	expectedDefault int,
-) {
-	t.Helper()
-
-	for _, value := range values {
-		if value.Name != name {
-			continue
-		}
-		if value.Type != ConfigVariableTypeNumber {
-			t.Fatalf("expected %s type %q, got %q", name, ConfigVariableTypeNumber, value.Type)
-		}
-		if value.Value != expectedValue {
-			t.Fatalf("expected %s value %d, got %v", name, expectedValue, value.Value)
-		}
-		if value.Default != expectedDefault {
-			t.Fatalf("expected %s default %d, got %v", name, expectedDefault, value.Default)
-		}
-
-		return
-	}
-
-	t.Fatalf("expected configuration value %q in %#v", name, values)
 }

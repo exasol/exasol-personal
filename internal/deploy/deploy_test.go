@@ -4,12 +4,10 @@
 package deploy
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 
@@ -109,37 +107,28 @@ func TestRecordDeployFailure_LogsFailureAndRuntimeOutput(t *testing.T) {
 }
 
 //nolint:paralleltest // This test temporarily replaces the process-wide default logger.
-func TestRunDeployBackend_LogsRuntimeOutputForUnavailablePort(t *testing.T) {
+func TestRunDeployLifecycle_LogsRuntimeOutputForUnavailablePort(t *testing.T) {
 	// Given
 	deployment, state := deploymentInState(
 		t,
 		&config.WorkflowStateOperationInProgress{Operation: config.DeployOperation},
 	)
-	if err := os.MkdirAll(deployment.InstallationDir(), 0o700); err != nil {
-		t.Fatalf("create installation dir failed: %v", err)
-	}
-	writeTestFile(t, deployment.InstallManifestPath(), `
-name: Test Installation
-description: test installation
-install: []
-`)
 	stderr := "Error: rootlessport listen tcp 127.0.0.1:28563: bind: address already in use"
-	backend := unavailablePortBackend{err: &localports.UnavailableError{
+	lifecycle := newFailingLocalLifecycle(t, deployment, state, &localports.UnavailableError{
 		Service: "db",
 		Port:    28563,
 		Cause: &localinstall.CommandError{
 			Stderr: stderr, Err: errors.New("exit status 126"),
 		},
-	}}
+	})
 	logCapture := &logCaptureHandler{}
 	originalLogger := slog.Default()
 	slog.SetDefault(slog.New(logCapture))
 	defer slog.SetDefault(originalLogger)
 
 	// When
-	_ = runDeployBackend(
-		context.Background(), context.Background(), state, deployment, backend, io.Discard,
-		DeployOptions{},
+	_ = runDeployLifecycle(
+		testResolverContext(t), state, deployment, lifecycle, io.Discard, DeployOptions{},
 	)
 
 	// Then

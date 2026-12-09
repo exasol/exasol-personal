@@ -4,23 +4,15 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"os"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/deploy"
-	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/spf13/cobra"
 )
 
-const (
-	minPresetArgs = 1
-	maxPresetArgs = 2
-
-	infrastructurePresetArgIndex = 0
-	installationPresetArgIndex   = 1
-)
+const minPresetArgs = 1
 
 var initCmdShortDesc = `Initialize a new deployment directory`
 
@@ -39,8 +31,8 @@ var deploymentDirectoryResolutionHelp = fmt.Sprintf(`
 const (
 	presetArgumentsHelp = `
 	Preset arguments:
-	  - The first argument selects the infrastructure preset (required).
-	  - The optional second argument selects the installation preset.
+	  Each argument selects a preset; the deployment runs them in the order given.
+	  A single preset adds the presets it names as defaults.
 
 	Each argument can be either an embedded preset name (e.g. "aws") or a preset directory path.
 	To force path selection, pass a path-like value such as "./my-preset" or "/abs/path/to/preset".
@@ -53,7 +45,7 @@ const (
 // initCmdBaseDesc is the part of the long description that preset-specific help keeps.
 var initCmdBaseDesc = initCmdShortDesc + `
 
-	Extracts the specified infrastructure and installation presets into the deployment directory.
+	Copies the specified presets and their dependencies into the deployment directory.
 	For an already initialized deployment with the same presets, supplied configuration
 	flags update only the selected parameters. Omitted parameters keep their values.
 	To switch presets, run exasol destroy --remove first, or exasol remove if the
@@ -63,14 +55,13 @@ var initCmdBaseDesc = initCmdShortDesc + `
 var initCmdLongDesc = presetCommandLongDesc(initCmdBaseDesc, presetArgumentsHelp)
 
 var initCmd = &cobra.Command{
-	Use:   "init <infra preset name-or-path> [install preset name-or-path]",
+	Use:   "init <preset name-or-path>...",
 	Short: initCmdShortDesc,
 	Long:  initCmdLongDesc,
-	Example: "  exasol init " + presets.DefaultInfrastructure + "\n" +
-		"  exasol init " + presets.DefaultInfrastructure + " " +
-		presets.DefaultInstallation + "\n" +
+	Example: "  exasol init local\n" +
+		"  exasol init aws ubuntu\n" +
 		"  exasol init ./my-infra-preset ./my-install-preset",
-	Args:    cobra.RangeArgs(minPresetArgs, maxPresetArgs),
+	Args:    cobra.MinimumNArgs(minPresetArgs),
 	GroupID: rootCmdGroupEssential,
 }
 
@@ -95,40 +86,17 @@ func init() {
 		if err != nil {
 			return err
 		}
-		infraVars := collectInfrastructureVariableOverrides(cmd)
-		installVars := collectInstallationVariableOverrides(cmd)
-		infraPreset, err := resolvePresetRef(
-			cmd.Context(),
-			args[0],
-			presets.PresetTypeInfrastructure,
-		)
-		if err != nil {
-			return err
-		}
-		installPreset, err := resolveInstallationPresetRef(cmd.Context(), args, 1, infraPreset)
+		variables := collectVariableValues(cmd)
+		selected, err := resolvePresetRefs(cmd.Context(), args)
 		if err != nil {
 			return err
 		}
 
 		if wasInitialized {
-			return runInitForInitializedDeployment(
-				cmd,
-				deployment,
-				infraPreset,
-				installPreset,
-				infraVars,
-				installVars,
-			)
+			return runInitForInitializedDeployment(cmd, deployment, selected, variables)
 		}
 
-		return runInitForFreshDeployment(
-			cmd,
-			deployment,
-			infraPreset,
-			installPreset,
-			infraVars,
-			installVars,
-		)
+		return runInitForFreshDeployment(cmd, deployment, selected, variables)
 	}
 
 	registerInitFlags(initCmd, commonFlags)
@@ -139,23 +107,18 @@ func init() {
 func runInitForInitializedDeployment(
 	cmd *cobra.Command,
 	deployment config.DeploymentDir,
-	infraPreset deploy.PresetRef,
-	installPreset deploy.PresetRef,
-	infraVars map[string]string,
-	installVars map[string]string,
+	selected []deploy.PresetRef,
+	variables map[string]string,
 ) error {
-	if err := ensureRequestedPresetsMatchInitializedDeployment(
-		cmd.Context(),
-		deployment,
-		infraPreset,
-		installPreset,
+	if err := deploy.EnsureDeploymentPresetIdentityMatches(
+		cmd.Context(), deployment, selected,
 	); err != nil {
 		return err
 	}
 	if err := setupDeploymentLogSession(cmd, deployment); err != nil {
 		return err
 	}
-	values, changed, err := applyConfigurationPatchIfProvided(cmd, infraVars, installVars)
+	values, changed, err := applyConfigurationPatchIfProvided(cmd, variables)
 	if err != nil {
 		return err
 	}
@@ -176,21 +139,17 @@ func runInitForInitializedDeployment(
 func runInitForFreshDeployment(
 	cmd *cobra.Command,
 	deployment config.DeploymentDir,
-	infraPreset deploy.PresetRef,
-	installPreset deploy.PresetRef,
-	infraVars map[string]string,
-	installVars map[string]string,
+	selected []deploy.PresetRef,
+	variables map[string]string,
 ) error {
 	err := deploy.InitDeployment(
 		cmd.Context(),
 		deployment,
 		deploy.InitOptions{
-			InfrastructurePreset: infraPreset,
-			InstallationPreset:   installPreset,
-			InfraVars:            infraVars,
-			InstallVars:          installVars,
-			VersionCheckEnabled:  !commonFlags.NoLauncherVersionCheck,
-			CurrentVersion:       CurrentLauncherVersion,
+			Presets:             selected,
+			Variables:           variables,
+			VersionCheckEnabled: !commonFlags.NoLauncherVersionCheck,
+			CurrentVersion:      CurrentLauncherVersion,
 		},
 	)
 	if err != nil {
@@ -202,22 +161,4 @@ func runInitForFreshDeployment(
 	addTerminalNotice(deploy.EulaNoticeText)
 
 	return nil
-}
-
-func ensureRequestedPresetsMatchInitializedDeployment(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	infraPreset deploy.PresetRef,
-	installPreset deploy.PresetRef,
-) error {
-	if err := deploy.ValidatePresetSelection(ctx, infraPreset, installPreset); err != nil {
-		return err
-	}
-
-	return deploy.EnsureDeploymentPresetIdentityMatches(
-		ctx,
-		deployment,
-		infraPreset,
-		installPreset,
-	)
 }

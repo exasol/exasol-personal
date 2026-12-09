@@ -10,7 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from .helpers import record_running_local_deployment, run_command
+from .helpers import (
+    record_running_local_deployment,
+    run_command,
+)
 
 pytestmark = [
     pytest.mark.openspec("docker-host-runtime"),
@@ -54,9 +57,7 @@ def _configured_engine(exasol_path: str, deployment_dir: Path) -> str:
             str(deployment_dir),
         ]
     )
-    return str(
-        json.loads(result.stdout)["infrastructure"]["options"]["container-engine"]
-    )
+    return str(json.loads(result.stdout)["presets"][0]["options"]["container-engine"])
 
 
 def _config_set(

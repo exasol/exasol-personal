@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/exasol/exasol-personal/internal/presets"
 )
 
 type ConnectionEndpoint struct {
@@ -41,15 +43,24 @@ func deploymentAllowsAllNodes(deployment DeploymentDir, backend string) (bool, e
 	if backend == "local" {
 		return false, nil
 	}
-	manifest, err := ReadInstallManifest(deployment)
-	if errors.Is(err, ErrMissingInstallManifest) {
+	state, err := ReadExasolPersonalState(deployment)
+	if errors.Is(err, ErrMissingConfigFile) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("failed to read connection eligibility: %w", err)
 	}
+	for _, preset := range state.Presets {
+		manifest, err := presets.ReadManifest(deployment.PresetDir(preset.Name))
+		if err != nil {
+			return false, fmt.Errorf("failed to read connection eligibility: %w", err)
+		}
+		if manifest.DatabaseConnection.AllowAllNodes {
+			return true, nil
+		}
+	}
 
-	return manifest.DatabaseConnection.AllowAllNodes, nil
+	return false, nil
 }
 
 func (info *DeploymentInfo) connectionEndpoints(allowAllNodes bool) []ConnectionEndpoint {

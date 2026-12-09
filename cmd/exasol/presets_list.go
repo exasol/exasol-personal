@@ -13,36 +13,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var presetsListFlags = struct {
-	TypeFilter string
-}{}
-
 const embeddedPresetAppendixPartCount = 1
-
-func filterPresetCatalog(ctx context.Context, typeFilter string) (PresetCatalog, error) {
-	filter := normalizePresetTypeFilter(typeFilter)
-	cat := GetPresetCatalog(ctx)
-	filtered := PresetCatalog{}
-
-	if filter != "" {
-		if _, ok := findPresetTypeHandler(filter); !ok {
-			return PresetCatalog{}, fmt.Errorf(
-				"invalid preset type %q (expected one of: %s)",
-				typeFilter,
-				allowedPresetTypes(),
-			)
-		}
-	}
-
-	for _, h := range presetTypeHandlers {
-		if filter != "" && filter != h.Type {
-			continue
-		}
-		h.SetOnCatalog(&filtered, h.GetFromCatalog(cat))
-	}
-
-	return filtered, nil
-}
 
 func renderPresetListJSON(writer io.Writer, catalog PresetCatalog) error {
 	enc := json.NewEncoder(writer)
@@ -91,66 +62,12 @@ func renderPresetSection(writer io.Writer, header string, presetsList []Preset) 
 	return nil
 }
 
-func renderPresetListText(
-	ctx context.Context, writer io.Writer, typeFilter string, catalog PresetCatalog,
-) error {
-	filter := normalizePresetTypeFilter(typeFilter)
-	if err := validateRenderPresetTypeFilter(filter, typeFilter); err != nil {
+func renderPresetListText(ctx context.Context, writer io.Writer, catalog PresetCatalog) error {
+	if err := renderPresetSection(writer, "Presets:", catalog.Presets); err != nil {
 		return err
 	}
 
-	wroteAny, err := writeFilteredPresetSections(writer, filter, catalog)
-	if err != nil {
-		return err
-	}
-
-	if filter != "" {
-		return nil
-	}
-
-	return writePresetAppendix(ctx, writer, wroteAny)
-}
-
-func validateRenderPresetTypeFilter(filter, typeFilter string) error {
-	if filter == "" {
-		return nil
-	}
-	if _, ok := findPresetTypeHandler(filter); !ok {
-		return fmt.Errorf(
-			"invalid preset type %q (expected one of: %s)",
-			typeFilter,
-			allowedPresetTypes(),
-		)
-	}
-
-	return nil
-}
-
-// writeFilteredPresetSections writes one section per preset type handler that
-// matches filter (all of them when filter is empty), separated by blank
-// lines. It reports whether any section was written.
-func writeFilteredPresetSections(
-	writer io.Writer, filter string, catalog PresetCatalog,
-) (bool, error) {
-	wroteAny := false
-
-	for _, handler := range presetTypeHandlers {
-		if filter != "" && filter != handler.Type {
-			continue
-		}
-		if wroteAny {
-			if _, err := fmt.Fprintln(writer); err != nil {
-				return wroteAny, err
-			}
-		}
-		section := handler.GetFromCatalog(catalog)
-		if err := renderPresetSection(writer, handler.Header, section); err != nil {
-			return wroteAny, err
-		}
-		wroteAny = true
-	}
-
-	return wroteAny, nil
+	return writePresetAppendix(ctx, writer, true)
 }
 
 //nolint:revive // wroteAny reflects prior output state, not internal control coupling.
@@ -192,29 +109,20 @@ Use the '--json' option to print the output in JSON format.
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		cmd.SilenceUsage = true
 
-		catalog, err := filterPresetCatalog(cmd.Context(), presetsListFlags.TypeFilter)
-		if err != nil {
-			return err
-		}
+		catalog := GetPresetCatalog(cmd.Context())
 
 		if commonFlags.OutputJson {
 			return addJSONTerminalOutput(catalog)
 		}
 
 		return addRenderedTerminalOutput(func(writer io.Writer) error {
-			return renderPresetListText(cmd.Context(), writer, presetsListFlags.TypeFilter, catalog)
+			return renderPresetListText(cmd.Context(), writer, catalog)
 		})
 	},
 }
 
 func registerPresetsListCmd(parent *cobra.Command) {
 	parent.AddCommand(presetsListCmd)
-
-	presetsListCmd.Flags().StringVarP(
-		&presetsListFlags.TypeFilter,
-		"type", "t", "",
-		"Filter by preset type: infrastructure, installation",
-	)
 
 	registerOutputFlags(presetsListCmd, commonFlags)
 }

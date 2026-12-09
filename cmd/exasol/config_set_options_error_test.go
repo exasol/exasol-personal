@@ -12,29 +12,13 @@ import (
 	"testing"
 )
 
-const localInfrastructureManifestForConfigSet = `name: Exasol Local on macOS
-description: Exasol Local deployment using the macOS Apple Silicon VM runner.
-backend: local
-
-local:
-  cpuCount: 2
-  dataSizeGB: 100
-`
-
-func writeInitializedLocalDeployment(t *testing.T) string {
-	t.Helper()
-
-	return writeInitializedDeployment(t, localInfrastructureManifestForConfigSet)
-}
-
 // A non-help `config set` against a directory that is not an initialized deployment must
 // fail with a clear error that names the directory, instead of silently registering no
 // flags (which would later surface as a misleading "unknown flag" parse error). SPOT-31462.
 func TestConfigSetClearErrorWhenDeploymentNotInitialized(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "not-a-deployment")
 
-	err := prepareConfigSetInfrastructureVariableFlags(
-		testResolverContext(t),
+	err := prepareConfigSetVariableFlags(
 		[]string{"config", "set", "--ports", "db:8000", "--deployment-dir", dir},
 	)
 	if err == nil {
@@ -51,7 +35,7 @@ func TestConfigSetClearErrorWhenDeploymentNotInitialized(t *testing.T) {
 		}
 	}
 	// It must not leak internal implementation detail such as manifest file names.
-	if strings.Contains(err.Error(), "infrastructure.yaml") {
+	if strings.Contains(err.Error(), "preset.yaml") {
 		t.Errorf("error should not expose internal manifest details, got: %v", err)
 	}
 }
@@ -61,25 +45,22 @@ func TestConfigSetClearErrorWhenDeploymentNotInitialized(t *testing.T) {
 func TestConfigSetHelpRendersWithoutResolvableDeployment(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "not-a-deployment")
 
-	if err := prepareConfigSetInfrastructureVariableFlags(
-		testResolverContext(t),
+	if err := prepareConfigSetVariableFlags(
 		[]string{"config", "set", "--help", "--deployment-dir", dir},
 	); err != nil {
 		t.Fatalf("expected help to render (nil error), got: %v", err)
 	}
 }
 
-// A destroyed (i.e. initialized) local deployment must still resolve its infrastructure
+// A destroyed (i.e. initialized) local deployment must still resolve its preset
 // options for `config set`, so pre-registration succeeds and registers the option flags.
 func TestConfigSetRegistersOptionsForInitializedLocalDeployment(t *testing.T) {
-	originalFlagMap := infraFlagToVarName
-	infraFlagToVarName = map[string]string{}
-	t.Cleanup(func() { infraFlagToVarName = originalFlagMap })
+	originalFlags := variableFlags[configSetCmd]
+	t.Cleanup(func() { variableFlags[configSetCmd] = originalFlags })
 
 	dir := writeInitializedLocalDeployment(t)
 
-	if err := prepareConfigSetInfrastructureVariableFlags(
-		testResolverContext(t),
+	if err := prepareConfigSetVariableFlags(
 		[]string{"config", "set", "--ports", "db:8000", "--deployment-dir", dir},
 	); err != nil {
 		t.Fatalf("unexpected error resolving options for initialized deployment: %v", err)

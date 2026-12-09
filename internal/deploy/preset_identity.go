@@ -9,10 +9,11 @@ import (
 	"log/slog"
 	slashpath "path"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/exasol/exasol-personal/internal/resource"
 )
 
@@ -81,169 +82,77 @@ func presetIdentityDisplay(identity string) string {
 	return identity
 }
 
-// EnsureDeploymentPresetIdentityMatches verifies the requested presets match
-// the presets the deployment directory was initialized with. For deployments
-// initialized by older launcher versions without persisted identity, it
-// backfills the identity from extracted manifests and persists the result.
+// EnsureDeploymentPresetIdentityMatches verifies the requested presets, with
+// the defaults a single preset adds, match the presets the deployment
+// directory was initialized with.
 func EnsureDeploymentPresetIdentityMatches(
 	ctx context.Context,
 	deployment config.DeploymentDir,
-	infrastructurePreset PresetRef,
-	installationPreset PresetRef,
+	requested []PresetRef,
 ) error {
 	state, err := config.ReadExasolPersonalState(deployment)
 	if err != nil {
 		return err
 	}
-	existing, backfilled, err := resolvePresetIdentity(ctx, state, deployment)
+	composed, err := ComposePresets(ctx, requested)
 	if err != nil {
 		return err
 	}
-	if backfilled {
-		if err := config.WriteExasolPersonalState(state, deployment); err != nil {
-			return err
+	var requestedIdentities []string
+	for _, preset := range composed {
+		if preset.Identity != "" {
+			requestedIdentities = append(requestedIdentities, preset.Identity)
 		}
 	}
-
-	requested := presetIdentityPair{
-		infrastructure: presetIdentityOf(infrastructurePreset),
-		installation:   presetIdentityOf(installationPreset),
-	}
-	if existing == requested {
+	existing := selectedPresetIdentities(state)
+	if slices.Equal(existing, requestedIdentities) {
 		slog.Info("deployment directory is already initialized with the requested presets")
 
 		return nil
 	}
 
 	return fmt.Errorf(
-		"%w: existing infrastructure %q, installation %q; "+
-			"requested infrastructure %q, installation %q.\n"+
+		"%w: existing presets %s; requested presets %s.\n"+
 			"Run `exasol destroy --remove` before initializing different presets, "+
 			"or run `exasol remove` if the deployment resources are already gone",
 		ErrDeploymentPresetMismatch,
-		presetIdentityDisplay(existing.infrastructure),
-		presetIdentityDisplay(existing.installation),
-		presetIdentityDisplay(requested.infrastructure),
-		presetIdentityDisplay(requested.installation),
+		displayIdentities(existing),
+		displayIdentities(requestedIdentities),
 	)
 }
 
-// presetIdentityPair groups the persisted preset identity strings for a
-// deployment so they can be returned and compared as a unit.
-type presetIdentityPair struct {
-	infrastructure string
-	installation   string
-}
-
-// PresetIdentityDisplay holds display-ready preset names for a deployment.
-type PresetIdentityDisplay struct {
-	Infrastructure string
-	Installation   string
-}
-
-// ResolveDeploymentPresetIdentity returns the display-ready infrastructure and
-// installation preset names for an initialized deployment, deriving them from
-// extracted manifests when the persisted state predates preset-identity
-// tracking. Unlike EnsureDeploymentPresetIdentityMatches, it never writes to
-// the deployment's state file: callers that only need to display the preset
-// identity (such as `exasol deployments list`) must not carry a hidden write
-// side effect.
-func ResolveDeploymentPresetIdentity(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-) (PresetIdentityDisplay, error) {
-	state, err := config.ReadExasolPersonalState(deployment)
-	if err != nil {
-		return PresetIdentityDisplay{}, err
-	}
-
-	pair, _, err := resolvePresetIdentity(ctx, state, deployment)
-	if err != nil {
-		return PresetIdentityDisplay{}, err
-	}
-
-	return PresetIdentityDisplay{
-		Infrastructure: presetIdentityDisplay(pair.infrastructure),
-		Installation:   presetIdentityDisplay(pair.installation),
-	}, nil
-}
-
-// resolvePresetIdentity returns the persisted preset identity pair. For
-// deployments initialized by older launcher versions that lack the identity
-// fields, it derives one from extracted manifests instead, and reports that
-// via the second return value so the caller can decide whether to persist it.
-// resolvePresetIdentity itself never writes to the deployment's state file.
-func resolvePresetIdentity(
-	ctx context.Context,
-	state *config.ExasolPersonalState,
-	deployment config.DeploymentDir,
-) (presetIdentityPair, bool, error) {
-	if state.InfrastructurePresetIdentity != "" && state.InstallationPresetIdentity != "" {
-		return presetIdentityPair{
-			infrastructure: state.InfrastructurePresetIdentity,
-			installation:   state.InstallationPresetIdentity,
-		}, false, nil
-	}
-
-	infraManifest, err := config.ReadInfrastructureManifest(deployment)
-	if err != nil {
-		return presetIdentityPair{}, false, fmt.Errorf("backfill preset identity: %w", err)
-	}
-	installManifest, err := config.ReadInstallManifest(deployment)
-	if err != nil {
-		return presetIdentityPair{}, false, fmt.Errorf("backfill preset identity: %w", err)
-	}
-
-	pair := presetIdentityPair{
-		infrastructure: backfilledEmbeddedIdentity(
-			infraManifest.Name,
-			presets.ListEmbeddedPresets(ctx, presets.Infrastructure),
-			func(name string) (string, error) {
-				m, err := presets.ReadInfrastructureManifest(ctx, name)
-				if err != nil {
-					return "", err
-				}
-
-				return m.Name, nil
-			},
-		),
-		installation: backfilledEmbeddedIdentity(
-			installManifest.Name,
-			presets.ListEmbeddedPresets(ctx, presets.Installation),
-			func(name string) (string, error) {
-				m, err := presets.ReadInstallManifest(ctx, name)
-				if err != nil {
-					return "", err
-				}
-
-				return m.Name, nil
-			},
-		),
-	}
-
-	state.InfrastructurePresetIdentity = pair.infrastructure
-	state.InstallationPresetIdentity = pair.installation
-
-	return pair, true, nil
-}
-
-// backfilledEmbeddedIdentity matches a manifest's display name to an embedded
-// preset name. If no embedded preset matches (for example because the original
-// deployment used a path preset whose original path was not persisted), it
-// records the display name itself. Any future request will then fail to match
-// and produce the standard mismatch error guiding the user to destroy --remove.
-func backfilledEmbeddedIdentity(
-	manifestName string,
-	embeddedNames []string,
-	readDisplayName func(string) (string, error),
-) string {
-	want := strings.TrimSpace(manifestName)
-	for _, name := range embeddedNames {
-		display, err := readDisplayName(name)
-		if err == nil && strings.TrimSpace(display) == want {
-			return presetIdentityOf(PresetRef{Name: name})
+func selectedPresetIdentities(state *config.ExasolPersonalState) []string {
+	var identities []string
+	for _, preset := range state.Presets {
+		if preset.Identity != "" {
+			identities = append(identities, preset.Identity)
 		}
 	}
 
-	return presetIdentityOf(PresetRef{Name: manifestName})
+	return identities
+}
+
+func displayIdentities(identities []string) string {
+	quoted := make([]string, len(identities))
+	for index, identity := range identities {
+		quoted[index] = strconv.Quote(presetIdentityDisplay(identity))
+	}
+
+	return strings.Join(quoted, ", ")
+}
+
+// ResolveDeploymentPresetIdentity returns the display-ready names of the
+// selected presets of an initialized deployment, in run order.
+func ResolveDeploymentPresetIdentity(deployment config.DeploymentDir) ([]string, error) {
+	state, err := config.ReadExasolPersonalState(deployment)
+	if err != nil {
+		return nil, err
+	}
+	identities := selectedPresetIdentities(state)
+	names := make([]string, len(identities))
+	for index, identity := range identities {
+		names[index] = presetIdentityDisplay(identity)
+	}
+
+	return names, nil
 }

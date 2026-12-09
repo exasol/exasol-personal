@@ -386,10 +386,10 @@ tasks:
       - '{{.TASK_EXE}} -d {{.CLEANUP_DIR}} lint-golang-fix'
 
   lint-terraform:
-    desc: Run tflint for Terraform files within assets/infrastructure
+    desc: Run tflint for Terraform files within assets/presets
     cmds:
       - '{{.DEV_TOOL}} tflint --init'
-      - '{{.DEV_TOOL}} tflint --recursive --format=default --chdir=./assets/infrastructure'
+      - '{{.DEV_TOOL}} tflint --recursive --format=default --chdir=./assets/presets'
 
   lint-licenses:
     desc: Run addlicense on check mode for all source files
@@ -437,7 +437,7 @@ tasks:
   fmt-terraform:
     desc: Format Terraform code with OpenTofu
     cmds:
-      - go run -tags=containers_image_openpgp ./tools/tofu/main.go fmt -recursive assets/infrastructure
+      - go run -tags=containers_image_openpgp ./tools/tofu/main.go fmt -recursive assets/presets
 
   fmt:
     desc: Format code

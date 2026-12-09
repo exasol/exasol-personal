@@ -34,26 +34,21 @@ STOP_TIMEOUT_SECONDS: Final = 60
 HEARTBEAT_QUIET_SECONDS: Final = 2.0
 LAUNCHER_STATE_FILE: Final = ".exasolLauncherState.json"
 
-INFRASTRUCTURE_MANIFEST: Final = """\
+PRESET_NAME: Final = "endless-operation"
+
+PRESET_MANIFEST: Final = """\
 name: Endless local operation
 description: Keeps one OpenTofu operation running until interrupted. Local only.
-backend: tofu
 
-compatibility:
-  provides:
-    - endless-operation
-
-tofu:
-  variablesFile: variables_public.tf
-  varsOutputFile: vars.tfvars
+variables:
+  endless_operation:
+    description: "The OpenTofu operation that runs until interrupted: create or destroy"
+    type: string
+    default: create
 """
 
-INFRASTRUCTURE_VARIABLES: Final = """\
-variable "endless_operation" {
-  description = "The OpenTofu operation that runs until interrupted: create or destroy"
-  type        = string
-  default     = "create"
-}
+PRESET_SCRIPT: Final = """\
+load("@launcher//tofu.star", "deploy", "destroy")
 """
 
 # The endless operation keeps touching a heartbeat file until OpenTofu stops
@@ -76,8 +71,8 @@ resource "terraform_data" "endless" {
 
   provisioner "local-exec" {
     command = <<-EOT
-      echo '${local.deployment_info}' > ../deployment.json
-      echo '${local.secrets}' > ../secrets.json
+      echo '${local.deployment_info}' > ../../deployment.json
+      echo '${local.secrets}' > ../../secrets.json
       [ "${self.input.operation}" != create ] || ${self.input.heartbeat}
     EOT
   }
@@ -89,43 +84,28 @@ resource "terraform_data" "endless" {
 }
 """
 
-INSTALLATION_MANIFEST: Final = """\
-name: No installation
-description: Installs nothing.
-
-compatibility:
-  requires:
-    - endless-operation
-
-install: []
-"""
-
 # The OpenTofu operation that runs during each launcher command
 TOFU_OPERATION: Final = {"deploy": "create", "destroy": "destroy"}
 
 
-def _write_presets(tmp_path: Path) -> tuple[Path, Path]:
-    infrastructure = tmp_path / "infrastructure-preset"
-    infrastructure.mkdir()
-    (infrastructure / "infrastructure.yaml").write_text(INFRASTRUCTURE_MANIFEST)
-    (infrastructure / "variables_public.tf").write_text(INFRASTRUCTURE_VARIABLES)
-    (infrastructure / "main.tf").write_text(INFRASTRUCTURE_MAIN)
-    installation = tmp_path / "installation-preset"
-    installation.mkdir()
-    (installation / "installation.yaml").write_text(INSTALLATION_MANIFEST)
-    return infrastructure, installation
+def _write_preset(tmp_path: Path) -> Path:
+    preset = tmp_path / PRESET_NAME
+    preset.mkdir()
+    (preset / "preset.yaml").write_text(PRESET_MANIFEST)
+    (preset / "preset.star").write_text(PRESET_SCRIPT)
+    (preset / "main.tf").write_text(INFRASTRUCTURE_MAIN)
+    return preset
 
 
 def _deployment_ready_for(exasol_path: str, tmp_path: Path, operation: str) -> Path:
     """Return a deployment on which `operation` keeps OpenTofu running."""
-    infrastructure, installation = _write_presets(tmp_path)
+    preset = _write_preset(tmp_path)
     deployment_dir = tmp_path / "deployment"
     run_command(
         [
             exasol_path,
             "init",
-            str(infrastructure),
-            str(installation),
+            str(preset),
             "--deployment-dir",
             str(deployment_dir),
             "--auto-approve",
@@ -209,7 +189,7 @@ def test_interrupted_operation_stops_opentofu_and_is_recorded(
     """
     # Given: a deploy or destroy whose OpenTofu operation is running
     deployment_dir = _deployment_ready_for(exasol_path, tmp_path, operation)
-    heartbeat = deployment_dir / "infrastructure" / "heartbeat"
+    heartbeat = deployment_dir / "presets" / PRESET_NAME / "heartbeat"
     process = subprocess.Popen(
         [
             exasol_path,

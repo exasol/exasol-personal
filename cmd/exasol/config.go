@@ -64,13 +64,9 @@ var configSetCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		cmd.SilenceUsage = true
-		infraVars := collectInfrastructureVariableOverrides(cmd)
-		installVars := collectInstallationVariableOverrides(cmd)
-
 		values, err := deploy.SetDeploymentConfiguration(
 			cmd.Context(),
-			infraVars,
-			installVars,
+			collectVariableValues(cmd),
 			commonFlags.Deployment(),
 		)
 		if err != nil {
@@ -129,10 +125,12 @@ func printConfigurationJSON(configuration deploy.DeploymentConfiguration) error 
 }
 
 func configurationJSON(configuration deploy.DeploymentConfiguration) map[string]any {
-	return map[string]any{
-		deploy.ConfigScopeInfrastructure: configurationSectionJSON(configuration.Infrastructure),
-		deploy.ConfigScopeInstallation:   configurationSectionJSON(configuration.Installation),
+	sections := make([]map[string]any, 0, len(configuration.Presets))
+	for _, section := range configuration.Presets {
+		sections = append(sections, configurationSectionJSON(section))
 	}
+
+	return map[string]any{"presets": sections}
 }
 
 func configurationSectionJSON(section deploy.DeploymentConfigurationSection) map[string]any {
@@ -143,7 +141,7 @@ func configurationSectionJSON(section deploy.DeploymentConfigurationSection) map
 }
 
 func presetIdentityJSON(identity deploy.PresetIdentityInfo) map[string]string {
-	result := map[string]string{}
+	result := map[string]string{"preset": identity.Preset}
 	if strings.TrimSpace(identity.Selector) != "" {
 		result["selector"] = identity.Selector
 	}
@@ -195,25 +193,15 @@ func configurationGuidance(applyCommand string) string {
 }
 
 func formatConfigurationValues(configuration deploy.DeploymentConfiguration) string {
-	if len(configuration.Infrastructure.Options) == 0 &&
-		len(configuration.Installation.Options) == 0 &&
-		strings.TrimSpace(configuration.Infrastructure.Identity.Selector) == "" &&
-		strings.TrimSpace(configuration.Installation.Identity.Selector) == "" {
+	if len(configuration.Presets) == 0 {
 		return "Active configuration:\n  (no configurable options)\n"
 	}
 
 	var builder strings.Builder
 	_, _ = builder.WriteString("Active configuration:\n")
-	writeConfigurationSection(
-		&builder,
-		"Infrastructure",
-		configuration.Infrastructure,
-	)
-	writeConfigurationSection(
-		&builder,
-		"Installation",
-		configuration.Installation,
-	)
+	for _, section := range configuration.Presets {
+		writeConfigurationSection(&builder, "Preset "+section.Identity.Preset, section)
+	}
 
 	return builder.String()
 }
@@ -283,26 +271,16 @@ func formatConfigurationScalar(value any) string {
 	}
 }
 
-func hasConfigurationVariableOverrides(
-	infraVars, installVars map[string]string,
-) bool {
-	return len(infraVars) > 0 || len(installVars) > 0
-}
-
 func applyConfigurationPatchIfProvided(
 	cmd *cobra.Command,
-	infraVars map[string]string,
-	installVars map[string]string,
+	values map[string]string,
 ) (deploy.DeploymentConfiguration, bool, error) {
-	if !hasConfigurationVariableOverrides(infraVars, installVars) {
+	if len(values) == 0 {
 		return deploy.DeploymentConfiguration{}, false, nil
 	}
 
 	configuration, err := deploy.SetDeploymentConfiguration(
-		cmd.Context(),
-		infraVars,
-		installVars,
-		commonFlags.Deployment(),
+		cmd.Context(), values, commonFlags.Deployment(),
 	)
 	if err != nil {
 		return deploy.DeploymentConfiguration{}, false, fmt.Errorf("configuration failed: %w", err)

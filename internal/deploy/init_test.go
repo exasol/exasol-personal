@@ -6,51 +6,60 @@ package deploy
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/tofu"
-	"github.com/hashicorp/hcl/v2/hclparse"
-	"github.com/zclconf/go-cty/cty"
 )
 
-func TestInitDeployment_CreatesTfVarsWhenTofuConfigured(t *testing.T) {
+func TestInitDeployment_CopiesSelectedPresetsAndPersistsVariables(t *testing.T) {
 	t.Parallel()
 
-	// Given a deployment directory
-	deploymentDir := t.TempDir()
-	deployment := config.NewDeploymentDir(deploymentDir)
+	// Given
+	deployment := config.NewDeploymentDir(t.TempDir())
 
-	// When the deployment is intialized
+	// When
 	err := InitDeployment(
 		testResolverContext(t),
 		deployment,
 		InitOptions{
-			InfrastructurePreset: PresetRef{Name: presets.DefaultInfrastructure},
-			InstallationPreset:   PresetRef{Name: presets.DefaultInstallation},
-			InfraVars:            map[string]string{"cluster_size": "2"},
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "0.0.0",
+			Presets:        []PresetRef{{Name: "aws"}},
+			Variables:      map[string]string{"cluster-size": "2"},
+			CurrentVersion: "0.0.0",
 		},
 	)
+	// Then
 	if err != nil {
 		t.Fatalf("InitDeployment failed: %v", err)
 	}
-
-	assertInitializedDeploymentState(t, deployment, "0.0.0")
-	assertTfVarsFile(t, deployment)
+	state := assertInitializedDeploymentState(t, deployment, "0.0.0")
+	if want := []config.DeploymentPreset{
+		{Name: "aws", Identity: "name:aws"},
+		{Name: "ubuntu", Identity: "name:ubuntu"},
+	}; !reflect.DeepEqual(state.Presets, want) {
+		t.Fatalf("expected presets %#v, got %#v", want, state.Presets)
+	}
+	if got := state.Variables["aws"]["cluster_size"]; got != "2" {
+		t.Fatalf("expected cluster_size to be persisted as 2, got %q", got)
+	}
+	for _, preset := range state.Presets {
+		manifestPath := filepath.Join(deployment.PresetDir(preset.Name), presets.ManifestFilename)
+		if _, err := os.Stat(manifestPath); err != nil {
+			t.Fatalf("expected a copy of preset %q, got %v", preset.Name, err)
+		}
+	}
 	assertInstallationVariablesFile(t, deployment)
 }
 
 // assertInitializedDeploymentState asserts that the persisted workflow state,
-// preset identities, and version marker reflect a freshly initialized deployment.
+// identities, and version marker reflect a freshly initialized deployment.
 func assertInitializedDeploymentState(
 	t *testing.T,
 	deployment config.DeploymentDir,
 	wantVersion string,
-) {
+) *config.ExasolPersonalState {
 	t.Helper()
 
 	state, err := config.ReadExasolPersonalState(deployment)
@@ -70,18 +79,6 @@ func assertInitializedDeploymentState(
 	if strings.TrimSpace(state.ClusterIdentity) == "" {
 		t.Fatal("expected clusterIdentity to be persisted, got empty")
 	}
-	if state.InfrastructurePresetIdentity != "name:"+presets.DefaultInfrastructure {
-		t.Fatalf(
-			"expected infrastructure preset identity to be persisted, got %q",
-			state.InfrastructurePresetIdentity,
-		)
-	}
-	if state.InstallationPresetIdentity != "name:"+presets.DefaultInstallation {
-		t.Fatalf(
-			"expected installation preset identity to be persisted, got %q",
-			state.InstallationPresetIdentity,
-		)
-	}
 	if ver, ok, err := config.ReadDeploymentVersionMarker(deployment); err != nil {
 		t.Fatalf("expected deployment version marker to be readable, got error: %v", err)
 	} else if !ok {
@@ -97,89 +94,28 @@ func assertInitializedDeploymentState(
 	if _, ok := workflowState.(*config.WorkflowStateInitialized); !ok {
 		t.Fatalf("expected Initialized workflow state, got %T", workflowState)
 	}
+
+	return state
 }
 
-// assertTfVarsFile asserts that the tfvars file exists at the manifest-defined
-// default path and contains the expected cluster and preset directory values.
-func assertTfVarsFile(t *testing.T, deployment config.DeploymentDir) {
-	t.Helper()
-
-	tfvarsPath := filepath.Join(deployment.InfrastructureDir(), tofu.DefaultVarsOutput)
-	data, err := os.ReadFile(tfvarsPath)
-	if err != nil {
-		t.Fatalf("expected %s to exist, got read error: %v", tfvarsPath, err)
-	}
-	content := string(data)
-
-	if !strings.Contains(content, "cluster_size") {
-		t.Fatalf("expected tfvars to contain cluster_size, got: %s", content)
-	}
-
-	if !strings.Contains(content, "installation_preset_dir") {
-		t.Fatalf("expected tfvars to contain installation_preset_dir, got: %s", content)
-	}
-
-	parsedVars, err := parseTFVarsFile(data, tfvarsPath)
-	if err != nil {
-		t.Fatalf("expected tfvars to be parseable, got error: %v", err)
-	}
-	artifactDir, ok := parsedVars["infrastructure_artifact_dir"]
-	if !ok {
-		t.Fatalf("expected tfvars to contain infrastructure_artifact_dir, got: %s", content)
-	}
-	if artifactDir != deployment.RelativeInfrastructureArtifactDir() {
-		t.Fatalf(
-			"expected infrastructure_artifact_dir to be %q, got %q",
-			deployment.RelativeInfrastructureArtifactDir(),
-			artifactDir,
-		)
-	}
-	if filepath.IsAbs(artifactDir) {
-		t.Fatalf("expected infrastructure_artifact_dir to stay relative, got %q", artifactDir)
-	}
-	installDir, ok := parsedVars["installation_preset_dir"]
-	if !ok {
-		t.Fatalf("expected tfvars to contain installation_preset_dir value, got: %s", content)
-	}
-	if installDir != deployment.RelativeInstallationPresetDir() {
-		t.Fatalf(
-			"expected installation_preset_dir to be %q, got %q",
-			deployment.RelativeInstallationPresetDir(),
-			installDir,
-		)
-	}
-	if filepath.IsAbs(installDir) {
-		t.Fatalf("expected installation_preset_dir to stay relative, got %q", installDir)
-	}
-}
-
-// assertInstallationVariablesFile asserts that the installation variables file
-// exists at the manifest-defined path and carries the launcher-governed keys.
+// assertInstallationVariablesFile asserts that the init function of the
+// installation preset wrote the values the nodes read.
 func assertInstallationVariablesFile(t *testing.T, deployment config.DeploymentDir) {
 	t.Helper()
 
-	const installationVarsRelPath = "files/etc/exasol_launcher/installation.json"
-
 	installVarsPath := filepath.Join(
-		deployment.InstallationDir(),
-		installationVarsRelPath,
+		deployment.PresetDir("ubuntu"),
+		"files", "root", "etc", "exasol_launcher", "installation.json",
 	)
-	if _, err := os.Stat(installVarsPath); err != nil {
-		t.Fatalf("expected installation variables file %s to exist, got: %v", installVarsPath, err)
-	}
 	installData, err := os.ReadFile(installVarsPath)
 	if err != nil {
 		t.Fatalf("expected %s to exist, got read error: %v", installVarsPath, err)
 	}
 	installContent := string(installData)
-	if !strings.Contains(installContent, "\"deployment_id\"") {
-		t.Fatalf("expected installation vars to contain deployment_id, got: %s", installContent)
-	}
-	if !strings.Contains(installContent, "\"cluster_identity\"") {
-		t.Fatalf("expected installation vars to contain cluster_identity, got: %s", installContent)
-	}
-	if !strings.Contains(installContent, "\"version_check_url\"") {
-		t.Fatalf("expected installation vars to contain version_check_url, got: %s", installContent)
+	for _, key := range []string{"deployment_id", "cluster_identity", "version_check_url"} {
+		if !strings.Contains(installContent, `"`+key+`"`) {
+			t.Fatalf("expected installation vars to contain %s, got: %s", key, installContent)
+		}
 	}
 }
 
@@ -195,13 +131,7 @@ func TestInitDeployment_CreatesDeploymentDir(t *testing.T) {
 	err := InitDeployment(
 		testResolverContext(t),
 		deployment,
-		InitOptions{
-			InfrastructurePreset: PresetRef{Name: presets.DefaultInfrastructure},
-			InstallationPreset:   PresetRef{Name: presets.DefaultInstallation},
-			InfraVars:            map[string]string{},
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "",
-		},
+		InitOptions{Presets: []PresetRef{{Name: "aws"}}},
 	)
 	// Then
 	if err != nil {
@@ -212,117 +142,6 @@ func TestInitDeployment_CreatesDeploymentDir(t *testing.T) {
 	if !info.IsDir() {
 		t.Fatal("Deployment directory does not exist")
 	}
-}
-
-func TestInitDeployment_PersistsConcreteLocalPort(t *testing.T) {
-	t.Parallel()
-
-	deployment := config.NewDeploymentDir(t.TempDir())
-	err := InitDeployment(
-		testResolverContext(t),
-		deployment,
-		InitOptions{
-			InfrastructurePreset: PresetRef{Name: "local"},
-			InstallationPreset:   PresetRef{Name: "local"},
-			InfraVars:            map[string]string{},
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "0.0.0",
-		},
-	)
-	if err != nil {
-		t.Fatalf("InitDeployment failed: %v", err)
-	}
-
-	manifest, err := presets.ReadInfrastructureManifestFromDir(deployment.InfrastructureDir())
-	if err != nil {
-		t.Fatalf("failed to read local manifest: %v", err)
-	}
-	if manifest.Local == nil {
-		t.Fatal("expected local manifest configuration")
-	}
-	mappings, _, err := parseLocalPortMappings(manifest.Local.Ports)
-	if err != nil || mappings[localDatabaseService] <= 0 {
-		t.Fatalf("expected concrete database port, got %#v", manifest.Local)
-	}
-}
-
-func TestInitDeployment_PreservesCustomLocalPresetValues(t *testing.T) {
-	t.Parallel()
-
-	// Given
-	infrastructureDir := t.TempDir()
-	writeTestFile(t, filepath.Join(
-		infrastructureDir, presets.InfrastructureManifestFilename,
-	), `
-name: Custom Local
-description: Custom local infrastructure preset
-backend: local
-local:
-  cpuCount: 4
-  memoryMB: 8192
-  dataSizeGB: 250
-  ports: db:28563
-compatibility:
-  provides:
-    - local-exasol
-`)
-	deployment := config.NewDeploymentDir(t.TempDir())
-
-	// When
-	err := InitDeployment(
-		testResolverContext(t),
-		deployment,
-		InitOptions{
-			InfrastructurePreset: PresetRef{Path: infrastructureDir},
-			InstallationPreset:   PresetRef{Name: "local"},
-			InfraVars:            map[string]string{},
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "0.0.0",
-		},
-	)
-	// Then
-	if err != nil {
-		t.Fatalf("InitDeployment failed: %v", err)
-	}
-	manifest, err := presets.ReadInfrastructureManifestFromDir(deployment.InfrastructureDir())
-	if err != nil {
-		t.Fatalf("failed to read local manifest: %v", err)
-	}
-	if manifest.Local == nil {
-		t.Fatal("expected local manifest configuration")
-	}
-	if manifest.Local.CPUCount != 4 ||
-		manifest.Local.MemoryMB != 8192 ||
-		manifest.Local.DataSizeGB != 250 ||
-		manifest.Local.Ports != "db:28563" {
-		t.Fatalf("expected custom preset values to be preserved, got %#v", manifest.Local)
-	}
-}
-
-func parseTFVarsFile(tfvars []byte, filename string) (map[string]string, error) {
-	parser := hclparse.NewParser()
-	file, diags := parser.ParseHCL(tfvars, filename)
-	if diags.HasErrors() {
-		return nil, diags
-	}
-
-	attrs, diags := file.Body.JustAttributes()
-	if diags.HasErrors() {
-		return nil, diags
-	}
-
-	result := make(map[string]string, len(attrs))
-	for name, attr := range attrs {
-		value, diags := attr.Expr.Value(nil)
-		if diags.HasErrors() {
-			return nil, diags
-		}
-		if value.Type() == cty.String {
-			result[name] = value.AsString()
-		}
-	}
-
-	return result, nil
 }
 
 func TestInitDeployment_ErrWhenDirNotEmpty(t *testing.T) {
@@ -340,13 +159,7 @@ func TestInitDeployment_ErrWhenDirNotEmpty(t *testing.T) {
 	err := InitDeployment(
 		testResolverContext(t),
 		deployment,
-		InitOptions{
-			InfrastructurePreset: PresetRef{Name: presets.DefaultInfrastructure},
-			InstallationPreset:   PresetRef{Name: presets.DefaultInstallation},
-			InfraVars:            map[string]string{},
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "",
-		},
+		InitOptions{Presets: []PresetRef{{Name: "aws"}}},
 	)
 
 	// Then

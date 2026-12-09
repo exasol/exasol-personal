@@ -86,44 +86,37 @@ func looksLikePathPresetArg(arg string) bool {
 		strings.HasPrefix(arg, "git@") || strings.ContainsAny(arg, `/\\`)
 }
 
-func resolvePresetRef(
-	ctx context.Context,
-	arg string,
-	presetType string,
-) (deploy.PresetRef, error) {
+// resolvePresetRef selects a built-in preset by name, or a preset directory
+// or remote location by a path-like argument.
+func resolvePresetRef(ctx context.Context, arg string) (deploy.PresetRef, error) {
 	arg = strings.TrimSpace(arg)
-	kind := presets.Infrastructure
-	if presetType == presets.PresetTypeInstallation {
-		kind = presets.Installation
-	}
-	available := presets.ListEmbeddedPresets(ctx, kind)
+	available := presets.ListEmbeddedPresets(ctx)
 	if slices.Contains(available, arg) {
 		return deploy.PresetRef{Name: arg}, nil
 	}
 	if !looksLikePathPresetArg(arg) {
 		return deploy.PresetRef{}, fmt.Errorf(
-			"unknown %s preset %q; available presets: %s",
-			presetType, arg, strings.Join(available, ", "),
+			"unknown preset %q; available presets: %s", arg, strings.Join(available, ", "),
 		)
 	}
 
-	return deploy.ResolvePreset(ctx, resource.FromContext(ctx), arg, presetType)
+	return deploy.ResolvePreset(ctx, resource.FromContext(ctx), arg)
 }
 
-func resolveInstallationPresetRef(
-	ctx context.Context,
-	args []string,
-	index int,
-	infrastructurePreset deploy.PresetRef,
-) (deploy.PresetRef, error) {
-	if index >= 0 && index < len(args) && strings.TrimSpace(args[index]) != "" {
-		return resolvePresetRef(ctx, args[index], presets.PresetTypeInstallation)
+func resolvePresetRefs(ctx context.Context, args []string) ([]deploy.PresetRef, error) {
+	refs := make([]deploy.PresetRef, len(args))
+	for index, arg := range args {
+		ref, err := resolvePresetRef(ctx, arg)
+		if err != nil {
+			return nil, err
+		}
+		refs[index] = ref
 	}
 
-	return deploy.ResolveDefaultInstallationPreset(ctx, infrastructurePreset)
+	return refs, nil
 }
 
-func presetNamesForHelp(listname string, names []string) string {
+func presetNamesForHelp(names []string) string {
 	namesList := make([]string, 0, len(names))
 	for _, name := range names {
 		name = strings.TrimSpace(name)
@@ -137,5 +130,5 @@ func presetNamesForHelp(listname string, names []string) string {
 		return "(none)"
 	}
 
-	return "Available " + listname + " presets: " + strings.Join(namesList, ", ")
+	return "Available presets: " + strings.Join(namesList, ", ")
 }

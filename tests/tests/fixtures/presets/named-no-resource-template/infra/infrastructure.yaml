@@ -1,3 +1,0 @@
-name: "{{INFRASTRUCTURE_NAME}}"
-description: "{{INFRASTRUCTURE_NAME}}"
-backend: tofu

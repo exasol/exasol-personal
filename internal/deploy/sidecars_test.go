@@ -440,12 +440,6 @@ func TestSidecarDisableAbsentNamePreservesOtherDefinitions(t *testing.T) {
 	t.Parallel()
 	// Given
 	deployment := newTestDeploymentWithState(t)
-	require.NoError(t, os.MkdirAll(
-		filepath.Dir(deployment.InfrastructureManifestPath()), 0o700,
-	))
-	require.NoError(t, os.WriteFile(
-		deployment.InfrastructureManifestPath(), []byte("backend: local\n"), 0o600,
-	))
 	materializeTestSidecar(t, deployment, sidecarTestCatalog(t))
 	// When
 	result, err := DisableSidecar(testResolverContext(t), deployment, "absent")
@@ -463,12 +457,6 @@ func TestSidecarStatusReportsEveryEnabledSidecar(t *testing.T) {
 	t.Parallel()
 	// Given
 	deployment := newTestDeploymentWithState(t)
-	require.NoError(t, os.MkdirAll(
-		filepath.Dir(deployment.InfrastructureManifestPath()), 0o700,
-	))
-	require.NoError(t, os.WriteFile(
-		deployment.InfrastructureManifestPath(), []byte("backend: local\n"), 0o600,
-	))
 	materializeTestSidecar(t, deployment, sidecarTestCatalog(t))
 	// When
 	results, err := GetAllSidecarStatus(testResolverContext(t), deployment)
@@ -483,12 +471,6 @@ func TestSidecarStatusReportsNothingWhenNoneAreEnabled(t *testing.T) {
 	t.Parallel()
 	// Given
 	deployment := newTestDeploymentWithState(t)
-	require.NoError(t, os.MkdirAll(
-		filepath.Dir(deployment.InfrastructureManifestPath()), 0o700,
-	))
-	require.NoError(t, os.WriteFile(
-		deployment.InfrastructureManifestPath(), []byte("backend: local\n"), 0o600,
-	))
 	// When
 	results, err := GetAllSidecarStatus(testResolverContext(t), deployment)
 	// Then
@@ -1501,15 +1483,15 @@ func TestSidecarStatusRejectsUnknownName(t *testing.T) {
 	}
 }
 
-func TestSidecarListReportsCloudDeploymentsUnsupported(t *testing.T) {
+func TestSidecarListReportsDeploymentsWithoutLocalRuntimeUnsupported(t *testing.T) {
 	t.Parallel()
 	// When
-	entries, err := unsupportedAvailability(backendTypeTofu, sidecarTestCatalog(t))
+	entries, err := unsupportedAvailability(sidecarTestCatalog(t))
 	// Then
 	require.NoError(t, err)
 	require.NotEmpty(t, entries)
 	for _, entry := range entries {
-		if entry.Supported || !strings.Contains(entry.Unsupported, backendTypeTofu) {
+		if entry.Supported || !strings.Contains(entry.Unsupported, "local runtime") {
 			t.Fatalf("unexpected availability: %+v", entry)
 		}
 	}

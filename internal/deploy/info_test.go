@@ -53,7 +53,6 @@ func TestDeploymentInfoReportOperationInProgressOmitsPartialDeploymentDetails(t 
 
 	// When
 	report, err := deploymentInfoReportFromState(
-		testResolverContext(t),
 		deployment,
 		StatusOperationInProgress,
 	)
@@ -83,7 +82,6 @@ func TestDeploymentInfoReportOperationInProgressToleratesMissingIdentity(t *test
 
 	// When
 	report, err := deploymentInfoReportFromState(
-		testResolverContext(t),
 		deployment,
 		StatusOperationInProgress,
 	)

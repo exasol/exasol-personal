@@ -1,65 +1,14 @@
 # Copyright 2026 Exasol AG
 # SPDX-License-Identifier: MIT
 
-"""Backend resolution and preset compatibility behavior (offline)."""
+"""Preset compatibility behavior (offline)."""
 
 from pathlib import Path
 from subprocess import CalledProcessError
 
 import pytest
 
-from tests.testcase_helpers import (
-    export_preset,
-    first_infrastructure_preset_id_or_skip,
-    run_command,
-)
-
-
-def exported_preset_with_backend(
-    exasol_path: str, base_dir: Path, backend: str
-) -> Path:
-    """Export the first infrastructure preset, declaring the given backend in it."""
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
-    infra_dir = base_dir / f"infra_export_{backend}"
-    infra_dir.mkdir()
-    export_preset(exasol_path, infra_id, "infrastructure", str(infra_dir))
-
-    manifest = infra_dir / "infrastructure.yaml"
-    original = manifest.read_text()
-    if "backend:" in original:
-        patched = "\n".join(
-            f"backend: {backend}" if line.strip().startswith("backend:") else line
-            for line in original.splitlines()
-        )
-    else:
-        patched = f"backend: {backend}\n" + original
-    manifest.write_text(patched)
-
-    return infra_dir
-
-
-def test_unknown_backend_is_rejected(exasol_path: str, tmp_path: Path) -> None:
-    # Given an exported infrastructure preset whose manifest declares an
-    # unknown backend
-    infra_dir = exported_preset_with_backend(exasol_path, tmp_path, "unknown")
-
-    install_dir = tmp_path / "install_export"
-    install_dir.mkdir()
-    export_preset(exasol_path, "ubuntu", "installation", str(install_dir))
-
-    deployment_dir = tmp_path / "deployment"
-    deployment_dir.mkdir()
-    base = ["--deployment-dir", str(deployment_dir), "--no-launcher-version-check"]
-
-    # When init resolves the backend from the manifest
-    command = [exasol_path, "init", str(infra_dir), str(install_dir), *base]
-    with pytest.raises(CalledProcessError) as exc:
-        run_command(command)
-
-    # Then it fails fast citing an unknown deployment type and writes no state
-    stderr = (exc.value.stderr or "").lower()
-    assert "unknown deployment type" in stderr
-    assert not (deployment_dir / ".exasolLauncherState.json").exists()
+from tests.testcase_helpers import run_command
 
 
 def test_compatible_pair_succeeds(exasol_path: str, tmp_path: Path) -> None:
@@ -67,7 +16,7 @@ def test_compatible_pair_succeeds(exasol_path: str, tmp_path: Path) -> None:
     deployment_dir = tmp_path / "deployment"
     deployment_dir.mkdir()
 
-    # When a compatible infra/install pair is initialized
+    # When a compatible preset pair is initialized
     result = run_command(
         [
             exasol_path,
@@ -84,6 +33,7 @@ def test_compatible_pair_succeeds(exasol_path: str, tmp_path: Path) -> None:
     assert result.returncode == 0
 
 
+@pytest.mark.openspec("preset-composition")
 def test_incompatible_pair_rejected_before_mutation(
     exasol_path: str, tmp_path: Path
 ) -> None:
@@ -91,12 +41,12 @@ def test_incompatible_pair_rejected_before_mutation(
     deployment_dir = tmp_path / "deployment"
     deployment_dir.mkdir()
 
-    # When an incompatible infra/install pair is initialized (aws + local)
+    # When presets are initialized whose requirements are not met
     command = [
         exasol_path,
         "init",
-        "aws",
         "local",
+        "ubuntu",
         "--deployment-dir",
         str(deployment_dir),
         "--no-launcher-version-check",
@@ -104,9 +54,9 @@ def test_incompatible_pair_rejected_before_mutation(
     with pytest.raises(CalledProcessError) as exc:
         run_command(command)
 
-    # Then it fails with a missing-capabilities error and writes nothing
-    stderr = (exc.value.stderr or "").lower()
-    assert "missing capabilities" in stderr
+    # Then it fails naming the preset and the unmet requirement and writes nothing
+    stderr = exc.value.stderr or ""
+    assert 'preset "ubuntu" requires "remote-exec"' in stderr
     assert list(deployment_dir.iterdir()) == []
 
 
@@ -137,49 +87,3 @@ def test_help_subcommand_matches_help_flag(exasol_path: str) -> None:
     for flag in PRESET_FLAGS:
         assert flag in via_help
         assert flag in via_flag
-
-
-def test_backend_option_is_offered_only_by_the_supporting_backend(
-    exasol_path: str, tmp_path: Path
-) -> None:
-    # Given the same infrastructure preset declared once per backend
-    tofu_preset = exported_preset_with_backend(exasol_path, tmp_path, "tofu")
-    local_preset = exported_preset_with_backend(exasol_path, tmp_path, "local")
-
-    # When help is requested for each of them
-    tofu_help = run_command([exasol_path, "install", str(tofu_preset), "--help"]).stdout
-    local_help = run_command(
-        [exasol_path, "install", str(local_preset), "--help"]
-    ).stdout
-
-    # Then only the OpenTofu-backed preset offers the OpenTofu option
-    assert "--tofu-update-lockfile" in tofu_help
-    assert "--tofu-update-lockfile" not in local_help
-
-
-def test_backend_option_of_another_backend_is_rejected(
-    exasol_path: str, tmp_path: Path
-) -> None:
-    # Given a local-backed infrastructure preset
-    local_preset = exported_preset_with_backend(exasol_path, tmp_path, "local")
-    deployment_dir = tmp_path / "deployment"
-    deployment_dir.mkdir()
-
-    # When an option only the OpenTofu backend supports is passed
-    command = [
-        exasol_path,
-        "install",
-        str(local_preset),
-        "--tofu-update-lockfile",
-        "--deployment-dir",
-        str(deployment_dir),
-        "--no-launcher-version-check",
-    ]
-    with pytest.raises(CalledProcessError) as exc:
-        run_command(command)
-
-    # Then the option is rejected by name and nothing is initialized
-    stderr = exc.value.stderr or ""
-    assert "--tofu-update-lockfile" in stderr
-    assert "does not support" in stderr
-    assert not (deployment_dir / ".exasolLauncherState.json").exists()

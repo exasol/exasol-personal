@@ -1,0 +1,48 @@
+name: Exasol in Azure on Ubuntu
+description: Provisioning in Azure. Ubuntu, managed disks, static public IP.
+
+compatibility:
+  provides:
+    - admin-ui
+    - remote-exec
+
+defaults:
+  - ubuntu
+
+variables:
+  location:
+    description: Azure region for deployment (e.g., westeurope, eastus)
+    type: string
+    default: ""
+  cluster_size:
+    description: Number of nodes in the cluster (use 1 for single-node deployment)
+    type: number
+    default: 1
+  instance_type:
+    description: Azure virtual machine type
+    type: string
+    default: Standard_E4s_v3
+  disk_sku:
+    description: Azure managed disk SKU for OS and data disks
+    type: string
+    default: Premium_LRS
+  os_volume_size:
+    description: Size in GB for the OS disk
+    type: number
+    default: 100
+  data_volume_size:
+    description: Size in GB for the database data volume
+    type: number
+    default: 100
+  db_password:
+    description: Optional database password. If empty, a random password is generated
+    type: string
+    default: ""
+  adminui_password:
+    description: Optional Admin UI password. If empty, a random password is generated
+    type: string
+    default: ""
+  blob_archive_enabled:
+    description: "Enable remote archive/backup integration: creates Azure Blob Storage resources and registers a remote archive volume."
+    type: bool
+    default: true

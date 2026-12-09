@@ -7,17 +7,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
-	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/exasol/exasol-personal/internal/resource"
-	"github.com/exasol/exasol-personal/internal/tofu"
 )
 
 func TestEnsureDeploymentPresetIdentityMatches_RejectsDifferentPreset(t *testing.T) {
@@ -28,13 +23,7 @@ func TestEnsureDeploymentPresetIdentityMatches_RejectsDifferentPreset(t *testing
 	if err := InitDeployment(
 		testResolverContext(t),
 		deployment,
-		InitOptions{
-			InfrastructurePreset: PresetRef{Name: presets.DefaultInfrastructure},
-			InstallationPreset:   PresetRef{Name: presets.DefaultInstallation},
-			InfraVars:            map[string]string{},
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "0.0.0",
-		},
+		InitOptions{Presets: []PresetRef{{Name: "aws"}}, CurrentVersion: "0.0.0"},
 	); err != nil {
 		t.Fatalf("initial init failed: %v", err)
 	}
@@ -43,8 +32,7 @@ func TestEnsureDeploymentPresetIdentityMatches_RejectsDifferentPreset(t *testing
 	err := EnsureDeploymentPresetIdentityMatches(
 		testResolverContext(t),
 		deployment,
-		PresetRef{Name: "stackit"},
-		PresetRef{Name: presets.DefaultInstallation},
+		[]PresetRef{{Name: "stackit"}},
 	)
 
 	// Then
@@ -65,16 +53,14 @@ func TestSetDeploymentConfiguration_UpdatesVariablesAndPreservesStateFiles(t *te
 		ctx,
 		deployment,
 		InitOptions{
-			InfrastructurePreset: PresetRef{Name: presets.DefaultInfrastructure},
-			InstallationPreset:   PresetRef{Name: presets.DefaultInstallation},
-			InfraVars:            map[string]string{"cluster_size": "2"},
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "0.0.0",
+			Presets:        []PresetRef{{Name: "aws"}},
+			Variables:      map[string]string{"cluster-size": "2"},
+			CurrentVersion: "0.0.0",
 		},
 	); err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
-	statePath := filepath.Join(deployment.InfrastructureDir(), tofu.DefaultStateFile)
+	statePath := filepath.Join(deployment.PresetDir("aws"), "terraform.tfstate")
 	if err := os.WriteFile(statePath, []byte("state"), 0o600); err != nil {
 		t.Fatalf("write state file failed: %v", err)
 	}
@@ -88,10 +74,7 @@ func TestSetDeploymentConfiguration_UpdatesVariablesAndPreservesStateFiles(t *te
 
 	// When
 	if _, err := SetDeploymentConfiguration(
-		ctx,
-		map[string]string{"cluster_size": "3"},
-		map[string]string{},
-		deployment,
+		ctx, map[string]string{"cluster-size": "3"}, deployment,
 	); err != nil {
 		t.Fatalf("config set failed: %v", err)
 	}
@@ -103,14 +86,12 @@ func TestSetDeploymentConfiguration_UpdatesVariablesAndPreservesStateFiles(t *te
 	if _, err := os.Stat(tofuBinaryPath); !os.IsNotExist(err) {
 		t.Fatalf("expected config set not to recreate tofu binary, got %v", err)
 	}
-	tfvarsPath := filepath.Join(deployment.InfrastructureDir(), tofu.DefaultVarsOutput)
-	content, err := os.ReadFile(tfvarsPath)
+	state, err := config.ReadExasolPersonalState(deployment)
 	if err != nil {
-		t.Fatalf("read tfvars failed: %v", err)
+		t.Fatalf("read state failed: %v", err)
 	}
-	if !strings.Contains(string(content), `cluster_size`) ||
-		!strings.Contains(string(content), `= 3`) {
-		t.Fatalf("expected updated cluster size, got: %s", string(content))
+	if got := state.Variables["aws"]["cluster_size"]; got != "3" {
+		t.Fatalf("expected updated cluster size 3, got %q", got)
 	}
 }
 
@@ -122,19 +103,11 @@ func TestSetDeploymentConfiguration_PreservesDeploymentCreatedAt(t *testing.T) {
 	if err := InitDeployment(
 		testResolverContext(t),
 		deployment,
-		InitOptions{
-			InfrastructurePreset: PresetRef{Name: presets.DefaultInfrastructure},
-			InstallationPreset:   PresetRef{Name: presets.DefaultInstallation},
-			InfraVars:            map[string]string{"cluster_size": "2"},
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "0.0.0",
-		},
+		InitOptions{Presets: []PresetRef{{Name: "aws"}}, CurrentVersion: "0.0.0"},
 	); err != nil {
 		t.Fatalf("init failed: %v", err)
 	}
-	tfvarsPath := filepath.Join(deployment.InfrastructureDir(), tofu.DefaultVarsOutput)
-	createdAt := "2001-02-03T04:05:06Z"
-	parsedCreatedAt, err := time.Parse(time.RFC3339, createdAt)
+	createdAt, err := time.Parse(time.RFC3339, "2001-02-03T04:05:06Z")
 	if err != nil {
 		t.Fatalf("parse createdAt failed: %v", err)
 	}
@@ -142,28 +115,25 @@ func TestSetDeploymentConfiguration_PreservesDeploymentCreatedAt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read state failed: %v", err)
 	}
-	state.CreatedAt = parsedCreatedAt
+	state.CreatedAt = createdAt
 	if err := config.WriteExasolPersonalState(state, deployment); err != nil {
 		t.Fatalf("write state failed: %v", err)
 	}
 
 	// When
 	if _, err := SetDeploymentConfiguration(
-		testResolverContext(t),
-		map[string]string{"cluster_size": "3"},
-		map[string]string{},
-		deployment,
+		testResolverContext(t), map[string]string{"cluster-size": "3"}, deployment,
 	); err != nil {
 		t.Fatalf("config set failed: %v", err)
 	}
 
 	// Then
-	content, err := os.ReadFile(tfvarsPath)
+	state, err = config.ReadExasolPersonalState(deployment)
 	if err != nil {
-		t.Fatalf("read tfvars failed: %v", err)
+		t.Fatalf("read state failed: %v", err)
 	}
-	if !deploymentCreatedAtPattern(createdAt).Match(content) {
-		t.Fatalf("expected deployment_created_at to be preserved, got:\n%s", string(content))
+	if !state.CreatedAt.Equal(createdAt) {
+		t.Fatalf("expected createdAt %s to be preserved, got %s", createdAt, state.CreatedAt)
 	}
 }
 
@@ -203,7 +173,7 @@ func TestWorkflowStatePermitsConfigure_RejectsCloudNonInitializedStates(t *testi
 				t.Fatalf("set workflow state failed: %v", err)
 			}
 
-			err := WorkflowStatePermitsConfigure(exasolState, backendTypeTofu)
+			err := WorkflowStatePermitsConfigure(exasolState, false)
 
 			if !errors.Is(err, ErrConfigureNotAllowed) {
 				t.Fatalf("expected ErrConfigureNotAllowed, got %v", err)
@@ -226,7 +196,7 @@ func TestWorkflowStatePermitsConfigure_AllowsStoppedLocalDeployment(t *testing.T
 		t.Fatalf("set workflow state failed: %v", err)
 	}
 
-	if err := WorkflowStatePermitsConfigure(exasolState, backendTypeLocal); err != nil {
+	if err := WorkflowStatePermitsConfigure(exasolState, true); err != nil {
 		t.Fatalf("expected stopped local configuration to be allowed, got %v", err)
 	}
 }
@@ -243,7 +213,7 @@ func TestWorkflowStatePermitsConfigure_GuidesActiveLocalDeploymentToStop(t *test
 			t.Fatalf("set workflow state failed: %v", err)
 		}
 
-		err := WorkflowStatePermitsConfigure(exasolState, backendTypeLocal)
+		err := WorkflowStatePermitsConfigure(exasolState, true)
 		if !errors.Is(err, ErrConfigureNotAllowed) ||
 			!strings.Contains(err.Error(), "exasol stop") {
 			t.Fatalf("expected local stop guidance, got %v", err)
@@ -254,29 +224,16 @@ func TestWorkflowStatePermitsConfigure_GuidesActiveLocalDeploymentToStop(t *test
 func TestStoppedLocalDeploymentCanBeSetAndResetAll(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	ctx := testResolverContext(t)
-	capabilities := localCapabilitiesForPlatform(runtime.GOOS, runtime.GOARCH)
-	defaults := defaultLocalRuntimeConfig(detectLocalHostMemoryMB(ctx))
-	infraVars := map[string]string{localPortsConfigName: "db:18563"}
-	if capabilities.vmSizing {
-		customMemoryMB := localMinimumMemoryMB
-		if customMemoryMB == defaults.memoryMB {
-			customMemoryMB++
-		}
-		infraVars[localCPUCountConfigName] = strconv.Itoa(defaults.cpuCount + 1)
-		infraVars[localMemoryMBConfigName] = strconv.Itoa(customMemoryMB)
-		infraVars[localDataSizeGBConfigName] = strconv.Itoa(defaults.dataSizeGB + 1)
-	}
 	deployment := config.NewDeploymentDir(t.TempDir())
 	if err := InitDeployment(
 		ctx,
 		deployment,
 		InitOptions{
-			InfrastructurePreset: PresetRef{Name: "local"},
-			InstallationPreset:   PresetRef{Name: "local"},
-			InfraVars:            infraVars,
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "0.0.0",
+			Presets:        []PresetRef{{Name: "local"}},
+			Variables:      map[string]string{localPortsConfigName: "db:18563"},
+			CurrentVersion: "0.0.0",
 		},
 	); err != nil {
 		t.Fatalf("init failed: %v", err)
@@ -291,53 +248,41 @@ func TestStoppedLocalDeploymentCanBeSetAndResetAll(t *testing.T) {
 		t.Fatalf("set stopped state failed: %v", err)
 	}
 
+	// When
 	updated, err := SetDeploymentConfiguration(
-		ctx,
-		map[string]string{localPortsConfigName: "db:28563"},
-		map[string]string{},
-		deployment,
+		ctx, map[string]string{localPortsConfigName: "db:28563"}, deployment,
 	)
+	// Then
 	if err != nil {
 		t.Fatalf("config set failed: %v", err)
 	}
 	updatedPorts := deploymentConfigValueByName(
-		t, updated.Infrastructure.Options, localPortsConfigName,
+		t, updated.Presets[0].Options, localPortsConfigName,
 	)
-	if updated.ApplyCommand != "start" ||
-		updatedPorts.RawValue != "db:28563" {
+	if updated.ApplyCommand != "start" || updatedPorts.RawValue != "db:28563" {
 		t.Fatalf("unexpected stopped-local update: %#v", updated)
 	}
 
-	reset, err := ResetDeploymentConfiguration(
-		ctx,
-		deployment,
-		nil,
-		true,
-	)
+	// When
+	reset, err := ResetDeploymentConfiguration(ctx, deployment, nil, true)
+	// Then
 	if err != nil {
 		t.Fatalf("config reset failed: %v", err)
 	}
-	resetPorts := deploymentConfigValueByName(
-		t, reset.Infrastructure.Options, localPortsConfigName,
-	)
-	if reset.ApplyCommand != "start" ||
-		resetPorts.RawValue == "" || resetPorts.RawValue == "auto" {
-		t.Fatalf("expected concrete reset port and start guidance, got %#v", reset)
+	if reset.ApplyCommand != "start" {
+		t.Fatalf("expected start guidance, got %#v", reset)
 	}
-	portMappings, _, err := parseLocalPortMappings(resetPorts.RawValue)
-	if err != nil || portMappings[localDatabaseService] <= 0 {
-		t.Fatalf("expected a positive concrete reset port, got %q: %v", resetPorts.RawValue, err)
-	}
-	if capabilities.vmSizing {
-		for name, expected := range map[string]int{
-			localCPUCountConfigName:   defaults.cpuCount,
-			localMemoryMBConfigName:   defaults.memoryMB,
-			localDataSizeGBConfigName: defaults.dataSizeGB,
-		} {
-			value := deploymentConfigValueByName(t, reset.Infrastructure.Options, name)
-			if value.RawValue != strconv.Itoa(expected) {
-				t.Fatalf("expected reset %s %d, got %#v", name, expected, value)
+	for _, value := range reset.Presets[0].Options {
+		// The automatic port default is saved as the port it resolves to.
+		if value.Name == localPortsConfigName {
+			if !strings.HasPrefix(value.RawValue, "db:") || value.RawValue == "db:28563" {
+				t.Fatalf("expected an automatic port after reset, got %#v", value)
 			}
+
+			continue
+		}
+		if value.RawValue != value.RawDefault {
+			t.Fatalf("expected %s to be reset to its default, got %#v", value.Name, value)
 		}
 	}
 	state, err = config.ReadExasolPersonalState(deployment)
@@ -688,23 +633,11 @@ func TestDestroyPreservesLocalFilesWhenDestroyFails(t *testing.T) {
 
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
-		t.Fatalf("create infrastructure dir failed: %v", err)
-	}
-	writeTestFile(t, deployment.InfrastructureManifestPath(), `
-name: Test Infrastructure
-description: test infrastructure
-backend: unknown
+	writeTestPreset(t, deployment, "test", `
+def destroy(ctx):
+    fail("destroy failed")
 `)
-	state := newInitializedState(
-		false,
-		"0.0.0",
-		"test-deployment",
-		"test-cluster",
-		time.Now().UTC(),
-		PresetRef{Name: "test-infra"},
-		PresetRef{Name: "test-install"},
-	)
+	state := newTestInitializedState("test")
 	if err := state.SetWorkflowStateAndWrite(
 		&config.WorkflowStateInitialized{},
 		deployment,
@@ -853,67 +786,15 @@ func TestValidateDeploymentDirectoryRemovalContext_AllowsOutsidePaths(t *testing
 	}
 }
 
-func TestRemoveLocalDeploymentDirectory_AllowsExtractedPresetManifestsWithoutState(t *testing.T) {
-	t.Parallel()
-
-	// Given
-	deployment := config.NewDeploymentDir(t.TempDir())
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
-		t.Fatalf("create infrastructure dir failed: %v", err)
-	}
-	if err := os.MkdirAll(deployment.InstallationDir(), 0o700); err != nil {
-		t.Fatalf("create installation dir failed: %v", err)
-	}
-	writeTestFile(t, deployment.InfrastructureManifestPath(), `
-name: Test Infrastructure
-description: test infrastructure
-backend: tofu
-`)
-	writeTestFile(t, deployment.InstallManifestPath(), `
-name: Test Installation
-description: test installation
-install: []
-`)
-
-	// When
-	if err := RemoveLocalDeploymentDirectory(testResolverContext(t), deployment); err != nil {
-		t.Fatalf("remove local deployment directory failed: %v", err)
-	}
-
-	// Then
-	if _, err := os.Stat(deployment.Root()); !os.IsNotExist(err) {
-		t.Fatalf("expected deployment directory to be removed, got %v", err)
-	}
-}
-
 func writeMinimalInitializedDeployment(t *testing.T, deployment config.DeploymentDir) {
 	t.Helper()
 
-	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
-		t.Fatalf("create infrastructure dir failed: %v", err)
-	}
-	writeTestFile(t, deployment.InfrastructureManifestPath(), `
-name: Test Infrastructure
-description: test infrastructure
-backend: tofu
-`)
-	state := newInitializedState(
-		false,
-		"0.0.0",
-		"test-deployment",
-		"test-cluster",
-		time.Now().UTC(),
-		PresetRef{Name: "test-infra"},
-		PresetRef{Name: "test-install"},
-	)
+	writeTestPreset(t, deployment, "test", "")
+	state := newTestInitializedState("test")
 	if err := state.SetWorkflowStateAndWrite(
 		&config.WorkflowStateInitialized{},
 		deployment,
 	); err != nil {
 		t.Fatalf("write state failed: %v", err)
 	}
-}
-
-func deploymentCreatedAtPattern(createdAt string) *regexp.Regexp {
-	return regexp.MustCompile(`deployment_created_at\s*=\s*"` + regexp.QuoteMeta(createdAt) + `"`)
 }

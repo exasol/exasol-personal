@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/presets"
 )
 
 func TestGetConnectionInstructionsTextStoppedDoesNotRequireConnectionHost(t *testing.T) {
@@ -69,13 +68,7 @@ func initDeploymentForInfoTest(t *testing.T, deployment config.DeploymentDir) {
 	err := InitDeployment(
 		testResolverContext(t),
 		deployment,
-		InitOptions{
-			InfrastructurePreset: PresetRef{Name: presets.DefaultInfrastructure},
-			InstallationPreset:   PresetRef{Name: presets.DefaultInstallation},
-			InfraVars:            map[string]string{},
-			InstallVars:          map[string]string{},
-			CurrentVersion:       "0.0.0",
-		},
+		InitOptions{Presets: []PresetRef{{Name: "aws"}}, CurrentVersion: "0.0.0"},
 	)
 	if err != nil {
 		t.Fatalf("failed to initialize deployment: %v", err)

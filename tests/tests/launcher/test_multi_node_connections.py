@@ -1,7 +1,7 @@
 # Copyright 2026 Exasol AG
 # SPDX-License-Identifier: MIT
 
-"""Multi-node support is retained in each initialized cloud installation preset."""
+"""Multi-node support is retained in each initialized cloud deployment."""
 
 from pathlib import Path
 
@@ -32,7 +32,5 @@ def test_cloud_init_records_multi_node_support(
     )
 
     # Then
-    manifest = yaml.safe_load(
-        (deployment / "installation/installation.yaml").read_text()
-    )
+    manifest = yaml.safe_load((deployment / "presets/ubuntu/preset.yaml").read_text())
     assert manifest["databaseConnection"]["allowAllNodes"] is True

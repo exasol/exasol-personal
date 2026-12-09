@@ -30,10 +30,10 @@ const rootCmdShortDesc = `Exasol Personal: https://github.com/exasol/exasol-pers
 var rootCmdLongDesc = rootCmdShortDesc + fmt.Sprintf(`
 
 Getting Started:
-	To create and run an Exasol deployment, run "exasol install <infra preset name-or-path>".
-	This single command initializes your deployment directory, prepares the selected infrastructure,
-	and installs the database. It uses either a built-in infrastructure preset or a custom preset
-	at a path you provide. Built-in presets are: local, aws, azure, exoscale, stackit, and ionos.
+	To create and run an Exasol deployment, run "exasol install <preset name-or-path>...".
+	This single command initializes your deployment directory, prepares the infrastructure,
+	and installs the database. It uses built-in presets or custom presets at paths you provide.
+	Built-in presets are: local, aws, azure, exoscale, stackit, ionos, and ubuntu.
 
 	Quick start: exasol install local
 	Deployment lifecycle: install -> status -> connect -> stop -> start
@@ -224,16 +224,9 @@ func Execute() error {
 		ctx = runStartupPathMigration(ctx, rootCmd.ErrOrStderr())
 	}
 
-	// Register infrastructure variable flags only for commands that need them.
+	// Register preset variable flags only for commands that need them.
 	// This must happen before Cobra parses arguments.
-	if err := prepareInfrastructureVariableFlags(ctx, os.Args[1:]); err != nil {
-		return err
-	}
-	if err := prepareInstallationVariableFlags(ctx, os.Args[1:]); err != nil {
-		return err
-	}
-
-	if err := prepareBackendOptionFlags(ctx, os.Args[1:]); err != nil {
+	if err := prepareVariableFlags(ctx, os.Args[1:]); err != nil {
 		return err
 	}
 

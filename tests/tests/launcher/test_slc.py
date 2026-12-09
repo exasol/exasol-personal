@@ -18,7 +18,7 @@ LANGUAGE_RULE: Final = "must start with a letter or digit"
 
 @pytest.fixture
 def initialized_local_dir(exasol_path: str, tmp_path: Path) -> Path:
-    """Return an initialized local deployment directory that was never deployed."""
+    """Return a prepared local deployment directory whose runtime never started."""
     deployment_dir = tmp_path / "deployment"
     run_command(
         [

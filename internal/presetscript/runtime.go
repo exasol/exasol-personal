@@ -41,6 +41,7 @@ type Preset struct {
 
 // Runtime evaluates the scripts of a deployment's presets.
 type Runtime struct {
+	order       []Preset
 	presets     map[string]Preset
 	launcher    starlark.StringDict
 	predeclared starlark.StringDict
@@ -67,11 +68,24 @@ func New(deploymentPresets []Preset, launcher starlark.StringDict) *Runtime {
 	}
 
 	return &Runtime{
+		order:       deploymentPresets,
 		presets:     byName,
 		launcher:    launcher,
 		predeclared: scriptBuiltins,
 		modules:     map[string]*moduleEntry{},
 	}
+}
+
+// LoadScripts loads every preset's script, so a script that fails to load
+// fails the operation before any preset function runs.
+func (r *Runtime) LoadScripts(ctx context.Context) error {
+	for _, preset := range r.order {
+		if _, err := r.presetGlobals(ctx, preset); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // Call runs the lifecycle function of the named preset with value as its only

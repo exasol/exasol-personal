@@ -13,8 +13,6 @@ import (
 	"github.com/exasol/exasol-personal/internal/presets"
 )
 
-const testLocalPresetName = "local"
-
 // WARNING: Keep the tests in this file sequential.
 //
 // The preregistration helpers call rootCmd.Find before Cobra's real Parse step.
@@ -26,192 +24,70 @@ const testLocalPresetName = "local"
 // fresh command tree per test or by extracting preregistration command discovery
 // behind an interface that can be tested without Cobra's global command state.
 
-func TestScanInfrastructurePresetFromArgs_Defaults(t *testing.T) {
-	preset, _ := scanInfrastructurePresetSelection(testResolverContext(t), []string{"init"})
-	if preset != nil {
-		t.Fatalf("expected no preset selection, got: %#v", preset)
+func TestScanPresetSelectionWithoutPresetArgument(t *testing.T) {
+	// When
+	selected, err := scanPresetSelection(testResolverContext(t), []string{"init"})
+
+	// Then
+	if err == nil || selected != nil {
+		t.Fatalf("expected no preset selection, got %#v and %v", selected, err)
 	}
 }
 
-func TestScanInfrastructurePresetFromArgs_PositionalName(t *testing.T) {
-	preset, err := scanInfrastructurePresetSelection(
-		testResolverContext(t), []string{"init", presets.DefaultInfrastructure},
-	)
-	if err != nil || preset == nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if preset.Name != presets.DefaultInfrastructure || preset.Path != "" {
-		t.Fatalf("unexpected preset: %#v", preset)
-	}
-}
-
-func TestScanInfrastructurePresetFromArgs_PositionalPath(t *testing.T) {
+func TestScanPresetSelectionPositionalPath(t *testing.T) {
+	// Given
 	presetDir := t.TempDir()
 	if err := os.WriteFile(
-		filepath.Join(presetDir, presets.InfrastructureManifestFilename),
-		[]byte("kind: infrastructure"),
-		0o600,
+		filepath.Join(presetDir, presets.ManifestFilename), []byte("name: Test\n"), 0o600,
 	); err != nil {
 		t.Fatalf("write manifest: %v", err)
 	}
 
-	preset, err := scanInfrastructurePresetSelection(
-		testResolverContext(t),
-		[]string{"init", presetDir},
-	)
-	if err != nil || preset == nil {
-		t.Fatalf("unexpected error: %v", err)
+	// When
+	selected, err := scanPresetSelection(testResolverContext(t), []string{"init", presetDir})
+
+	// Then
+	if err != nil || len(selected) != 1 {
+		t.Fatalf("unexpected selection %#v: %v", selected, err)
 	}
-	if preset.Path == "" || preset.Name != "" {
-		t.Fatalf("expected resolved path, got: %#v", preset)
+	if selected[0].Path == "" || selected[0].Name != "" {
+		t.Fatalf("expected resolved path, got: %#v", selected[0])
 	}
 }
 
-func TestScanInfrastructurePresetFromArgs_SkipsUnrelatedFlags(t *testing.T) {
-	preset, err := scanInfrastructurePresetSelection(
-		testResolverContext(t), []string{
-			"--log-level",
-			"debug",
-			"init",
-			"--deployment-dir",
-			"./deploy",
-			presets.DefaultInfrastructure,
-		},
-	)
-	if err != nil || preset == nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if preset.Name != presets.DefaultInfrastructure || preset.Path != "" {
-		t.Fatalf("unexpected preset: %#v", preset)
-	}
-}
-
-func TestScanInfrastructurePresetFromArgs_InstallCommand(t *testing.T) {
-	preset, err := scanInfrastructurePresetSelection(
-		testResolverContext(
-			t,
-		),
-		[]string{"install", presets.DefaultInfrastructure, presets.DefaultInstallation},
-	)
-	if err != nil || preset == nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if preset.Name != presets.DefaultInfrastructure || preset.Path != "" {
-		t.Fatalf("unexpected preset: %#v", preset)
-	}
-}
-
-func TestScanPresetFromArgs_BooleanFlagsBeforeInfrastructurePreset(t *testing.T) {
-	testCases := []struct {
-		name string
-		flag string
-	}{
-		{name: "verbose", flag: "--verbose"},
-		{name: "verbose shorthand", flag: "-v"},
-		{name: "launcher version check", flag: "--no-launcher-version-check"},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
+func TestScanPresetSelectionSkipsFlagsAndKeepsOrder(t *testing.T) {
+	for _, flag := range []string{"--verbose", "-v", "--no-launcher-version-check"} {
+		t.Run(flag, func(t *testing.T) {
 			// Given
-			args := []string{"install", testCase.flag, testLocalPresetName, "--help"}
+			args := []string{
+				"--log-level", "debug", "install", flag,
+				"--deployment-dir", "./deploy", "aws", "ubuntu", "--help",
+			}
 
 			// When
-			ctx := testResolverContext(t)
-			infraPreset, infraErr := scanInfrastructurePresetSelection(ctx, args)
-			installPreset, installErr := scanInstallationPresetSelection(ctx, args)
+			selected, err := scanPresetSelection(testResolverContext(t), args)
 
 			// Then
-			if infraErr != nil || infraPreset == nil {
-				t.Fatalf("unexpected infrastructure preset error: %v", infraErr)
+			if err != nil || len(selected) != 2 {
+				t.Fatalf("unexpected selection %#v: %v", selected, err)
 			}
-			if infraPreset.Name != testLocalPresetName || infraPreset.Path != "" {
-				t.Fatalf("unexpected infrastructure preset: %#v", infraPreset)
-			}
-			if installErr != nil || installPreset == nil {
-				t.Fatalf("unexpected installation preset error: %v", installErr)
-			}
-			if installPreset.Name != testLocalPresetName || installPreset.Path != "" {
-				t.Fatalf("unexpected installation preset: %#v", installPreset)
+			if selected[0].Name != "aws" || selected[1].Name != "ubuntu" {
+				t.Fatalf("unexpected selection order: %#v", selected)
 			}
 		})
 	}
 }
 
-func TestScanPresetFromArgs_BooleanFlagWithoutInfrastructurePreset(t *testing.T) {
+func TestScanPresetSelectionBooleanFlagWithoutPreset(t *testing.T) {
 	// Given
 	args := []string{"install", "--verbose", "--help"}
 
 	// When
-	ctx := testResolverContext(t)
-	infraPreset, infraErr := scanInfrastructurePresetSelection(ctx, args)
-	installPreset, installErr := scanInstallationPresetSelection(ctx, args)
+	selected, err := scanPresetSelection(testResolverContext(t), args)
 
 	// Then
-	if infraErr == nil || infraPreset != nil {
-		t.Fatalf("expected missing infrastructure preset, got %#v and %v", infraPreset, infraErr)
-	}
-	if installErr == nil || installPreset != nil {
-		t.Fatalf("expected missing installation preset, got %#v and %v", installPreset, installErr)
-	}
-}
-
-func TestScanPresetFromArgs_BooleanFlagBeforeExplicitInstallationPreset(t *testing.T) {
-	// Given
-	args := []string{
-		"install", "--verbose", testLocalPresetName, testLocalPresetName, "--help",
-	}
-
-	// When
-	ctx := testResolverContext(t)
-	infraPreset, infraErr := scanInfrastructurePresetSelection(ctx, args)
-	installPreset, installErr := scanInstallationPresetSelection(ctx, args)
-
-	// Then
-	if infraErr != nil || infraPreset == nil {
-		t.Fatalf("unexpected infrastructure preset error: %v", infraErr)
-	}
-	if infraPreset.Name != testLocalPresetName || infraPreset.Path != "" {
-		t.Fatalf("unexpected infrastructure preset: %#v", infraPreset)
-	}
-	if installErr != nil || installPreset == nil {
-		t.Fatalf("unexpected installation preset error: %v", installErr)
-	}
-	if installPreset.Name != testLocalPresetName || installPreset.Path != "" {
-		t.Fatalf("unexpected installation preset: %#v", installPreset)
-	}
-}
-
-func TestScanInstallationPresetFromArgs_DefaultFromInfrastructure(t *testing.T) {
-	preset, err := scanInstallationPresetSelection(
-		testResolverContext(t), []string{"install", presets.DefaultInfrastructure},
-	)
-	if err != nil || preset == nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if preset.Name != presets.DefaultInstallation || preset.Path != "" {
-		t.Fatalf("unexpected preset: %#v", preset)
-	}
-}
-
-func TestScanInstallationPresetFromArgs_ExplicitInstallation(t *testing.T) {
-	presetDir := t.TempDir()
-	if err := os.WriteFile(
-		filepath.Join(presetDir, presets.InstallationManifestFilename),
-		[]byte("kind: installation"),
-		0o600,
-	); err != nil {
-		t.Fatalf("write manifest: %v", err)
-	}
-
-	preset, err := scanInstallationPresetSelection(
-		testResolverContext(t), []string{"install", presets.DefaultInfrastructure, presetDir},
-	)
-	if err != nil || preset == nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if preset.Path == "" || preset.Name != "" {
-		t.Fatalf("expected resolved path, got: %#v", preset)
+	if err == nil || selected != nil {
+		t.Fatalf("expected missing preset, got %#v and %v", selected, err)
 	}
 }
 

@@ -946,6 +946,7 @@ func newTestDeploymentWithVersionCheckState(
 	deployment := config.NewDeploymentDir(t.TempDir())
 	state := &config.ExasolPersonalState{
 		DeploymentId:        localTestDeploymentID,
+		LocalRuntime:        true,
 		ClusterIdentity:     clusterIdentity,
 		VersionCheckEnabled: versionCheckEnabled,
 		DeploymentVersion:   "0.0.0",

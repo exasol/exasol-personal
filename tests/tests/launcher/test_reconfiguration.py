@@ -14,7 +14,7 @@ import pytest
 
 from .helpers import (
     container_engine_args,
-    first_infrastructure_preset_id_or_skip,
+    first_preset_id_or_skip,
     run_command,
 )
 
@@ -32,41 +32,45 @@ def _configurable_active_configuration(
     infrastructure_options: dict[str, object],
 ) -> dict[str, object]:
     return {
-        "infrastructure": {
-            "identity": {
-                "selector": f"path:{infra_dir}",
-                "kind": "path",
-                "path": str(infra_dir),
-                "displayName": CONFIGURABLE_INFRASTRUCTURE_DISPLAY_NAME,
-                "description": CONFIGURABLE_INFRASTRUCTURE_DESCRIPTION,
+        "presets": [
+            {
+                "identity": {
+                    "selector": f"path:{infra_dir}",
+                    "kind": "path",
+                    "path": str(infra_dir),
+                    "preset": infra_dir.name,
+                    "displayName": CONFIGURABLE_INFRASTRUCTURE_DISPLAY_NAME,
+                    "description": CONFIGURABLE_INFRASTRUCTURE_DESCRIPTION,
+                },
+                "options": infrastructure_options,
             },
-            "options": infrastructure_options,
-        },
-        "installation": {
-            "identity": {
-                "selector": f"path:{install_dir}",
-                "kind": "path",
-                "path": str(install_dir),
-                "displayName": CONFIGURABLE_INSTALLATION_DISPLAY_NAME,
-                "description": CONFIGURABLE_INSTALLATION_DESCRIPTION,
+            {
+                "identity": {
+                    "selector": f"path:{install_dir}",
+                    "kind": "path",
+                    "path": str(install_dir),
+                    "preset": install_dir.name,
+                    "displayName": CONFIGURABLE_INSTALLATION_DISPLAY_NAME,
+                    "description": CONFIGURABLE_INSTALLATION_DESCRIPTION,
+                },
+                "options": {},
             },
-            "options": {},
-        },
+        ]
     }
 
 
-def _infrastructure_presets_or_skip(exasol_path: str, count: int) -> list[str]:
+def _presets_or_skip(exasol_path: str, count: int) -> list[str]:
     result = run_command([exasol_path, "presets", "list", "--json"])
     data = json.loads(result.stdout)
-    presets = data.get("infrastructures")
+    presets = data.get("presets")
     if not isinstance(presets, list) or len(presets) < count:
-        pytest.skip(f"need at least {count} infrastructure presets")
+        pytest.skip(f"need at least {count} presets")
 
     ids: list[str] = []
     for preset in presets[:count]:
         preset_id = preset.get("id")
         if not isinstance(preset_id, str):
-            pytest.skip("infrastructure preset list contains invalid IDs")
+            pytest.skip("preset list contains invalid IDs")
         ids.append(preset_id)
 
     return ids
@@ -151,11 +155,7 @@ def test_stopped_local_configuration_can_be_set_and_reset(
     )
 
     # Then a concrete automatic value is persisted and state stays stopped
-    infrastructure = _get_active_configuration(exasol_path, deployment_dir)[
-        "infrastructure"
-    ]
-    assert isinstance(infrastructure, dict)
-    options = infrastructure["options"]
+    options = _local_options(exasol_path, deployment_dir)
     assert isinstance(options, dict)
     port_mapping = options["ports"]
     assert isinstance(port_mapping, str)
@@ -195,11 +195,7 @@ def test_running_local_configuration_requires_stop(
     # Then the command preserves configuration and directs the user to stop
     assert result.returncode != 0
     assert "exasol stop" in result.stderr
-    infrastructure = _get_active_configuration(exasol_path, deployment_dir)[
-        "infrastructure"
-    ]
-    assert isinstance(infrastructure, dict)
-    options = infrastructure["options"]
+    options = _local_options(exasol_path, deployment_dir)
     assert isinstance(options, dict)
     assert options["ports"] == "db:18563"
 
@@ -213,11 +209,7 @@ def _save_sidecar_host_port(deployment_dir: Path, port: int) -> None:
 
 
 def _saved_database_port(exasol_path: str, deployment_dir: Path) -> int:
-    infrastructure = _get_active_configuration(exasol_path, deployment_dir)[
-        "infrastructure"
-    ]
-    assert isinstance(infrastructure, dict)
-    options = infrastructure["options"]
+    options = _local_options(exasol_path, deployment_dir)
     assert isinstance(options, dict)
     port_mapping = options["ports"]
     assert isinstance(port_mapping, str)
@@ -285,10 +277,10 @@ def test_start_migrates_legacy_automatic_local_port_before_runtime(
     # Given a stopped deployment created by an older launcher with an automatic port
     deployment_dir = tmp_path / "deployment"
     _init_stopped_local_deployment(exasol_path, deployment_dir, 18563)
-    manifest_path = deployment_dir / "infrastructure" / "infrastructure.yaml"
-    manifest = manifest_path.read_text()
-    assert "ports: db:18563" in manifest
-    manifest_path.write_text(manifest.replace("ports: db:18563", "ports: auto"))
+    state_path = deployment_dir / ".exasolLauncherState.json"
+    state = json.loads(state_path.read_text())
+    state["variables"]["local"]["ports"] = "auto"
+    state_path.write_text(json.dumps(state))
 
     # And a visible but failing runtime executable, so start reaches the runtime
     fake_bin = tmp_path / "bin"
@@ -310,8 +302,8 @@ def test_start_migrates_legacy_automatic_local_port_before_runtime(
 
     # Then migration is persisted before the unrelated runtime failure
     assert result.returncode != 0
-    migrated = manifest_path.read_text()
-    match = re.search(r"^\s*ports:\s*db:(\d+)\s*$", migrated, re.MULTILINE)
+    migrated = json.loads(state_path.read_text())["variables"]["local"]["ports"]
+    match = re.fullmatch(r"db:(\d+)", migrated)
     assert match is not None
     assert int(match.group(1)) > 0
 
@@ -392,11 +384,7 @@ esac
         in json_result.stderr
     )
     assert "exasol config set" not in json_result.stderr
-    infrastructure = _get_active_configuration(exasol_path, deployment_dir)[
-        "infrastructure"
-    ]
-    assert isinstance(infrastructure, dict)
-    options = infrastructure["options"]
+    options = _local_options(exasol_path, deployment_dir)
     assert isinstance(options, dict)
     port_mapping = options["ports"]
     assert isinstance(port_mapping, str)
@@ -407,6 +395,13 @@ esac
         [exasol_path, "info", "--json", "--deployment-dir", str(deployment_dir)]
     )
     assert json.loads(info_result.stdout)["deploymentState"] == "stopped"
+
+
+def _local_options(exasol_path: str, deployment_dir: Path) -> object:
+    presets = _get_active_configuration(exasol_path, deployment_dir)["presets"]
+    assert isinstance(presets, list)
+
+    return presets[0]["options"]
 
 
 def _get_active_configuration(
@@ -441,7 +436,7 @@ def _copy_named_no_resource_presets(
         "named-no-resource-template",
         tmp_path / directory_name,
     )
-    infrastructure_manifest = infra_dir / "infrastructure.yaml"
+    infrastructure_manifest = infra_dir / "preset.yaml"
     infrastructure_manifest.write_text(
         infrastructure_manifest.read_text(encoding="utf-8").replace(
             "{{INFRASTRUCTURE_NAME}}",
@@ -449,7 +444,7 @@ def _copy_named_no_resource_presets(
         ),
         encoding="utf-8",
     )
-    installation_manifest = install_dir / "installation.yaml"
+    installation_manifest = install_dir / "preset.yaml"
     installation_manifest.write_text(
         installation_manifest.read_text(encoding="utf-8").replace(
             "{{INSTALLATION_NAME}}",
@@ -482,7 +477,7 @@ def test_config_set_updates_same_preset_variables(
             "--no-launcher-version-check",
         ]
     )
-    state_file = deployment_dir / "infrastructure" / "terraform.tfstate"
+    state_file = deployment_dir / "presets" / infra_dir.name / "terraform.tfstate"
     state_file.write_text("partial state")
 
     # When config set updates one same-preset parameter
@@ -727,7 +722,7 @@ def test_config_set_refuses_running_deployment(
 ) -> None:
     # Given an initialized deployment that is already running
     deployment_dir = tmp_path / "deployment"
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     run_command(
         [
             exasol_path,
@@ -786,7 +781,7 @@ def test_config_set_refuses_state_with_possible_resources(
     # Given an initialized deployment whose previous operation failed or was
     # interrupted, so deployment resources may already exist
     deployment_dir = tmp_path / "deployment"
-    infra_id = first_infrastructure_preset_id_or_skip(exasol_path)
+    infra_id = first_preset_id_or_skip(exasol_path)
     run_command(
         [
             exasol_path,
@@ -841,7 +836,7 @@ def test_install_updates_same_preset_configuration_before_retry(
             "--no-launcher-version-check",
         ]
     )
-    state_path = deployment_dir / "infrastructure" / "terraform.tfstate"
+    state_path = deployment_dir / "presets" / infra_dir.name / "terraform.tfstate"
     state_path.write_text("partial state")
 
     # When the same install command is rerun with updated configuration
@@ -939,7 +934,7 @@ def test_init_refuses_different_preset_without_remove(
     exasol_path: str, tmp_path: Path
 ) -> None:
     # Given a deployment initialized with one preset
-    first_preset, second_preset = _infrastructure_presets_or_skip(exasol_path, 2)
+    first_preset, second_preset = _presets_or_skip(exasol_path, 2)
     deployment_dir = tmp_path / "deployment"
     run_command(
         [
@@ -1021,7 +1016,7 @@ def test_install_refuses_different_preset_without_removing_local_state(
 def test_destroy_remove_removes_local_deployment_directory(
     exasol_path: str, tmp_path: Path
 ) -> None:
-    # Given a minimal initialized deployment whose backend has no external resources
+    # Given a minimal initialized deployment whose presets have no external resources
     infra_dir, install_dir = _copy_named_no_resource_presets(
         tmp_path,
         "destroy-remove",
@@ -1107,7 +1102,7 @@ def test_remove_removes_local_deployment_directory_without_destroy(
 def test_removal_without_terminal_proceeds_without_auto_approve(
     exasol_path: str, tmp_path: Path, command: str, extra_args: list[str]
 ) -> None:
-    # Given a minimal initialized deployment whose backend has no external resources
+    # Given a minimal initialized deployment whose presets have no external resources
     infra_dir, install_dir = _copy_named_no_resource_presets(
         tmp_path,
         f"{command}-no-terminal",
@@ -1195,7 +1190,7 @@ def test_install_retries_same_preset_after_failed_state(
             "--no-launcher-version-check",
         ]
     )
-    state_path = deployment_dir / "infrastructure" / "terraform.tfstate"
+    state_path = deployment_dir / "presets" / infra_dir.name / "terraform.tfstate"
     state_path.write_text("partial state")
     launcher_state_path = deployment_dir / ".exasolLauncherState.json"
     _set_workflow_state(deployment_dir, {"deploymentFailed": {"error": "failed"}})

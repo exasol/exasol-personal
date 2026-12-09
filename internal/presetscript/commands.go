@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/exasol/exasol-personal/internal/remote"
+	"github.com/exasol/exasol-personal/internal/util"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 )
@@ -88,7 +89,7 @@ func (c *commandRunner) run(
 		cmd.Env = environment
 		cmd.Stdout, cmd.Stderr = stdout, stderr
 
-		return cmd.Run()
+		return util.RunInterruptible(cmd)
 	})
 	if err != nil && (check || !isExitError(err)) {
 		return nil, err

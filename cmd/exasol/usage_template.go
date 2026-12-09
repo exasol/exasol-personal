@@ -7,21 +7,14 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
 
 // nolint: gochecknoinits
 func init() {
-	cobra.AddTemplateFunc("hasInfrastructureVariableFlags", hasInfrastructureVariableFlags)
-	cobra.AddTemplateFunc("infrastructureVariableFlagsTitle", infrastructureVariableFlagsTitle)
-	cobra.AddTemplateFunc("infrastructureVariableFlagUsages", infrastructureVariableFlagUsages)
-	cobra.AddTemplateFunc("hasInstallationVariableFlags", hasInstallationVariableFlags)
-	cobra.AddTemplateFunc("installationVariableFlagsTitle", installationVariableFlagsTitle)
-	cobra.AddTemplateFunc("installationVariableFlagUsages", installationVariableFlagUsages)
-	cobra.AddTemplateFunc("hasBackendOptionFlags", hasBackendOptionFlags)
-	cobra.AddTemplateFunc("backendOptionFlagsTitle", backendOptionFlagsTitle)
-	cobra.AddTemplateFunc("backendOptionFlagUsages", backendOptionFlagUsages)
+	cobra.AddTemplateFunc("presetVariableSections", presetVariableSections)
 	cobra.AddTemplateFunc("hasGlobalFlags", hasGlobalFlags)
 	cobra.AddTemplateFunc("globalFlagUsages", globalFlagUsages)
 	cobra.AddTemplateFunc("commandsInGroup", commandsInGroup)
@@ -64,135 +57,47 @@ func globalFlagUsages(cmd *cobra.Command) string {
 	return strings.TrimRight(flagset.FlagUsages(), "\n")
 }
 
-func isInfrastructureVariableFlagName(flagName string) bool {
-	if strings.TrimSpace(flagName) == "" {
-		return false
-	}
-	_, ok := infraFlagToVarName[flagName]
-
-	return ok
+// presetVariableSection lists the variable flags of one preset in help.
+type presetVariableSection struct {
+	Title  string
+	Usages string
 }
 
-func isInstallationVariableFlagName(flagName string) bool {
-	if strings.TrimSpace(flagName) == "" {
-		return false
+func presetVariableSections(cmd *cobra.Command) []presetVariableSection {
+	var sections []presetVariableSection
+	var flagsets []*pflag.FlagSet
+	for _, variable := range variableFlags[cmd] {
+		flag := cmd.LocalNonPersistentFlags().Lookup(variable.Flag)
+		if flag == nil {
+			continue
+		}
+		if len(sections) == 0 || sections[len(sections)-1].Title != presetSectionTitle(variable) {
+			sections = append(sections, presetVariableSection{Title: presetSectionTitle(variable)})
+			flagset := pflag.NewFlagSet(variable.Preset, pflag.ContinueOnError)
+			flagset.SortFlags = false
+			flagsets = append(flagsets, flagset)
+		}
+		flagsets[len(flagsets)-1].AddFlag(flag)
 	}
-	_, ok := installFlagToVarName[flagName]
+	for index := range sections {
+		sections[index].Usages = strings.TrimRight(flagsets[index].FlagUsages(), "\n")
+	}
 
-	return ok
+	return sections
 }
 
-func hasInfrastructureVariableFlags(cmd *cobra.Command) bool {
-	if cmd == nil {
-		return false
-	}
+func presetSectionTitle(variable presets.VariableFlag) string {
+	return fmt.Sprintf("Parameters of preset `%s`:", variable.Preset)
+}
 
-	// Only consider non-persistent local flags so we don't accidentally pull in
-	// root persistent flags.
-	for flagName := range infraFlagToVarName {
-		if cmd.LocalNonPersistentFlags().Lookup(flagName) != nil {
+func isPresetVariableFlagName(cmd *cobra.Command, flagName string) bool {
+	for _, variable := range variableFlags[cmd] {
+		if variable.Flag == flagName {
 			return true
 		}
 	}
 
 	return false
-}
-
-func infrastructureVariableFlagsTitle(cmd *cobra.Command) string {
-	label := ""
-	if cmd != nil && cmd.Annotations != nil {
-		label = strings.TrimSpace(cmd.Annotations[infraPresetLabelAnnotationKey])
-	}
-	if label == "" {
-		return "Infrastructure variable flags:"
-	}
-
-	return fmt.Sprintf("Infrastructure variable flags of preset `%s`:", label)
-}
-
-func infrastructureVariableFlagUsages(cmd *cobra.Command) string {
-	flagset := pflag.NewFlagSet("infrastructure-variables", pflag.ContinueOnError)
-	for flagName := range infraFlagToVarName {
-		if f := cmd.LocalNonPersistentFlags().Lookup(flagName); f != nil {
-			flagset.AddFlag(f)
-		}
-	}
-
-	return strings.TrimRight(flagset.FlagUsages(), "\n")
-}
-
-func hasInstallationVariableFlags(cmd *cobra.Command) bool {
-	if cmd == nil {
-		return false
-	}
-
-	for flagName := range installFlagToVarName {
-		if cmd.LocalNonPersistentFlags().Lookup(flagName) != nil {
-			return true
-		}
-	}
-
-	return false
-}
-
-func installationVariableFlagsTitle(cmd *cobra.Command) string {
-	label := ""
-	if cmd != nil && cmd.Annotations != nil {
-		label = strings.TrimSpace(cmd.Annotations[installPresetLabelAnnotationKey])
-	}
-	if label == "" {
-		return "Installation variable flags:"
-	}
-
-	return fmt.Sprintf("Installation variable flags of preset `%s`:", label)
-}
-
-func installationVariableFlagUsages(cmd *cobra.Command) string {
-	flagset := pflag.NewFlagSet("installation-variables", pflag.ContinueOnError)
-	for flagName := range installFlagToVarName {
-		if f := cmd.LocalNonPersistentFlags().Lookup(flagName); f != nil {
-			flagset.AddFlag(f)
-		}
-	}
-
-	return strings.TrimRight(flagset.FlagUsages(), "\n")
-}
-
-func hasBackendOptionFlags(cmd *cobra.Command) bool {
-	if cmd == nil {
-		return false
-	}
-
-	for _, flagName := range backendOptionFlagNames(cmd) {
-		if flag := cmd.LocalNonPersistentFlags().Lookup(flagName); flag != nil && !flag.Hidden {
-			return true
-		}
-	}
-
-	return false
-}
-
-func backendOptionFlagsTitle(cmd *cobra.Command) string {
-	label := ""
-	if cmd != nil && cmd.Annotations != nil {
-		label = strings.TrimSpace(cmd.Annotations[backendOptionPresetLabelAnnotationKey])
-	}
-	if label == "" {
-		return "Backend option flags:"
-	}
-
-	return fmt.Sprintf("Backend option flags of preset `%s`:", label)
-}
-
-func backendOptionFlagUsages(cmd *cobra.Command) string {
-	flagset := pflag.NewFlagSet("backend-options", pflag.ContinueOnError)
-	for _, flagName := range backendOptionFlagNames(cmd) {
-		if f := cmd.LocalNonPersistentFlags().Lookup(flagName); f != nil {
-			flagset.AddFlag(f)
-		}
-	}
-
-	return strings.TrimRight(flagset.FlagUsages(), "\n")
 }
 
 func commandsInGroup(cmd *cobra.Command, groupID string) []*cobra.Command {
@@ -270,13 +175,7 @@ func otherLocalFlags(cmd *cobra.Command) []*pflag.Flag {
 			// Render --help under Global Flags.
 			return
 		}
-		if isInfrastructureVariableFlagName(flag.Name) {
-			return
-		}
-		if isInstallationVariableFlagName(flag.Name) {
-			return
-		}
-		if isBackendOptionFlagName(cmd, flag.Name) {
+		if isPresetVariableFlagName(cmd, flag.Name) {
 			return
 		}
 		flags = append(flags, flag)
@@ -317,14 +216,8 @@ const customUsageTemplate = `Usage:
 {{- if hasGlobalFlags .}}Global Flags:
 {{globalFlagUsages . | trimTrailingWhitespaces}}
 
-{{end}}{{if hasInfrastructureVariableFlags .}}{{infrastructureVariableFlagsTitle .}}
-{{infrastructureVariableFlagUsages . | trimTrailingWhitespaces}}
-
-{{end}}{{if hasInstallationVariableFlags .}}{{installationVariableFlagsTitle .}}
-{{installationVariableFlagUsages . | trimTrailingWhitespaces}}
-
-{{end}}{{if hasBackendOptionFlags .}}{{backendOptionFlagsTitle .}}
-{{backendOptionFlagUsages . | trimTrailingWhitespaces}}
+{{end}}{{range presetVariableSections .}}{{.Title}}
+{{.Usages | trimTrailingWhitespaces}}
 
 {{end}}{{if hasOtherLocalFlags .}}Flags:
 {{otherLocalFlagUsages . | trimTrailingWhitespaces}}

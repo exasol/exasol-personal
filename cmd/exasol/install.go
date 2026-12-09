@@ -8,7 +8,6 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/deploy"
-	"github.com/exasol/exasol-personal/internal/presets"
 	"github.com/spf13/cobra"
 )
 
@@ -27,12 +26,12 @@ var installCmdBaseDesc = installCmdShortDesc + `
 var installCmdLongDesc = presetCommandLongDesc(installCmdBaseDesc, presetArgumentsHelp)
 
 var installCmd = &cobra.Command{
-	Use:   "install <infra preset name-or-path> [install preset name-or-path]",
+	Use:   "install <preset name-or-path>...",
 	Short: installCmdShortDesc,
 	Long:  installCmdLongDesc,
-	Example: "  exasol install " + presets.DefaultInfrastructure + "\n" +
-		"  exasol install " + presets.DefaultInfrastructure + " " + presets.DefaultInstallation,
-	Args:    cobra.RangeArgs(minPresetArgs, maxPresetArgs),
+	Example: "  exasol install local\n" +
+		"  exasol install aws ubuntu",
+	Args:    cobra.MinimumNArgs(minPresetArgs),
 	GroupID: rootCmdGroupEssential,
 }
 
@@ -57,6 +56,7 @@ func init() {
 	registerInitFlags(installCmd, commonFlags)
 	registerDeploymentDirFlag(installCmd, commonFlags)
 	registerVerboseFlag(installCmd, commonFlags)
+	registerUpdateLockfileFlag(installCmd, commonFlags)
 	rootCmd.AddCommand(installCmd)
 }
 
@@ -75,30 +75,13 @@ func runInstallPreRun(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	infraVars := collectInfrastructureVariableOverrides(cmd)
-	installVars := collectInstallationVariableOverrides(cmd)
-	infraPreset, err := resolvePresetRef(
-		cmd.Context(),
-		args[0],
-		presets.PresetTypeInfrastructure,
-	)
-	if err != nil {
-		return err
-	}
-	installPreset, err := resolveInstallationPresetRef(cmd.Context(), args, 1, infraPreset)
+	variables := collectVariableValues(cmd)
+	selected, err := resolvePresetRefs(cmd.Context(), args)
 	if err != nil {
 		return err
 	}
 
-	if err := initializeInstall(
-		cmd,
-		deployment,
-		wasInitialized,
-		infraPreset,
-		installPreset,
-		infraVars,
-		installVars,
-	); err != nil {
+	if err := initializeInstall(cmd, deployment, wasInitialized, selected, variables); err != nil {
 		return err
 	}
 
@@ -113,20 +96,11 @@ func initializeInstall(
 	cmd *cobra.Command,
 	deployment config.DeploymentDir,
 	wasInitialized bool,
-	infraPreset deploy.PresetRef,
-	installPreset deploy.PresetRef,
-	infraVars map[string]string,
-	installVars map[string]string,
+	selected []deploy.PresetRef,
+	variables map[string]string,
 ) error {
 	if wasInitialized {
-		if err := prepareInitializedInstall(
-			cmd,
-			deployment,
-			infraPreset,
-			installPreset,
-			infraVars,
-			installVars,
-		); err != nil {
+		if err := prepareInitializedInstall(cmd, deployment, selected, variables); err != nil {
 			return fmt.Errorf("initialization failed: %w", err)
 		}
 
@@ -137,12 +111,10 @@ func initializeInstall(
 		cmd.Context(),
 		deployment,
 		deploy.InitOptions{
-			InfrastructurePreset: infraPreset,
-			InstallationPreset:   installPreset,
-			InfraVars:            infraVars,
-			InstallVars:          installVars,
-			VersionCheckEnabled:  !commonFlags.NoLauncherVersionCheck,
-			CurrentVersion:       CurrentLauncherVersion,
+			Presets:             selected,
+			Variables:           variables,
+			VersionCheckEnabled: !commonFlags.NoLauncherVersionCheck,
+			CurrentVersion:      CurrentLauncherVersion,
 		},
 	); err != nil {
 		return fmt.Errorf("initialization failed: %w", err)
@@ -158,7 +130,7 @@ func runInstallPersistentPostRun(cmd *cobra.Command, _ []string) error {
 		deployment,
 		commonFlags.DeployVerbose,
 		deploy.DeployOptions{
-			BackendOptions: collectBackendOptions(cmd),
+			UpdateLockfile: commonFlags.UpdateLockfile,
 			RuntimePreparation: hostRuntimePreparationOptions(
 				cmd, rootOpts.ApprovalMode(),
 			),
@@ -186,20 +158,15 @@ func installDeploymentFailure(cause error) error {
 func prepareInitializedInstall(
 	cmd *cobra.Command,
 	deployment config.DeploymentDir,
-	infraPreset deploy.PresetRef,
-	installPreset deploy.PresetRef,
-	infraVars map[string]string,
-	installVars map[string]string,
+	selected []deploy.PresetRef,
+	variables map[string]string,
 ) error {
-	if err := ensureRequestedPresetsMatchInitializedDeployment(
-		cmd.Context(),
-		deployment,
-		infraPreset,
-		installPreset,
+	if err := deploy.EnsureDeploymentPresetIdentityMatches(
+		cmd.Context(), deployment, selected,
 	); err != nil {
 		return err
 	}
-	_, _, err := applyConfigurationPatchIfProvided(cmd, infraVars, installVars)
+	_, _, err := applyConfigurationPatchIfProvided(cmd, variables)
 
 	return err
 }

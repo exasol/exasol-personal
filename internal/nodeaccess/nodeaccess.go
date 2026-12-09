@@ -141,8 +141,14 @@ func (t *commandTransport) Shell(ctx context.Context) error {
 	return t.start(ctx, t.access.Shell, Stdio{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
 }
 
-func (t *commandTransport) Run(ctx context.Context, argv []string, _ bool, stdio Stdio) error {
-	return t.start(ctx, append(slices.Clone(t.access.Exec), argv...), stdio)
+//nolint:revive // tty selects the terminal arguments.
+func (t *commandTransport) Run(ctx context.Context, argv []string, tty bool, stdio Stdio) error {
+	prefix := t.access.Exec
+	if tty && len(t.access.ExecTty) > 0 {
+		prefix = t.access.ExecTty
+	}
+
+	return t.start(ctx, append(slices.Clone(prefix), argv...), stdio)
 }
 
 // executable resolves a resource on every use, so a cleared cache or an
