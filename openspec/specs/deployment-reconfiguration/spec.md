@@ -6,12 +6,20 @@ TBD - created by archiving change support-deployment-reconfiguration. Update Pur
 ## Requirements
 
 ### Requirement: Launcher SHALL persist deployment preset identity
-The launcher SHALL persist the selected infrastructure preset identity and installation preset identity when a deployment directory is initialized. A preset selected by location SHALL be identified by that location in canonical form.
+The launcher SHALL persist the identity of every selected preset and
+dependency, in the order the deployment runs them, when a deployment directory
+is initialized. A preset selected by location SHALL be identified by that
+location in canonical form.
 
 #### Scenario: Built-in preset identity is persisted
 - **WHEN** a user initializes a deployment directory with built-in presets
-- **THEN** the launcher state records the selected infrastructure preset name
-- **AND** the launcher state records the selected installation preset name
+- **THEN** the launcher state records each selected preset name in the order
+  given
+
+#### Scenario: Dependencies are persisted in run order
+- **WHEN** a user initializes a deployment directory with a preset that
+  declares a dependency
+- **THEN** the launcher state records the dependency before the preset
 
 #### Scenario: Preset identity is available for later command decisions
 - **WHEN** a user later runs `init`, `config`, or `install` in the initialized deployment directory

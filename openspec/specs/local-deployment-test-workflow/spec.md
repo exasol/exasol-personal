@@ -51,7 +51,7 @@ The local deployment test suite SHALL run portable lifecycle coverage on every e
 - **THEN** those cases are explicitly skipped as macOS VM-specific
 
 #### Scenario: A test rejects local deployments
-- **WHEN** a test unconditionally skips for the local infrastructure preset
+- **WHEN** a test unconditionally skips for the `local` preset
 - **THEN** it is not selected by the local deployment test marker
 
 #### Scenario: Optional custom-SLC input is absent

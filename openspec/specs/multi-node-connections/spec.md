@@ -4,9 +4,10 @@
 Establish database connections by combining installation login permission with infrastructure-reported public endpoints, while preserving access to legacy deployments.
 
 ## Requirements
+
 ### Requirement: Connection selection follows saved deployment support
 
-`exasol connect` SHALL combine saved installation login permission with the public node addresses and client-facing database ports reported by the infrastructure preset. For deployments permitting logins on all nodes, it SHALL select the exposed eligible endpoints and their shared port. For unmarked deployments, it SHALL use the saved primary connection.
+`exasol connect` SHALL combine the saved login permission with the public node addresses and client-facing database ports reported by the deployment's presets. For deployments permitting logins on all nodes, it SHALL select the exposed eligible endpoints and their shared port. For unmarked deployments, it SHALL use the saved primary connection.
 
 #### Scenario: Multiple eligible cloud nodes
 
@@ -15,17 +16,17 @@ Establish database connections by combining installation login permission with i
 
 #### Scenario: Only a secondary node is publicly exposed
 
-- **WHEN** a deployment permits logins on all nodes and infrastructure reports a public database endpoint only for a secondary node
+- **WHEN** a deployment permits logins on all nodes and the presets report a public database endpoint only for a secondary node
 - **THEN** the launcher uses that secondary node's public host and database port
 
 #### Scenario: Known nodes have no public endpoints
 
-- **WHEN** a deployment permits logins on all nodes and infrastructure reports nodes without public database endpoints
-- **THEN** the connection attempt fails with an error identifying the missing infrastructure endpoints
+- **WHEN** a deployment permits logins on all nodes and the presets report nodes without public database endpoints
+- **THEN** the connection attempt fails with an error identifying the missing endpoints
 
 #### Scenario: Unmarked deployment
 
-- **WHEN** a user connects to a deployment whose saved installation preset omits multi-node support
+- **WHEN** a user connects to a deployment whose saved presets omit multi-node support
 - **THEN** the launcher uses its saved primary host and database port
 
 #### Scenario: Local deployment

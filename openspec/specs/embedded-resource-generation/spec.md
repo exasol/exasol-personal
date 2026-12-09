@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change add-embedded-resource-management. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: Resources declare whether they are embeddable
 The resource specification format SHALL support a resource-level `embed: true` field, applying uniformly to every platform declared under that resource's artifact map.
 
@@ -93,7 +95,7 @@ An embedded resource's cache identity SHALL be the content hash the build-time g
 - **THEN** it records the same identity for that resource both times
 
 ### Requirement: Built-in preset directories are embedded through generation
-Built-in infrastructure and installation preset directories SHALL be embedded through the build-time resource generator as one independently addressable resource per preset, not through native Go source embedding.
+Built-in preset directories SHALL be embedded through the build-time resource generator as one independently addressable resource per preset, not through native Go source embedding.
 
 #### Scenario: A new preset directory needs no source-code edit
 - **WHEN** a new built-in preset directory is added under the existing preset catalog entry's

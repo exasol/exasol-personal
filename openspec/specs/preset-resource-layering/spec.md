@@ -5,10 +5,11 @@ Define how preset resource declarations extend launcher resources without
 crossing preset or phase boundaries.
 
 ## Requirements
+
 ### Requirement: A preset SHALL declare its own resource specification
-An infrastructure or installation preset SHALL be able to ship a resource
-specification of its own, using the same format the launcher uses. Resources it
-declares SHALL be resolvable while that preset is being evaluated.
+A preset or dependency SHALL be able to ship a resource specification of its
+own, using the same format the launcher uses. Resources it declares SHALL be
+resolvable while that preset's functions run.
 
 #### Scenario: Preset without a specification is unaffected
 - **WHEN** a preset ships no resource specification
@@ -27,35 +28,39 @@ declares SHALL be resolvable while that preset is being evaluated.
 - **THEN** the launcher's warning names that field
 
 ### Requirement: Preset selections SHALL resolve from launcher resources
-The launcher SHALL resolve the selected infrastructure and installation presets
-before applying either preset's resource layer.
+The launcher SHALL resolve every preset selected on the command line from
+launcher resources before applying any preset's resource layer.
 
 #### Scenario: Launcher-selected installation preset remains selected
-- **WHEN** an infrastructure preset declares a resource matching the selected
-  installation preset
-- **THEN** the launcher evaluates the installation preset selected from launcher
+- **WHEN** a selected preset declares a resource matching a preset selected
+  after it
+- **THEN** the launcher evaluates the later preset as selected from launcher
   resources
 
 #### Scenario: Launcher-selected infrastructure preset remains selected
-- **WHEN** an installation preset declares a resource matching the selected
-  infrastructure preset
-- **THEN** the launcher evaluates the infrastructure preset selected from
-  launcher resources
+- **WHEN** a selected preset declares a resource matching a preset selected
+  before it
+- **THEN** the launcher evaluates the earlier preset as selected from launcher
+  resources
 
 ### Requirement: Preset resources SHALL be scoped to one evaluation
-Resources declared by an infrastructure preset SHALL apply to every command that
-works on its deployment. Resources declared by an installation preset SHALL
-apply to its install steps only. Each preset's layer SHALL derive directly from
-the launcher resources.
+Resources declared by a preset SHALL apply while that preset's functions run,
+for every command that works on its deployment, and while its dependencies are
+resolved. Each preset's layer SHALL derive directly from the launcher
+resources.
 
 #### Scenario: One preset's resources do not reach another
 - **WHEN** two presets each declare a resource under the same name
-- **THEN** each preset resolves its own declaration while it is being evaluated
+- **THEN** each preset resolves its own declaration while its functions run
 
 #### Scenario: An infrastructure preset override applies to later commands on its deployment
-- **WHEN** a deployment's infrastructure preset overrides a launcher resource
-- **AND** a later command works on that deployment
+- **WHEN** a deployment's preset overrides a launcher resource
+- **AND** a later command runs that preset's functions
 - **THEN** the command resolves the preset's declaration
+
+#### Scenario: Dependency resolves through its dependent's resources
+- **WHEN** a preset declares a resource and a dependency of the same name
+- **THEN** the launcher resolves the dependency from the preset's declaration
 
 ### Requirement: Preset resources SHALL override launcher resources
 A resource declared by a preset SHALL take precedence over a launcher resource

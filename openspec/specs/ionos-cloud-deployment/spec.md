@@ -6,7 +6,7 @@ Defines how Exasol Personal is deployed, stopped, started, and destroyed in an I
 ## Requirements
 
 ### Requirement: Exasol Personal deploys to IONOS Cloud with token authentication
-`exasol install ionos` SHALL provision an Exasol Personal cluster in the IONOS Cloud contract that the API token in `IONOS_TOKEN` belongs to, using the `ubuntu` installation preset by default.
+`exasol install ionos` SHALL provision an Exasol Personal cluster in the IONOS Cloud contract that the API token in `IONOS_TOKEN` belongs to, adding the `ubuntu` preset by default.
 
 #### Scenario: Install a single-node cluster with defaults
 - **WHEN** a user with a valid token in `IONOS_TOKEN` runs `exasol install ionos`

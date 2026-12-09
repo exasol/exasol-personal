@@ -2,13 +2,15 @@
 
 ## Purpose
 Reduce provider cloud-init payload size by distributing installation and infrastructure file overlays through provider-managed HTTPS object storage while keeping bootstrap metadata embedded.
+
 ## Requirements
+
 ### Requirement: Provider presets SHALL externalize bootstrap file overlays through deployment object storage
-Each infrastructure preset for AWS, Azure, Exoscale, and STACKIT SHALL upload all files from the selected installation preset `files/**` tree and the provider preset `files/**` tree into a deployment-scoped bootstrap object store during infrastructure provisioning, using the host `dest_path` with its leading `/` stripped as the object key.
+Each infrastructure preset for AWS, Azure, Exoscale, and STACKIT SHALL upload all files from the deployment's merged `files/root/**` tree into a deployment-scoped bootstrap object store during infrastructure provisioning, using the file's path relative to `files/root/` as the object key.
 
 #### Scenario: Upload bootstrap assets for a deployment
 - **WHEN** a deployment is created with any supported provider preset
-- **THEN** the preset uploads every installation overlay file and provider overlay file needed on the host into a provider-managed bootstrap object store for that deployment
+- **THEN** the preset uploads every file from the merged `files/root/` tree, including files contributed by every other preset of the deployment, into a provider-managed bootstrap object store for that deployment
 
 #### Scenario: Refresh uploaded assets after file content changes
 - **WHEN** a bootstrap asset file changes and the infrastructure is applied again
@@ -39,7 +41,7 @@ For uploaded bootstrap assets, provider presets SHALL render cloud-init `write_f
 
 #### Scenario: Preserve bootstrap metadata as embedded content
 - **WHEN** cloud-init is rendered for a deployment
-- **THEN** the preset still embeds `installation/cloudconf/*`, `/etc/exasol_launcher/infrastructure.json`, and `/etc/exasol_launcher/node.json` directly in cloud-init instead of moving them to object storage
+- **THEN** the preset still embeds the merged `files/cloudconf/*` parts, `/etc/exasol_launcher/infrastructure.json`, and `/etc/exasol_launcher/node.json` directly in cloud-init instead of moving them to object storage
 
 ### Requirement: Bootstrap object storage SHALL be lifecycle-bound to the deployment
 Each provider preset SHALL create a dedicated bootstrap object store for the deployment, keep it separate from archive storage, and delete its uploaded assets and backing storage when the deployment is destroyed.

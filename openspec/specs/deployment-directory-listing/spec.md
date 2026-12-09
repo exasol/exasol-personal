@@ -2,7 +2,9 @@
 
 ## Purpose
 Define how `exasol deployments list` enumerates known deployment directories and reports their deployment status and preset identity, so users can discover and manage multiple named deployment directories.
+
 ## Requirements
+
 ### Requirement: CLI SHALL list known deployment directories
 `exasol deployments list` SHALL enumerate default and named deployment
 directories at the new managed-deployments root and include a deployment at
@@ -58,7 +60,7 @@ contain it. The root locations are specified by
   filesystem iteration order
 
 ### Requirement: Listing SHALL report deployment status and preset identity
-For each listed deployment directory, `exasol deployments list` SHALL report the same current status as `exasol status`, and when that status is not `not_initialized`, its infrastructure and installation preset identity. The command SHALL resolve deployment statuses concurrently under one five-second bound.
+For each listed deployment directory, `exasol deployments list` SHALL report the same current status as `exasol status`, and when that status is not `not_initialized`, the identity of each selected preset, in run order. The command SHALL resolve deployment statuses concurrently under one five-second bound.
 
 #### Scenario: Uninitialized deployment is reported without failing the listing
 - **WHEN** a user runs `exasol deployments list`
@@ -76,25 +78,25 @@ For each listed deployment directory, `exasol deployments list` SHALL report the
 - **WHEN** a user runs `exasol deployments list`
 - **AND** a listed deployment's database is running and ready
 - **THEN** that entry reports status `database_ready`
-- **AND** that entry reports the infrastructure and installation preset identity
+- **AND** that entry reports the identity of each selected preset
 
 #### Scenario: Unreachable deployment reports its current status
 - **WHEN** a user runs `exasol deployments list`
 - **AND** a listed deployment's persisted state is running but its database is unreachable
 - **THEN** that entry reports status `database_connection_failed`
-- **AND** that entry reports the infrastructure and installation preset identity
+- **AND** that entry reports the identity of each selected preset
 
 #### Scenario: Stopped deployment reports its current status
 - **WHEN** a user runs `exasol deployments list`
 - **AND** a listed deployment has been deployed and subsequently stopped
 - **THEN** that entry reports status `stopped`
-- **AND** that entry reports the infrastructure and installation preset identity
+- **AND** that entry reports the identity of each selected preset
 
 #### Scenario: Deployment with an in-progress, interrupted, or failed operation reports that status
 - **WHEN** a user runs `exasol deployments list`
 - **AND** a listed deployment directory has a pending, interrupted, or failed deploy/destroy operation
 - **THEN** that entry reports status `operation_in_progress`, `interrupted`, or `deployment_failed` respectively
-- **AND** that entry reports the infrastructure and installation preset identity
+- **AND** that entry reports the identity of each selected preset
 
 #### Scenario: Multiple slow status checks share one bound
 - **WHEN** multiple listed deployments do not complete their status checks within five seconds
@@ -103,9 +105,8 @@ For each listed deployment directory, `exasol deployments list` SHALL report the
 
 #### Scenario: Listing a deployment directory does not modify it
 - **WHEN** a user runs `exasol deployments list`
-- **AND** a listed deployment directory's status is not `not_initialized` but its preset identity is not yet persisted in its state file
-- **THEN** that entry reports a derived preset identity
-- **AND** the deployment directory's state file is not modified as a result of running `exasol deployments list`
+- **THEN** the state file of every listed deployment directory keeps its
+  content
 
 ### Requirement: Listing SHALL support JSON output
 `exasol deployments list` SHALL support a `--json` flag that emits the same information as structured JSON instead of human-readable text.

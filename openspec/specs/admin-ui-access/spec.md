@@ -2,16 +2,18 @@
 
 ## Purpose
 TBD - created by archiving change add-admin-ui-capability. Update Purpose after archive.
+
 ## Requirements
-### Requirement: Infrastructure presets declare Admin UI support
-The system SHALL allow infrastructure presets to declare that they support Administration UI exposure through an `admin-ui` provided capability.
+
+### Requirement: Presets declare Admin UI support
+The system SHALL allow presets to declare that they support Administration UI exposure through an `admin-ui` provided capability.
 
 #### Scenario: Preset advertises Admin UI support
-- **WHEN** an infrastructure preset includes `admin-ui` in `compatibility.provides`
+- **WHEN** a preset includes `admin-ui` in `compatibility.provides`
 - **THEN** the launcher treats that preset as capable of exposing Administration UI access
 
 #### Scenario: Preset omits Admin UI support
-- **WHEN** an infrastructure preset does not include `admin-ui` in `compatibility.provides`
+- **WHEN** a preset does not include `admin-ui` in `compatibility.provides`
 - **THEN** the launcher does not assume that Administration UI access is available for deployments using that preset
 
 ### Requirement: Deployment metadata contains resolved Admin UI access
@@ -30,7 +32,7 @@ The system SHALL represent Administration UI access as optional resolved connect
 - **THEN** `deployment.json` omits Admin UI connection metadata
 
 #### Scenario: Cloud backend exposes provider-specific Admin UI
-- **WHEN** a cloud infrastructure preset writes deployment metadata for a deployment that supports Admin UI
+- **WHEN** a cloud preset writes deployment metadata for a deployment that supports Admin UI
 - **THEN** the Admin UI connection URL uses the provider-specific reachable host or address for that deployment
 
 ### Requirement: Connection instructions conditionally show Admin UI
@@ -54,4 +56,3 @@ The system SHALL preserve compatibility with existing deployment metadata that o
 #### Scenario: Legacy node UI port exists
 - **WHEN** `deployment.json` contains node database UI port metadata but no explicit connection metadata
 - **THEN** the launcher derives connection metadata that includes Administration UI access
-
