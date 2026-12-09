@@ -82,3 +82,38 @@ def test_deploy_fails_clearly_with_invalid_aws_credentials(
             "access denied",
         )
     ), f"Expected an auth-related error, got: {combined!r}"
+
+
+@pytest.mark.skipif(
+    sys.platform.startswith("win"),
+    reason="Test is not supported on Windows OS",
+)
+@pytest.mark.chaos
+@pytest.mark.openspec("ionos-cloud-deployment")
+@pytest.mark.providers("ionos")
+def test_deploy_fails_with_authentication_error_for_invalid_ionos_token(
+    fresh_deployment: Deployment,
+) -> None:
+    # Given an initialized deployment and an invalid IONOS token
+    bad_env = {**os.environ, "IONOS_TOKEN": "invalid"}
+
+    # When deploy runs
+    proc = subprocess.run(
+        [
+            fresh_deployment.launcher.launcher_path,
+            "deploy",
+            "--deployment-dir",
+            fresh_deployment.deployment_dir.name,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=bad_env,
+    )
+
+    # Then deploy fails with an authentication error
+    assert proc.returncode != 0
+    combined = (proc.stdout + proc.stderr).lower()
+    assert any(token in combined for token in ("401", "unauthorized", "auth")), (
+        f"Expected an auth-related error, got: {combined!r}"
+    )

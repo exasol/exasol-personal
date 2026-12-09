@@ -98,6 +98,28 @@ func TestResourceContextIgnoresInvalidSpecificationWithWarning(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // The process-wide logger must capture the warning.
+func TestResourceContextWarningNamesUnrecognizedField(t *testing.T) {
+	// Given
+	presetDir := t.TempDir()
+	writePresetSpec(t, presetDir, "tool:\n  unexpected_field: true\n")
+	var logs bytes.Buffer
+	originalLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(originalLogger)
+	ctx := testResolverContext(t, resource.ResourceSpec{})
+
+	// When
+	_, _, err := ResourceContext(ctx, PresetRef{Path: presetDir})
+	// Then
+	if err != nil {
+		t.Fatalf("layer preset resources: %v", err)
+	}
+	if logText := logs.String(); !strings.Contains(logText, "unexpected_field") {
+		t.Fatalf("warning = %q, want the unrecognized field", logText)
+	}
+}
+
 //nolint:paralleltest // The process-wide logger must capture each directive warning.
 func TestResourceContextIgnoresBuildDirectivesWithWarnings(t *testing.T) {
 	for _, directive := range []struct {
@@ -379,6 +401,35 @@ func TestListEmbeddedPresets_EmptyWithoutPresets(t *testing.T) {
 	// Then
 	if len(names) != 0 {
 		t.Fatalf("expected no preset names, got %v", names)
+	}
+}
+
+func TestDir_NamedPresetResolvesAsItsResource(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	source := t.TempDir()
+	manifest := []byte("name: aws\ndescription: Test\n")
+	if err := os.WriteFile(filepath.Join(source, ManifestFilename), manifest, 0o600); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	ctx := testResolverContext(t, resource.ResourceSpec{
+		presetsResource + "/aws": memberDef(source),
+	})
+
+	// When
+	dir, err := Dir(ctx, PresetRef{Name: "aws"})
+	// Then
+	if err != nil {
+		t.Fatalf("resolve preset: %v", err)
+	}
+	resolved, err := resource.FromContext(ctx).Resolve(ctx, presetsResource+"/aws")
+	if err != nil || dir != resolved {
+		t.Fatalf("expected the resolved resource %q, got %q, %v", resolved, dir, err)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, ManifestFilename))
+	if err != nil || !bytes.Equal(content, manifest) {
+		t.Fatalf("expected the manifest %q, got %q, %v", manifest, content, err)
 	}
 }
 

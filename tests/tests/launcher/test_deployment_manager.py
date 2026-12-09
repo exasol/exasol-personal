@@ -22,6 +22,7 @@ from tests.conftest import (
     _requires_cloud_opt_in,
     _validate_launcher_boundary,
     _xdist_group,
+    pytest_collection_modifyitems,
 )
 
 
@@ -478,3 +479,54 @@ def test_evidence_summary_reports_selected_and_omitted_targets() -> None:
     assert "specialized suites selected: smoke" in summary
     assert "STACKIT omitted" in summary
     assert "deployments created: 3" in summary
+
+
+class SelectionItem:
+    def __init__(self, **markers: tuple[str, ...]) -> None:
+        self.markers = markers
+        self.path = Path("tests/live/test_example.py")
+        self.user_properties: list[tuple[str, object]] = []
+
+    def get_closest_marker(self, name: str) -> SimpleNamespace | None:
+        if name not in self.markers:
+            return None
+        return SimpleNamespace(args=self.markers[name])
+
+    def add_marker(self, marker: object) -> None:
+        del marker
+
+
+def _selected_for_local_linux(item: SelectionItem) -> list[pytest.Item]:
+    options = {"--infra": "local", "--platform": "linux-amd64"}
+    config = SimpleNamespace(
+        getoption=options.__getitem__,
+        hook=SimpleNamespace(pytest_deselected=lambda **_: None),
+    )
+    items = [cast("pytest.Item", item)]
+    pytest_collection_modifyitems(cast("pytest.Config", config), items)
+
+    return items
+
+
+@pytest.mark.openspec("local-deployment-test-workflow")
+def test_macos_vm_case_is_not_selected_on_linux_local_row() -> None:
+    # Given a local test restricted to the macOS VM platform
+    item = SelectionItem(providers=("local",), platform=("macos-arm64",))
+
+    # When the Linux AMD64 local row collects it
+    selected = _selected_for_local_linux(item)
+
+    # Then it is not selected
+    assert selected == []
+
+
+@pytest.mark.openspec("local-deployment-test-workflow")
+def test_test_rejecting_local_is_not_selected_by_local_row() -> None:
+    # Given a test whose providers exclude the local preset
+    item = SelectionItem(providers=("aws", "azure"))
+
+    # When the local row collects it
+    selected = _selected_for_local_linux(item)
+
+    # Then it is not selected
+    assert selected == []

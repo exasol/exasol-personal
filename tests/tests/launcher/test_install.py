@@ -62,6 +62,7 @@ def test_install_requires_infra_preset_arg(exasol_path: str) -> None:
     )
 
 
+@pytest.mark.openspec("preset-contextual-help")
 def test_install_help(exasol_path: str) -> None:
     # Given the install command
 
@@ -82,6 +83,7 @@ def test_install_help(exasol_path: str) -> None:
     assert "Compatibility matrix" in output
 
 
+@pytest.mark.openspec("preset-contextual-help")
 def test_install_help_describes_the_selected_infrastructure_preset(
     exasol_path: str,
 ) -> None:
@@ -97,6 +99,9 @@ def test_install_help_describes_the_selected_infrastructure_preset(
     assert f"Preset `{preset_id}`:" in output
     assert description in output
     assert "Compatible presets:" in output
+
+    # Then the help shows the parameters of the selected preset
+    assert f"Parameters of preset `{preset_id}`:" in output
 
     # Then the help exemplifies the command with the selected preset
     assert f"exasol install {preset_id}" in output
@@ -131,6 +136,7 @@ def test_install_help_describes_both_selected_presets(exasol_path: str) -> None:
     assert "Compatibility matrix" not in output
 
 
+@pytest.mark.openspec("preset-contextual-help")
 def test_install_help_describes_a_preset_selected_by_path(
     exasol_path: str, tmp_path: Path
 ) -> None:
@@ -154,6 +160,7 @@ def test_install_help_describes_a_preset_selected_by_path(
     assert "Available presets:" not in output
 
 
+@pytest.mark.openspec("preset-contextual-help")
 def test_install_help_quotes_a_preset_path_containing_spaces(
     exasol_path: str, tmp_path: Path
 ) -> None:
@@ -167,8 +174,9 @@ def test_install_help_quotes_a_preset_path_containing_spaces(
     result = run_command([exasol_path, "install", str(infra_dir), "--help"])
     output: str = result.stdout.strip()
 
-    # Then the examples keep the path as a single argument
-    assert f'exasol install "{infra_dir}"' in output
+    # Then the usage line and the examples keep the path as a single argument
+    assert f'exasol install "{infra_dir}" [preset name-or-path]...' in output
+    assert f'  exasol install "{infra_dir}"' in output
 
     # Then no example splits the path across two arguments
     assert f"exasol install {infra_dir}\n" not in output
@@ -194,6 +202,7 @@ def test_install_help_keeps_the_overview_for_an_unresolvable_second_preset(
     assert "no-such-preset" not in output
 
 
+@pytest.mark.openspec("preset-contextual-help")
 def test_install_help_keeps_the_overview_for_an_unresolvable_preset(
     exasol_path: str,
 ) -> None:

@@ -211,6 +211,87 @@ func TestListDeploymentDirectories_ReportsCanonicalStatusAndPresetIdentity(t *te
 }
 
 //nolint:paralleltest // t.Chdir, t.Setenv, and deploymentStatusFn change process state.
+func TestListDeploymentDirectories_ReportsUnreachableStatusAndPresetIdentity(t *testing.T) {
+	// Given
+	stubListedDeployment(t, deploy.StatusDatabaseConnectionFailed)
+
+	// When
+	entries, err := listDeploymentDirectories(context.Background())
+
+	// Then
+	requireListedStatusAndIdentity(t, entries, err, deploy.StatusDatabaseConnectionFailed)
+}
+
+//nolint:paralleltest // t.Chdir, t.Setenv, and deploymentStatusFn change process state.
+func TestListDeploymentDirectories_ReportsStoppedStatusAndPresetIdentity(t *testing.T) {
+	// Given
+	stubListedDeployment(t, deploy.StatusStopped)
+
+	// When
+	entries, err := listDeploymentDirectories(context.Background())
+
+	// Then
+	requireListedStatusAndIdentity(t, entries, err, deploy.StatusStopped)
+}
+
+//nolint:paralleltest // t.Chdir, t.Setenv, and deploymentStatusFn change process state.
+func TestListDeploymentDirectories_ReportsOperationStatusAndPresetIdentity(t *testing.T) {
+	for _, status := range []string{
+		deploy.StatusOperationInProgress,
+		deploy.StatusInterrupted,
+		deploy.StatusDeploymentFailed,
+	} {
+		t.Run(status, func(t *testing.T) {
+			// Given
+			stubListedDeployment(t, status)
+
+			// When
+			entries, err := listDeploymentDirectories(context.Background())
+
+			// Then
+			requireListedStatusAndIdentity(t, entries, err, status)
+		})
+	}
+}
+
+// stubListedDeployment lists one deployment of the presets aws and ubuntu
+// whose status check reports the given status.
+func stubListedDeployment(t *testing.T, status string) {
+	t.Helper()
+
+	setTestHome(t, t.TempDir())
+	t.Chdir(t.TempDir())
+	deploymentsRoot, err := launcherpaths.DeploymentsRootPath()
+	if err != nil {
+		t.Fatalf("failed to resolve deployments root: %v", err)
+	}
+	deploymentDir := filepath.Join(deploymentsRoot, "listed")
+	mkdirTest(t, deploymentDir)
+	writeRunningStateWithPresetIdentity(t, deploymentDir, "aws", "ubuntu")
+	stubDeploymentStatus(t, func(
+		context.Context, config.DeploymentDir,
+	) (*deploy.StatusOutput, error) {
+		return &deploy.StatusOutput{Status: status}, nil
+	})
+}
+
+func requireListedStatusAndIdentity(
+	t *testing.T, entries []deploymentListEntry, err error, status string,
+) {
+	t.Helper()
+
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Status != status {
+		t.Fatalf("expected a single %q entry, got: %#v", status, entries)
+	}
+	if !slices.Equal(entries[0].Presets, []string{"aws", "ubuntu"}) {
+		t.Fatalf("expected preset identity to be displayed, got: %#v", entries[0])
+	}
+}
+
+//nolint:paralleltest // t.Chdir, t.Setenv, and deploymentStatusFn change process state.
 func TestListDeploymentDirectories_ResolvesStatusesConcurrently(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)

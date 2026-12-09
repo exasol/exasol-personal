@@ -930,6 +930,7 @@ def test_install_refuses_same_preset_configuration_change_for_running_deployment
     assert "running" in updated_state["currentWorkflowState"]
 
 
+@pytest.mark.openspec("deployment-reconfiguration")
 def test_init_refuses_different_preset_without_remove(
     exasol_path: str, tmp_path: Path
 ) -> None:
@@ -1262,3 +1263,38 @@ esac
     assert result.returncode == 0, result.stderr
     assert "already stopped" in result.stderr
     assert "sidecar" not in result.stderr.lower()
+
+
+@pytest.mark.openspec("deployment-reconfiguration")
+def test_init_records_dependency_before_its_dependent(
+    exasol_path: str, tmp_path: Path
+) -> None:
+    # Given a preset that depends on another preset
+    dependency = tmp_path / "dependencies" / "a"
+    dependency.mkdir(parents=True)
+    (dependency / "preset.yaml").write_text("name: a\ndescription: Dependency\n")
+    dependent = tmp_path / "presets" / "b"
+    dependent.mkdir(parents=True)
+    (dependent / "preset.yaml").write_text(
+        "name: b\ndescription: Dependent\ndependencies:\n  - a\n"
+    )
+    (dependent / "resources.yaml").write_text(
+        "a:\n  artifact:\n    any:\n      url: ../../dependencies/a\n"
+    )
+    deployment_dir = tmp_path / "deployment"
+
+    # When the dependent preset is initialized
+    run_command(
+        [
+            exasol_path,
+            "init",
+            str(dependent),
+            "--deployment-dir",
+            str(deployment_dir),
+            "--no-launcher-version-check",
+        ]
+    )
+
+    # Then the launcher state records the dependency before the dependent
+    state = json.loads((deployment_dir / ".exasolLauncherState.json").read_text())
+    assert [preset["name"] for preset in state["presets"]] == ["a", "b"]

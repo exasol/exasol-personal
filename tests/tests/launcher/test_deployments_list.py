@@ -312,3 +312,33 @@ def test_deployments_list_does_not_accept_deployment_dir_or_deployment(
     assert "unknown flag" in dir_result.stderr
     assert deployment_result.returncode != 0
     assert "unknown flag" in deployment_result.stderr
+
+
+@pytest.mark.openspec("deployment-directory-listing")
+def test_deployments_list_leaves_state_files_unchanged(
+    exasol_path: str, tmp_path: Path
+) -> None:
+    # Given a named deployment whose persisted state is running
+    home = tmp_path / "home"
+    home.mkdir()
+    launcher = str(Path(exasol_path).resolve())
+    run_command(
+        [
+            launcher,
+            "init",
+            first_preset_id_or_skip(exasol_path),
+            "--deployment",
+            "staging",
+            "--no-launcher-version-check",
+        ],
+        env=env_with_home(home),
+    )
+    state_path = deployments_root(home) / "staging" / ".exasolLauncherState.json"
+    _set_workflow_state(state_path.parent, {"running": {}})
+    before = state_path.read_bytes()
+
+    # When deployments list is invoked
+    run_command([launcher, "deployments", "list", "--json"], env=env_with_home(home))
+
+    # Then the state file keeps its content
+    assert state_path.read_bytes() == before

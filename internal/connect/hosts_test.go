@@ -153,3 +153,38 @@ func TestDatabaseAddressCombinesSavedPolicyAndInfrastructureOutputs(t *testing.T
 		})
 	}
 }
+
+func TestDatabaseAddressUsesSavedLocalEndpoint(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	deployment := config.NewDeploymentDir(t.TempDir())
+	require.NoError(t, config.WriteExasolPersonalState(&config.ExasolPersonalState{
+		Presets: []config.DeploymentPreset{{Name: connectionTestPreset}},
+	}, deployment))
+	writeConnectionManifest(t, deployment, "databaseConnection:\n  allowAllNodes: true\n")
+	require.NoError(
+		t,
+		config.WriteSecrets(deployment.Root(), &config.Secrets{DbPassword: "secret"}),
+	)
+	require.NoError(t, config.WriteDeploymentInfo(deployment.Root(), &config.DeploymentInfo{
+		Backend:    "local",
+		Connection: &config.DeploymentConnection{Host: "127.0.0.1", DBPort: 28563},
+		Nodes: map[string]config.DeploymentNode{
+			"n11": {
+				PublicIp: "203.0.113.11",
+				Database: config.DeploymentDatabase{DbPort: "8563"},
+			},
+		},
+	}))
+
+	// When
+	info, err := config.ResolveConnectionInfo(deployment)
+	require.NoError(t, err)
+	hosts, port, err := databaseAddress(info)
+
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, "127.0.0.1", hosts)
+	require.Equal(t, 28563, port)
+}

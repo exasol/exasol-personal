@@ -44,6 +44,7 @@ def test_init_defaults_and_help(exasol_path: str) -> None:
     assert "Compatibility matrix" in output
 
 
+@pytest.mark.openspec("preset-contextual-help")
 def test_init_help_describes_the_selected_infrastructure_preset(
     exasol_path: str,
 ) -> None:
