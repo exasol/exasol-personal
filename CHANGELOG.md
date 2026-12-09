@@ -14,13 +14,27 @@ Notable user-facing changes to Exasol Personal are documented here.
   A sidecar enabled from an earlier catalog template adopts a newer one after
   `exasol sidecar disable <name> --remove` and `exasol sidecar enable <name>`.
 - Presets can include a `resources.yaml` file. Its resources override launcher
-  resources with the same name, for every command on the deployment in the case
-  of an infrastructure preset, and resolve relative local paths from the preset
-  directory. A `resources.yaml` that is not valid, for example because it
+  resources with the same name while that preset's functions run, and resolve
+  relative local paths from the preset directory. A `resources.yaml` that is not valid, for example because it
   declares a `sha256` for a local resource or a field the launcher does not
   define, is ignored with a warning.
 - `git+https://`, `git+http://`, `git+ssh://`, and `git+file://` locations are
   git repositories with or without a `.git` suffix.
+- A deployment runs any number of presets in the order given, and stops and
+  destroys them in reverse order. A cloud preset selected alone is completed by
+  its default presets, so `exasol install aws` runs `aws` and then `ubuntu`,
+  and `exasol install aws ./my-installation` runs exactly those two presets.
+- Presets can include a Starlark script, `preset.star`, that defines what the
+  preset does at `init`, `deploy`, `install`, `start`, `stop`, and `destroy`.
+  Scripts run local commands, commands on nodes, and OpenTofu, and publish the
+  nodes and access the launcher uses for `info`, `connect`, and shells.
+- Presets can declare dependencies on other presets or content, such as an
+  OpenTofu module, and contribute a `files/` directory that is merged into the
+  deployment before each deploy.
+- Every preset declares its parameters in its manifest, and they become flags
+  of `init`, `install`, and `config set`. When two selected presets declare
+  the same parameter, its flags carry the preset name, such as
+  `--aws.cluster-size`.
 
 ### Changed
 
@@ -44,6 +58,16 @@ Notable user-facing changes to Exasol Personal are documented here.
 
 ### Breaking Changes
 
+- Infrastructure and installation presets are replaced by one preset format: a
+  `preset.yaml` manifest with an optional `preset.star` script.
+  `infrastructure.yaml` and `installation.yaml` are no longer read, so custom
+  presets must be converted. Deployment directories created by an earlier
+  version cannot be managed by this version; destroy them with the version
+  that created them.
+- `exasol config get --json` and `exasol info --json` report presets as a
+  `presets` list with one entry per preset, instead of separate infrastructure
+  and installation entries.
+- `exasol presets list` and `exasol presets export` no longer accept `--type`.
 - Resources are now cached by content, so one copy serves every resource with the same location and content. `exasol cache list` and `exasol diag cache` therefore report the resources sharing an entry instead of a single resource and platform, and show each entry path relative to the cache root, which they print once as `Cache root:`. In `exasol cache list --json`, the `resourceId`, `platform`, `artifactPath`, and `resolvedPath` fields are replaced by `resourceIds`, `identity`, and `path`, and `sha256` is `null` for a resource declared without one.
 - An earlier version cannot read the new resource cache. To go back to one, run `exasol cache clean --all` with that version first.
 - Renamed `exasol cache clean --partial-downloads` to `exasol cache clean --incomplete`, and it now removes entries left behind by an interrupted operation. The previous flag targeted a location nothing wrote to, so it never reclaimed anything.

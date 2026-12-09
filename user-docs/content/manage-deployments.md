@@ -105,7 +105,7 @@ When a deployment name exists at both locations, rename or remove one of them.
 
 ## Inspect or change configuration
 
-An initialized deployment directory is tied to its infrastructure and installation presets. Retry a
+An initialized deployment directory is tied to its presets. Retry a
 failed installation with the same presets, or use these commands to inspect and change their
 parameters:
 

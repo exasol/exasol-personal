@@ -58,16 +58,6 @@ A full Exasol database for personal use, deployed locally or into your own cloud
 Exasol Launcher. It is also the name of the license the database is provided under. See
 [Privacy and licensing](privacy-and-licensing.md).
 
-## Infrastructure preset
-
-A [preset](#preset) that provisions the local or cloud environment the database runs on. The
-built-in ones are `aws`, `azure`, `exoscale`, `stackit`, `ionos`, and `local`. See [Presets](presets.md).
-
-## Installation preset
-
-A [preset](#preset) that installs and configures Exasol on provisioned infrastructure. See
-[Presets](presets.md).
-
 ## Node
 
 One compute host in a deployment. Cloud deployments can run several; a local deployment is always a
@@ -82,10 +72,11 @@ shared default machine when needed and leaves it running when a deployment stops
 
 ## Preset
 
-A self-contained set of templates and configuration used to provision infrastructure or install
-Exasol. Each deployment combines an [infrastructure preset](#infrastructure-preset) with an
-[installation preset](#installation-preset), taken from a built-in name, a path, a Git repository,
-or an archive. See [Presets](presets.md).
+A self-contained directory with a manifest, an optional script and the files
+used to provision infrastructure or install Exasol. A deployment runs one or
+more presets in order, such as `aws` followed by `ubuntu`, each taken from a
+built-in name, a path, a Git repository, or an archive. See
+[Presets](presets.md).
 
 ## Runtime cache
 

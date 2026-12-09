@@ -8,8 +8,9 @@ client applications.
 
 ## Find node endpoints
 
-`exasol info` lists public database endpoints reported by the infrastructure preset. Eligibility
-combines that exposure with the login permission recorded in the saved installation preset.
+`exasol info` lists the public database endpoints the deployment's presets
+report. Eligibility combines that exposure with the login permission recorded
+in the saved presets.
 For automation, `exasol info --json` includes `connection.endpoints` with each node's `host`,
 `dbPort`, and `eligible` flag. The existing `connection.host` and `connection.dbPort` fields
 continue to describe the primary connection.
@@ -36,15 +37,15 @@ The installation’s multi-node permission alone does not provide a public netwo
 
 ## Connection selection
 
-For new cloud deployments, `exasol connect` combines the installation preset’s saved login
-permission with the public node addresses and database ports reported by the infrastructure
-preset. Only that eligible subset is supplied to the Exasol driver. The launcher chooses a host
+For new cloud deployments, `exasol connect` combines the saved login
+permission with the public node addresses and database ports the deployment's
+presets report. Only that eligible subset is supplied to the Exasol driver. The launcher chooses a host
 and tries another if the transport connection fails or stalls;
 it verifies the stored cluster certificate fingerprint on every attempted connection. This
 handles an unavailable node while opening a session; an established session is not reconnected
 automatically after a node fails.
 
-Deployments retain the installation preset copied when they were initialized. Deployments
+Deployments retain the presets copied when they were initialized. Deployments
 without recorded multi-node support continue to use the saved primary host, including those
 created during the earlier unrestricted-license rollout. Updating the launcher alone does not
 change their connection selection. Older launchers retain their primary-host behavior where

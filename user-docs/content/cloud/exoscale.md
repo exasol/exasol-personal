@@ -16,14 +16,14 @@ services. The `networking` service manages the VPC that connects the nodes of a 
 A key of the built-in Owner role already has these permissions; to use a restricted role:
 
 1. Create the role from the
-   [minimal example policy](https://github.com/exasol/exasol-personal/blob/main/assets/infrastructure/exoscale/iam-policy.minimal.json)
+   [minimal example policy](https://github.com/exasol/exasol-personal/blob/main/assets/presets/exoscale/iam-policy.minimal.json)
    or the
-   [broad example policy](https://github.com/exasol/exasol-personal/blob/main/assets/infrastructure/exoscale/iam-policy.broad.json).
+   [broad example policy](https://github.com/exasol/exasol-personal/blob/main/assets/presets/exoscale/iam-policy.broad.json).
    The minimal policy is recommended. The portal's role editor does not offer the `networking`
    service, so create the role, or add `networking` to an existing one, with the
    [Exoscale CLI](https://community.exoscale.com/reference/cli/exo/iam/role/) or API, which accept
    the policy file as it is. The
-   [preset documentation](https://github.com/exasol/exasol-personal/blob/main/assets/infrastructure/exoscale/README.md#iam-role-and-api-key)
+   [preset documentation](https://github.com/exasol/exasol-personal/blob/main/assets/presets/exoscale/README.md#iam-role-and-api-key)
    shows the commands.
 2. Create an API key for the role, in the portal under **IAM** > **API Keys** or with the CLI.
 3. Copy the key and secret. The secret is displayed only once.
@@ -69,4 +69,4 @@ Multi-node clusters (`--cluster-size` greater than 1) connect their nodes throug
 with jumbo frames, relying on the largest packet size the VPC carries, which Exoscale does not
 document. If a multi-node installation times out waiting for the database while single-node
 installations succeed, see
-[VPC interface configuration](https://github.com/exasol/exasol-personal/blob/main/assets/infrastructure/exoscale/README.md#vpc-interface-configuration).
+[VPC interface configuration](https://github.com/exasol/exasol-personal/blob/main/assets/presets/exoscale/README.md#vpc-interface-configuration).
