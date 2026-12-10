@@ -185,6 +185,14 @@ class Launcher:
     ) -> CompletedProcess[str]:
         return self.run_command("connect", deployment_dir, *args, **kwargs)
 
+    def import_file(
+        self,
+        deployment_dir: str,
+        *args: str,
+        **kwargs: Unpack[SubprocessRunKwargs],
+    ) -> CompletedProcess[str]:
+        return self.run_command("import", deployment_dir, *args, **kwargs)
+
     def start(
         self,
         deployment_dir: str,
