@@ -10,16 +10,13 @@ import (
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
+	"github.com/exasol/exasol-personal/internal/resource/resourcetest"
 )
 
-// testManagerContext returns a context carrying a Manager backed by the real
-// embedded resource catalog, for tests that exercise commands reading the
-// shared Manager from context.
-func testManagerContext(t *testing.T) context.Context {
+func testResolverContext(t *testing.T) context.Context {
 	t.Helper()
 
-	return runtimeartifactstest.NewContext(t)
+	return resourcetest.NewContext(t)
 }
 
 // Initialized is the state a deployment returns to after `exasol destroy`.

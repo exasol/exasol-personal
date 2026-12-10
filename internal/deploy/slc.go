@@ -13,9 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/exasol/exasol-personal/assets/resources"
+	"github.com/exasol/exasol-personal/assets/resourcedata"
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
 	"github.com/exasol/exasol-personal/internal/slc"
 )
 
@@ -476,7 +475,7 @@ func UpdateSLC(
 // SLCStatuses returns every SLC in the catalog (for the current architecture) with its
 // installation status in this deployment.
 func SLCStatuses(deployment config.DeploymentDir) ([]SLCStatus, error) {
-	catalog, err := slc.Load(resources.SLCCatalogYAML)
+	catalog, err := slc.Load(resourcedata.SLCCatalogYAML)
 	if err != nil {
 		return nil, err
 	}
@@ -573,9 +572,7 @@ func applySLCChange(
 }
 
 func isLocalDeploymentRunning(ctx context.Context, deployment config.DeploymentDir) bool {
-	manager := runtimeartifacts.FromContext(ctx)
-
-	selectedRuntime, err := newLocalRuntime(ctx, deployment, manager)
+	selectedRuntime, err := newLocalRuntime(ctx, deployment)
 	if err != nil {
 		return false
 	}
@@ -598,7 +595,7 @@ func resolveOfficialSLCForChange(
 		return slc.Entry{}, nil, err
 	}
 
-	catalog, err := slc.Load(resources.SLCCatalogYAML)
+	catalog, err := slc.Load(resourcedata.SLCCatalogYAML)
 	if err != nil {
 		return slc.Entry{}, nil, err
 	}

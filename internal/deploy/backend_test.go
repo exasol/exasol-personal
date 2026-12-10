@@ -16,16 +16,13 @@ import (
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
 	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
+	"github.com/exasol/exasol-personal/internal/resource/resourcetest"
 )
 
-// testManagerContext returns a context carrying a Manager backed by the real
-// embedded resource catalog, for tests that exercise code reading the shared
-// Manager from context.
-func testManagerContext(t *testing.T) context.Context {
+func testResolverContext(t *testing.T) context.Context {
 	t.Helper()
 
-	return runtimeartifactstest.NewContext(t)
+	return resourcetest.NewContext(t)
 }
 
 func TestResolveBackendKind_UsesExplicitBackend(t *testing.T) {
@@ -81,7 +78,7 @@ func TestNewDeploymentBackend_ReturnsTofuBackendForTofuManifest(t *testing.T) {
 		Tofu:    &presets.InfrastructureTofu{},
 	}
 
-	backend, err := newDeploymentBackend(testManagerContext(t), deployment, manifest)
+	backend, err := newDeploymentBackend(testResolverContext(t), deployment, manifest)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -96,7 +93,7 @@ func TestNewDeploymentBackend_AcceptsTofuManifestWithoutTofuSectionAsNoop(t *tes
 	deployment := config.NewDeploymentDir(t.TempDir())
 	manifest := &presets.InfrastructureManifest{Backend: backendTypeTofu}
 
-	backend, err := newDeploymentBackend(testManagerContext(t), deployment, manifest)
+	backend, err := newDeploymentBackend(testResolverContext(t), deployment, manifest)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -111,7 +108,7 @@ func TestNewDeploymentBackend_ReturnsLocalBackendForLocalManifest(t *testing.T) 
 	deployment := config.NewDeploymentDir(t.TempDir())
 	manifest := &presets.InfrastructureManifest{Backend: backendTypeLocal}
 
-	backend, err := newDeploymentBackend(testManagerContext(t), deployment, manifest)
+	backend, err := newDeploymentBackend(testResolverContext(t), deployment, manifest)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -356,7 +353,7 @@ local:
   containerEngine: docker
 `)
 
-	selected, err := newLocalRuntime(context.Background(), deployment, nil)
+	selected, err := newLocalRuntime(resourcetest.NewResolverContext(t, nil), deployment)
 	if err != nil {
 		t.Fatalf("expected runtime selection to succeed, got %v", err)
 	}
@@ -366,7 +363,10 @@ local:
 func TestNewLocalRuntime_RequiresDeploymentManifest(t *testing.T) {
 	t.Parallel()
 
-	_, err := newLocalRuntime(context.Background(), config.NewDeploymentDir(t.TempDir()), nil)
+	_, err := newLocalRuntime(
+		resourcetest.NewResolverContext(t, nil),
+		config.NewDeploymentDir(t.TempDir()),
+	)
 	if err == nil {
 		t.Fatal("expected runtime selection to fail without a deployment manifest")
 	}

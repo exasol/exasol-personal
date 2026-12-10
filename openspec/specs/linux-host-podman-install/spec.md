@@ -173,7 +173,7 @@ The system SHALL migrate a legacy deployment container whose `/exa` is not persi
 - **WHEN** the legacy `/exa` copy completes into a sibling staging directory and can be atomically installed
 - **THEN** the persistent destination becomes active before the old container is removed
 
-### Requirement: Nano image loading uses runtime artifact paths
+### Requirement: Nano image loading uses resource paths
 The system SHALL load a Nano image using the container engine's `load -i` with the runtime path supplied for the materialized image and SHALL run the exact image reference reported by the load without creating a deployment-specific image tag.
 
 #### Scenario: Linux host loads Nano image

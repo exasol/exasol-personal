@@ -20,7 +20,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localports"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 )
 
 const (
@@ -28,7 +28,7 @@ const (
 	runnerZipEntryName = "launcher"
 )
 
-func newTestManagerForRunner(t *testing.T, scriptContent []byte) *runtimeartifacts.Manager {
+func newTestResolverForRunner(t *testing.T, scriptContent []byte) *resource.Resolver {
 	t.Helper()
 
 	zipPath := filepath.Join(t.TempDir(), "runner.zip")
@@ -53,18 +53,25 @@ func newTestManagerForRunner(t *testing.T, scriptContent []byte) *runtimeartifac
 		t.Fatalf("failed to close runner fixture: %v", err)
 	}
 
-	spec := runtimeartifacts.ResourceSpec{
+	spec := resource.ResourceSpec{
 		exasolLocalRunnerResourceID: {
 			Extract: true,
-			Artifact: map[string]runtimeartifacts.ArtifactSpec{
-				"any": {URL: zipPath, ResourcePath: runnerZipEntryName},
+			Artifact: map[string]resource.ArtifactSpec{
+				"any": {URL: zipPath, Subpath: runnerZipEntryName},
 			},
 		},
 	}
 
-	return runtimeartifacts.NewResourceManagerForPlatform(
-		spec, t.TempDir(), runtime.GOOS, runtime.GOARCH,
-	)
+	resolver, err := resource.New(resource.Options{
+		Definitions: spec,
+		CacheRoot:   t.TempDir(),
+		Platform:    resource.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH},
+	})
+	if err != nil {
+		t.Fatalf("create resolver: %v", err)
+	}
+
+	return resolver
 }
 
 func writeExecutableTestFile(t *testing.T, path string, content []byte) {
@@ -81,7 +88,7 @@ func TestMacVMRuntimeLifecycleUsesV2RunnerThenSharedInstall(t *testing.T) {
 	deployment := config.NewDeploymentDir(t.TempDir())
 	eventsPath := filepath.Join(t.TempDir(), "events")
 	runnerScript := fakeV2RunnerScript(eventsPath)
-	localRuntime := NewMacVMRuntime(deployment, newTestManagerForRunner(t, []byte(runnerScript)))
+	localRuntime := NewMacVMRuntime(deployment, newTestResolverForRunner(t, []byte(runnerScript)))
 	install := &recordingLocalInstall{eventsPath: eventsPath, running: true}
 	localRuntime.installFactory = func(string) (localinstall.LocalInstall, error) {
 		return install, nil
@@ -171,7 +178,7 @@ func TestMacVMRuntimeStartStopsVMWhenInstallFails(t *testing.T) {
 	eventsPath := filepath.Join(t.TempDir(), "events")
 	localRuntime := NewMacVMRuntime(
 		deployment,
-		newTestManagerForRunner(t, []byte(fakeV2RunnerScript(eventsPath))),
+		newTestResolverForRunner(t, []byte(fakeV2RunnerScript(eventsPath))),
 	)
 	localRuntime.installFactory = func(string) (localinstall.LocalInstall, error) {
 		return &recordingLocalInstall{
@@ -212,7 +219,7 @@ func TestMacVMRuntimeStartStopsVMWhenMigrationFails(t *testing.T) {
 	eventsPath := filepath.Join(t.TempDir(), "events")
 	localRuntime := NewMacVMRuntime(
 		deployment,
-		newTestManagerForRunner(t, []byte(fakeV2RunnerScript(eventsPath))),
+		newTestResolverForRunner(t, []byte(fakeV2RunnerScript(eventsPath))),
 	)
 	install := &recordingLocalInstall{eventsPath: eventsPath}
 	localRuntime.installFactory = func(string) (localinstall.LocalInstall, error) {
@@ -257,7 +264,7 @@ func TestMacVMRuntimeStartRejectsMismatchedReportedPort(t *testing.T) {
 	eventsPath := filepath.Join(t.TempDir(), "events")
 	localRuntime := NewMacVMRuntime(
 		deployment,
-		newTestManagerForRunner(t, []byte(fakeV2RunnerScriptWithPort(eventsPath, 38563))),
+		newTestResolverForRunner(t, []byte(fakeV2RunnerScriptWithPort(eventsPath, 38563))),
 	)
 	install := &recordingLocalInstall{eventsPath: eventsPath}
 	localRuntime.installFactory = func(string) (localinstall.LocalInstall, error) {
@@ -295,7 +302,7 @@ func TestMacVMRuntimeStartClassifiesBindDiagnostic(t *testing.T) {
 	eventsPath := filepath.Join(t.TempDir(), "events")
 	localRuntime := NewMacVMRuntime(
 		deployment,
-		newTestManagerForRunner(
+		newTestResolverForRunner(
 			t, []byte(failingV2RunnerScript(eventsPath, "address already in use", false, false)),
 		),
 	)
@@ -342,7 +349,7 @@ func TestMacVMRuntimeStartKeepsUnrelatedAndPartialFailuresGeneric(t *testing.T) 
 			eventsPath := filepath.Join(t.TempDir(), "events")
 			localRuntime := NewMacVMRuntime(
 				deployment,
-				newTestManagerForRunner(
+				newTestResolverForRunner(
 					t,
 					[]byte(failingV2RunnerScript(
 						eventsPath, test.diagnostic, test.partial, false,
@@ -386,7 +393,7 @@ func TestMacVMRuntimeStartCleanupFailureIsNotRecoverable(t *testing.T) {
 	eventsPath := filepath.Join(t.TempDir(), "events")
 	localRuntime := NewMacVMRuntime(
 		deployment,
-		newTestManagerForRunner(
+		newTestResolverForRunner(
 			t, []byte(failingV2RunnerScript(eventsPath, "address already in use", false, true)),
 		),
 	)
@@ -436,7 +443,7 @@ printf 'host-stdout'
 printf 'host-stderr' >&2
 `, argsPath, argsPath, workingDirPath, stdinPath)
 	localRuntime := NewMacVMRuntime(
-		deployment, newTestManagerForRunner(t, []byte(runnerScript)),
+		deployment, newTestResolverForRunner(t, []byte(runnerScript)),
 	)
 	if err := os.MkdirAll(localRuntime.paths.WorkDir, dirMode); err != nil {
 		t.Fatalf("failed to create runtime work dir: %v", err)
@@ -490,7 +497,7 @@ set -eu
 for arg do printf '%%s\n' "$arg" >> %q; done
 `, argsPath, argsPath)
 	localRuntime := NewMacVMRuntime(
-		deployment, newTestManagerForRunner(t, []byte(runnerScript)),
+		deployment, newTestResolverForRunner(t, []byte(runnerScript)),
 	)
 	if err := os.MkdirAll(localRuntime.paths.WorkDir, dirMode); err != nil {
 		t.Fatalf("failed to create runtime work dir: %v", err)
@@ -538,7 +545,7 @@ printf 'container-stdout'
 printf 'container-stderr' >&2
 `, argsPath, argsPath, workingDirPath, stdinPath)
 	localRuntime := NewMacVMRuntime(
-		deployment, newTestManagerForRunner(t, []byte(runnerScript)),
+		deployment, newTestResolverForRunner(t, []byte(runnerScript)),
 	)
 	if err := os.MkdirAll(localRuntime.paths.WorkDir, dirMode); err != nil {
 		t.Fatalf("failed to create runtime work dir: %v", err)
@@ -602,7 +609,7 @@ func TestMacVMRuntimeOpenHostShellPreservesRunnerFailure(t *testing.T) {
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
 	runnerScript := []byte("#!/bin/sh\nexit 23\n")
-	localRuntime := NewMacVMRuntime(deployment, newTestManagerForRunner(t, runnerScript))
+	localRuntime := NewMacVMRuntime(deployment, newTestResolverForRunner(t, runnerScript))
 	if err := os.MkdirAll(localRuntime.paths.WorkDir, dirMode); err != nil {
 		t.Fatalf("failed to create runtime work dir: %v", err)
 	}

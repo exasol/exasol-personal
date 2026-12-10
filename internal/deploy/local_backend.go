@@ -19,7 +19,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
 	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/util"
 	"gopkg.in/yaml.v3"
 )
@@ -66,12 +66,12 @@ var localBackendDescriptor = backendDescriptor{
 		_ context.Context,
 		deployment config.DeploymentDir,
 		manifest *presets.InfrastructureManifest,
-		manager *runtimeartifacts.Manager,
+		resolver *resource.Resolver,
 	) (deploymentBackend, error) {
 		backend := newLocalBackend(deployment, manifest, nil)
 		backend.newRuntime = func(ctx context.Context) (localruntime.Runtime, error) {
 			return newLocalRuntimeForPlatform(
-				ctx, deployment, backend.manifest, manager, runtime.GOOS, runtime.GOARCH,
+				ctx, deployment, backend.manifest, resolver, runtime.GOOS, runtime.GOARCH,
 				localruntime.DetectContainerEngine,
 			)
 		}

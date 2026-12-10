@@ -17,7 +17,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
 	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 )
 
 // DeploymentLifecycleResult keeps a sidecar failure from standing in for the
@@ -167,8 +167,26 @@ func newDeploymentBackend(
 	if err != nil {
 		return nil, err
 	}
+	resolver, err := deploymentResolver(ctx, deployment)
+	if err != nil {
+		return nil, err
+	}
 
-	return descriptor.newBackend(ctx, deployment, manifest, runtimeartifacts.FromContext(ctx))
+	return descriptor.newBackend(ctx, deployment, manifest, resolver)
+}
+
+// deploymentResolver layers the deployment's own infrastructure preset, so every
+// command on a deployment resolves the resources its deploy resolved.
+func deploymentResolver(
+	ctx context.Context,
+	deployment config.DeploymentDir,
+) (*resource.Resolver, error) {
+	phaseContext, err := presetPhaseContext(ctx, deployment, presets.Infrastructure)
+	if err != nil {
+		return nil, err
+	}
+
+	return resource.FromContext(phaseContext), nil
 }
 
 // readInfrastructurePresetConfigVariables exposes a preset's configurable
@@ -194,15 +212,18 @@ func readInfrastructurePresetConfigVariables(
 func newLocalRuntime(
 	ctx context.Context,
 	deployment config.DeploymentDir,
-	manager *runtimeartifacts.Manager,
 ) (localruntime.Runtime, error) {
 	manifest, err := config.ReadInfrastructureManifest(deployment)
 	if err != nil {
 		return nil, err
 	}
+	resolver, err := deploymentResolver(ctx, deployment)
+	if err != nil {
+		return nil, err
+	}
 
 	return newLocalRuntimeForPlatform(
-		ctx, deployment, manifest, manager, runtime.GOOS, runtime.GOARCH,
+		ctx, deployment, manifest, resolver, runtime.GOOS, runtime.GOARCH,
 		localruntime.DetectContainerEngine,
 	)
 }
@@ -213,27 +234,27 @@ func newLocalRuntimeForPlatform(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 	manifest *presets.InfrastructureManifest,
-	manager *runtimeartifacts.Manager,
+	resolver *resource.Resolver,
 	goos, goarch string,
 	detect containerEngineDetector,
 ) (localruntime.Runtime, error) {
 	switch {
 	case goos == localMacOS && goarch == localMacArch:
-		return localruntime.NewMacVMRuntime(deployment, manager), nil
+		return localruntime.NewMacVMRuntime(deployment, resolver), nil
 	case goos == localLinuxOS && (goarch == localLinuxAMD64 || goarch == localLinuxARM64):
 		engine, err := localContainerEngine(ctx, deployment, manifest, goos, goarch, detect)
 		if err != nil {
 			return nil, err
 		}
 
-		return localruntime.NewHostLinuxRuntime(deployment, manager, engine), nil
+		return localruntime.NewHostLinuxRuntime(deployment, resolver, engine), nil
 	case goos == localWindowsOS && goarch == localWindowsAMD64:
 		engine, err := localContainerEngine(ctx, deployment, manifest, goos, goarch, detect)
 		if err != nil {
 			return nil, err
 		}
 
-		return localruntime.NewHostWindowsRuntime(deployment, manager, engine), nil
+		return localruntime.NewHostWindowsRuntime(deployment, resolver, engine), nil
 	default:
 		return nil, fmt.Errorf(
 			"%w (current platform: %s/%s)", errUnsupportedLocalPlatform, goos, goarch,

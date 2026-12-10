@@ -20,7 +20,7 @@ func TestLocalStatusUsesLinuxPodmanRuntime(t *testing.T) {
 	requireLinuxLocalPlatform(t)
 	deployment, state := newLinuxLocalWorkflowTestDeployment(t)
 	installFakePodmanStatus(t, fakePodmanContainerMissing)
-	ctx := testManagerContext(t)
+	ctx := testResolverContext(t)
 
 	status := localVMStoppedStatus(ctx, deployment)
 	if status == nil || status.Status != StatusStopped {
@@ -49,7 +49,7 @@ func TestLocalSLCRestartCheckUsesLinuxPodmanRuntime(t *testing.T) {
 	deployment, _ := newLinuxLocalWorkflowTestDeployment(t)
 	installFakePodmanStatus(t, fakePodmanContainerRunning)
 
-	if !isLocalDeploymentRunning(testManagerContext(t), deployment) {
+	if !isLocalDeploymentRunning(testResolverContext(t), deployment) {
 		t.Fatal("expected SLC restart check to report the Podman container running")
 	}
 }
@@ -60,7 +60,7 @@ func TestDiagnoseLocalUsesLinuxPodmanRuntime(t *testing.T) {
 	deployment, _ := newLinuxLocalWorkflowTestDeployment(t)
 	installFakePodmanStatus(t, fakePodmanContainerMissing)
 
-	diagnostics, err := DiagnoseLocal(testManagerContext(t), deployment)
+	diagnostics, err := DiagnoseLocal(testResolverContext(t), deployment)
 	if err != nil {
 		t.Fatalf("expected Linux local diagnostics, got %v", err)
 	}
@@ -136,7 +136,7 @@ local:
 `)
 	installFakeExecutable(t, "docker",
 		"#!/bin/sh\necho 'Cannot connect to the Docker daemon' >&2\nexit 1\n")
-	ctx := testManagerContext(t)
+	ctx := testResolverContext(t)
 
 	status := localVMStoppedStatus(ctx, deployment)
 	if status == nil || status.Status != StatusDatabaseConnectionFailed ||
@@ -186,7 +186,7 @@ local:
 	cause := errors.New("failed to remove the database container")
 
 	failure := recordLifecycleFailure(
-		testManagerContext(t), state, deployment, config.StopOperation,
+		testResolverContext(t), state, deployment, config.StopOperation,
 		&config.WorkflowStateStopped{}, cause,
 	)
 
@@ -223,7 +223,7 @@ func TestLocalBackendConfigurationLeavesTheContainerEngineAlone(t *testing.T) {
 	deployment := newLocalTestDeployment(t)
 	manifest := &presets.InfrastructureManifest{Backend: backendTypeLocal}
 
-	backend, err := newDeploymentBackend(testManagerContext(t), deployment, manifest)
+	backend, err := newDeploymentBackend(testResolverContext(t), deployment, manifest)
 	if err != nil {
 		t.Fatalf("expected the backend to be created, got %v", err)
 	}

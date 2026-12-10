@@ -14,7 +14,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localports"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 )
 
 type unavailablePortBackend struct {
@@ -147,6 +147,7 @@ func TestRestoreStateAfterUnavailableLocalPortReturnsPersistenceFailure(t *testi
 func TestRunDeployBackendRestoresInitializedAfterUnavailablePort(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	deployment, state := deploymentInState(
 		t,
 		&config.WorkflowStateOperationInProgress{Operation: config.DeployOperation},
@@ -160,7 +161,9 @@ description: test installation
 install: []
 `)
 
+	// When
 	err := runDeployBackend(
+		context.Background(),
 		context.Background(),
 		state,
 		deployment,
@@ -169,6 +172,7 @@ install: []
 		DeployOptions{},
 	)
 
+	// Then
 	if _, recoverable := errors.AsType[*LocalPortRecoveryError](err); !recoverable {
 		t.Fatalf("expected recoverable local port error, got %v", err)
 	}
@@ -448,7 +452,7 @@ func TestWorkflowStatePermitsStop_GuidesForInitializedDeployment(t *testing.T) {
 // writeFakeStoppedRunner builds a Manager whose runner reports a runtime that
 // is not running, both directly and through the Podman container probe the
 // host runtimes use.
-func writeFakeStoppedRunner(t *testing.T) *runtimeartifacts.Manager {
+func writeFakeStoppedRunner(t *testing.T) *resource.Resolver {
 	t.Helper()
 
 	script := "#!/bin/sh\n" +
@@ -459,7 +463,7 @@ func writeFakeStoppedRunner(t *testing.T) *runtimeartifacts.Manager {
 		"fi\n" +
 		"exit 1\n"
 
-	return newTestManagerForRunner(t, []byte(script))
+	return newTestResolverForRunner(t, []byte(script))
 }
 
 func TestRecordLifecycleFailureRestoresPriorStateWhenRuntimeStopped(t *testing.T) {
@@ -478,7 +482,7 @@ func TestRecordLifecycleFailureRestoresPriorStateWhenRuntimeStopped(t *testing.T
 	); err != nil {
 		t.Fatalf("write workflow state failed: %v", err)
 	}
-	ctx := runtimeartifacts.NewContext(context.Background(), writeFakeStoppedRunner(t))
+	ctx := resource.NewContext(context.Background(), writeFakeStoppedRunner(t))
 	cause := errors.New("runtime reported an unrecognized diagnostic")
 
 	failure := recordLifecycleFailure(
