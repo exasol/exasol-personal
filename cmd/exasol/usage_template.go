@@ -23,6 +23,7 @@ func init() {
 	cobra.AddTemplateFunc("backendOptionFlagsTitle", backendOptionFlagsTitle)
 	cobra.AddTemplateFunc("backendOptionFlagUsages", backendOptionFlagUsages)
 	cobra.AddTemplateFunc("hasGlobalFlags", hasGlobalFlags)
+	cobra.AddTemplateFunc("aliasSuffix", aliasSuffix)
 	cobra.AddTemplateFunc("globalFlagUsages", globalFlagUsages)
 	cobra.AddTemplateFunc("commandsInGroup", commandsInGroup)
 	cobra.AddTemplateFunc("ungroupedCommands", ungroupedCommands)
@@ -285,11 +286,22 @@ func otherLocalFlags(cmd *cobra.Command) []*pflag.Flag {
 	return flags
 }
 
+func aliasSuffix(cmd *cobra.Command) string {
+	if len(cmd.Aliases) == 0 {
+		return ""
+	}
+
+	return " [aliases: " + strings.Join(cmd.Aliases, ", ") + "]"
+}
+
 // nolint: revive, lll
 const customUsageTemplate = `Usage:
 	{{if .HasAvailableSubCommands}}{{.CommandPath}} [command] [flags]{{else}}{{.UseLine}}{{end}}
 
-{{ if .HasAvailableSubCommands }}
+{{ if gt (len .Aliases) 0 }}Aliases:
+	{{.NameAndAliases}}
+
+{{end}}{{ if .HasAvailableSubCommands }}
 
 {{- $cmd := . }}
 {{- $np := .NamePadding }}
@@ -297,7 +309,7 @@ const customUsageTemplate = `Usage:
 {{- $cmds := commandsInGroup $cmd $g.ID }}
 {{- if gt (len $cmds) 0 }}{{$g.Title}}
 {{- range $cmds }}
-	{{rpad .Name $np }} {{.Short}}
+	{{rpad .Name $np }} {{.Short}}{{aliasSuffix .}}
 {{- end }}
 {{ "\n" }}
 
@@ -307,7 +319,7 @@ const customUsageTemplate = `Usage:
 {{- $other := ungroupedCommands $cmd }}
 {{- if gt (len $other) 0 }}Additional Commands:
 {{- range $other }}
-	{{rpad .Name $np }} {{.Short}}
+	{{rpad .Name $np }} {{.Short}}{{aliasSuffix .}}
 {{- end }}
 {{ "\n" }}
 
