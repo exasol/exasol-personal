@@ -1,0 +1,25 @@
+name: Enforce Linear PR History
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  check-linear-pr:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Reject merge commits in PR
+        run: |
+          MERGE_COUNT=$(git rev-list --merges --count "origin/${{ github.base_ref }}..${{ github.event.pull_request.head.sha }}")
+          if [ "$MERGE_COUNT" -gt 0 ]; then
+            echo "Error: PR contains $MERGE_COUNT merge commit(s). Rebase onto ${{ github.base_ref }} instead."
+            exit 1
+          fi
