@@ -269,12 +269,18 @@ func (l *osLocker) prepare(dir string) (string, locksFolder, error) {
 	}
 	folder, err := l.sys.selectFolder()
 	if _, ok := errors.AsType[*noLocalFolderError](err); ok {
-		return "", locksFolder{}, &NoLockSupportError{Path: dir, Err: err}
+		return "", locksFolder{}, l.noLockSupportError(dir, err)
 	} else if err != nil {
 		return "", locksFolder{}, err
 	}
 
 	return resolved, folder, nil
+}
+
+func (l *osLocker) noLockSupportError(dir string, err error) *NoLockSupportError {
+	return &NoLockSupportError{
+		Path: dir, Err: err, LocksDirUnsupported: l.sys.goos == windowsGOOS,
+	}
 }
 
 func (l *osLocker) waitError(
@@ -380,7 +386,7 @@ func (l *osLocker) openAndLock(
 			return nil, "", &blockedError{lockPath: lockPath}
 		}
 		if errors.Is(err, filelock.ErrUnsupported) {
-			return nil, "", &NoLockSupportError{Path: dir, Err: err}
+			return nil, "", l.noLockSupportError(dir, err)
 		}
 
 		return nil, "", err

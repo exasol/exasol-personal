@@ -266,6 +266,7 @@ func TestLogLocksDirSettingReportsTheFolderInUse(t *testing.T) {
 	for name, testCase := range map[string]struct {
 		value   string
 		set     bool
+		goos    string
 		locker  locking.Locker
 		wantLog bool
 	}{
@@ -276,6 +277,9 @@ func TestLogLocksDirSettingReportsTheFolderInUse(t *testing.T) {
 		"empty": {value: "", set: true, locker: locking.NewOSLocker()},
 		"set while locking is off": {
 			value: "/locks", set: true, locker: locking.NewDisabledLocker(),
+		},
+		"set on Windows": {
+			value: "/locks", set: true, goos: "windows", locker: locking.NewOSLocker(),
 		},
 	} {
 		t.Run(name, func(t *testing.T) { //nolint:paralleltest // See above.
@@ -293,7 +297,11 @@ func TestLogLocksDirSettingReportsTheFolderInUse(t *testing.T) {
 			}
 
 			// When
-			logLocksDirSetting(locking.NewContext(t.Context(), testCase.locker), lookupEnv)
+			goos := testCase.goos
+			if goos == "" {
+				goos = "linux"
+			}
+			logLocksDirSetting(locking.NewContext(t.Context(), testCase.locker), goos, lookupEnv)
 
 			// Then
 			logged := strings.Contains(logs.String(), "level=INFO") &&
@@ -301,6 +309,127 @@ func TestLogLocksDirSettingReportsTheFolderInUse(t *testing.T) {
 				strings.Contains(logs.String(), "path=/locks")
 			if logged != testCase.wantLog {
 				t.Errorf("logged = %t, want %t; logs: %q", logged, testCase.wantLog, logs.String())
+			}
+		})
+	}
+}
+
+func TestEarlyNoLockSourceKeepsLockingWhileAnOptionMayTakeItAsValue(t *testing.T) {
+	t.Parallel()
+
+	for name, testCase := range map[string]struct {
+		args []string
+		env  bool
+		want string
+	}{
+		"after an option registered later": {
+			args: []string{"init", "--region", "--no-lock"},
+			want: "",
+		},
+		"after a shorthand registered later": {
+			args: []string{"init", "-r", "--no-lock"},
+			want: "",
+		},
+		"with the variable set": {
+			args: []string{"init", "--region", "--no-lock"}, env: true,
+			want: "",
+		},
+		"after a known flag": {
+			args: []string{"init", "-v", "--no-lock"},
+			want: noLockFlag,
+		},
+		"after an option with its value": {
+			args: []string{"init", "--region=eu", "--no-lock"},
+			want: noLockFlag,
+		},
+		"after a value": {
+			args: []string{"init", "--region", "eu", "--no-lock"},
+			want: noLockFlag,
+		},
+		"as the value of a known option": {
+			args: []string{"init", "-d", "--no-lock"},
+			want: "",
+		},
+		"after the end of options": {
+			args: []string{"init", "--", "--region", "--no-lock"},
+			want: "",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given a command whose preset options are not registered yet
+			env := noLockEnv("1", testCase.env)
+
+			// When
+			got := earlyNoLockSource(noLockTestRoot(), testCase.args, env)
+
+			// Then
+			if got != testCase.want {
+				t.Errorf("earlyNoLockSource(%q) = %q, want %q", testCase.args, got, testCase.want)
+			}
+		})
+	}
+}
+
+//nolint:paralleltest // Mutates shared terminal message queues.
+func TestCommandLockerDecidesWithTheOptionsRegisteredLater(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		register   func(cmd *cobra.Command)
+		wantLocker locking.Locker
+		wantWarn   bool
+	}{
+		"an option that takes --no-lock as its value": {
+			register: func(cmd *cobra.Command) {
+				cmd.Flags().StringP("region", "r", "", "")
+			},
+			wantLocker: nil,
+		},
+		"a flag that leaves --no-lock an option": {
+			register: func(cmd *cobra.Command) {
+				cmd.Flags().BoolP("region", "r", false, "")
+			},
+			wantLocker: locking.NewDisabledLocker(),
+			wantWarn:   true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) { //nolint:paralleltest // See above.
+			// Given the startup migration's locker for an ambiguous --no-lock
+			resetTerminalMessages()
+			root := noLockTestRoot()
+			args := []string{"init", "--region", "--no-lock"}
+			env := noLockEnv("", false)
+			early := earlyNoLockSource(root, args, env)
+			migrationLocker := locking.NewOSLocker()
+			ctx := locking.NewContext(t.Context(), migrationLocker)
+			initCmd, _, err := root.Find(args)
+			if err != nil {
+				t.Fatalf("find: %v", err)
+			}
+			testCase.register(initCmd)
+			var stderr bytes.Buffer
+
+			// When the preset options are registered
+			ctx = commandLocker(ctx, early, noLockSource(root, args, env), "exasol init", &stderr)
+
+			// Then
+			want := testCase.wantLocker
+			if want == nil {
+				want = migrationLocker
+			}
+			if got := locking.FromContext(ctx); got != want {
+				t.Errorf("locker = %v, want %v", got, want)
+			}
+			if warned := strings.Contains(
+				stderr.String(),
+				"Warning:",
+			); warned != testCase.wantWarn {
+				t.Errorf(
+					"warned = %t, want %t; stderr: %q",
+					warned,
+					testCase.wantWarn,
+					stderr.String(),
+				)
 			}
 		})
 	}
