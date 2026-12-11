@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -175,7 +176,7 @@ func TestSelectFolder_RejectsUnusableRuntimeDirectory(t *testing.T) {
 func TestSelectFolder_OnlyLinuxFallsBackToTheRuntimeDirectory(t *testing.T) {
 	t.Parallel()
 
-	for _, goos := range []string{"darwin", "windows"} {
+	for goos, offersLocksDir := range map[string]bool{"darwin": true, "windows": false} {
 		t.Run(goos, func(t *testing.T) {
 			t.Parallel()
 
@@ -188,10 +189,31 @@ func TestSelectFolder_OnlyLinuxFallsBackToTheRuntimeDirectory(t *testing.T) {
 			// When
 			_, err := lockerFor(sys).Lock(t.Context(), t.TempDir(), Shared)
 
-			// Then
+			// Then the error offers the locks folder setting where it is accepted
 			require.ErrorAs(t, err, new(*NoLockSupportError))
+			require.Equal(t, offersLocksDir, strings.Contains(err.Error(), LocksDirEnvVar))
+			require.Contains(t, err.Error(), "--no-lock")
 		})
 	}
+}
+
+func TestSelectFolder_WindowsRejectsTheSetting(t *testing.T) {
+	t.Parallel()
+
+	// Given a usable folder set on Windows
+	sys := newTestSystem(t)
+	sys.goos = "windows"
+	sys.locksDirSetting = t.TempDir()
+
+	// When
+	_, err := lockerFor(sys).Lock(t.Context(), t.TempDir(), Shared)
+
+	// Then
+	settingErr, ok := errors.AsType[*LocksDirError](err)
+	require.True(t, ok, err)
+	require.True(t, settingErr.Unsupported)
+	require.Contains(t, err.Error(), LocksDirEnvVar+" is not supported on Windows")
+	require.Empty(t, lockFiles(t, sys.locksDirSetting))
 }
 
 func TestLockName_LocalDirectoryFollowsRename(t *testing.T) {

@@ -39,6 +39,13 @@ pytestmark = [
     ),
 ]
 
+# The launcher on macOS runs local deployments in its virtual machine, never
+# through the fake Podman that holds a deployment in these tests.
+holds_a_deployment = pytest.mark.skipif(
+    not sys.platform.startswith("linux"),
+    reason="uses a POSIX fake Podman that only Linux local deployments call",
+)
+
 HOLDER_START_TIMEOUT_SECONDS: Final = 60
 STATUS_TIMEOUT_SECONDS: Final = "2"
 LAUNCHER_STATE_FILE: Final = ".exasolLauncherState.json"
@@ -167,6 +174,7 @@ def _deploying(
     )
 
 
+@holds_a_deployment
 def test_concurrent_changing_commands_exclude_each_other(
     exasol_path: str, tmp_path: Path, home: Path, initialized_dir: Path
 ) -> None:
@@ -188,6 +196,7 @@ def test_concurrent_changing_commands_exclude_each_other(
         assert (initialized_dir / LAUNCHER_STATE_FILE).read_bytes() == state_before
 
 
+@holds_a_deployment
 @pytest.mark.parametrize("command", ["stop", "start"])
 def test_lifecycle_command_during_a_changing_command_is_skipped(
     exasol_path: str, tmp_path: Path, home: Path, initialized_dir: Path, command: str
@@ -215,6 +224,7 @@ def test_lifecycle_command_during_a_changing_command_is_skipped(
         assert (initialized_dir / LAUNCHER_STATE_FILE).read_bytes() == state_before
 
 
+@holds_a_deployment
 def test_reading_commands_run_alongside_each_other(
     exasol_path: str, tmp_path: Path, home: Path, deployment_dir: Path
 ) -> None:
@@ -238,6 +248,7 @@ def test_reading_commands_run_alongside_each_other(
         assert json.loads(result.stdout)["deploymentDir"] == str(deployment_dir)
 
 
+@holds_a_deployment
 def test_status_reports_operation_in_progress_during_a_changing_command(
     exasol_path: str, tmp_path: Path, home: Path, deployment_dir: Path
 ) -> None:
@@ -253,6 +264,7 @@ def test_status_reports_operation_in_progress_during_a_changing_command(
         assert "`exasol stop`" in status["message"]
 
 
+@holds_a_deployment
 def test_info_reports_operation_in_progress_during_a_changing_command(
     exasol_path: str, tmp_path: Path, home: Path, initialized_dir: Path
 ) -> None:
@@ -276,6 +288,7 @@ def test_info_reports_operation_in_progress_during_a_changing_command(
         }
 
 
+@holds_a_deployment
 def test_forcefully_terminated_launcher_leaves_the_deployment_usable(
     exasol_path: str, tmp_path: Path, home: Path, deployment_dir: Path
 ) -> None:
@@ -423,6 +436,7 @@ def test_diag_unlock_reports_that_there_was_no_lock(
     assert "There was no deployment lock" in result.stderr
 
 
+@holds_a_deployment
 def test_diag_unlock_fails_while_this_version_uses_the_deployment(
     exasol_path: str, tmp_path: Path, home: Path, deployment_dir: Path
 ) -> None:
@@ -450,6 +464,7 @@ def test_diag_unlock_fails_while_this_version_uses_the_deployment(
     assert marker.exists()
 
 
+@holds_a_deployment
 def test_status_with_no_lock_runs_while_another_command_holds_the_deployment(
     exasol_path: str, tmp_path: Path, home: Path, initialized_dir: Path
 ) -> None:
@@ -478,6 +493,7 @@ def test_status_with_no_lock_runs_while_another_command_holds_the_deployment(
         assert "corrupt the deployment state" in result.stderr
 
 
+@holds_a_deployment
 def test_info_with_locking_disabled_through_the_environment(
     exasol_path: str, tmp_path: Path, home: Path, initialized_dir: Path
 ) -> None:

@@ -258,9 +258,9 @@ the launcher's folder is, so a deployment on a local disk selected with `--deplo
 needs one.
 
 Without a login session, as in a container, a command that needs a lock fails with an error saying
-that launcher locks need a local folder with file lock support. To keep locking, create a folder on
-a local disk that only you can write to, and set `EXASOL_LAUNCHER_LOCKS_DIR` to it in your shell
-profile. Avoid `/tmp` and `/var/tmp`, which the system cleans by age:
+that launcher locks need a local folder with file lock support. To keep locking on Linux or macOS,
+create a folder on a local disk that only you can write to, and set `EXASOL_LAUNCHER_LOCKS_DIR` to
+it in your shell profile. Avoid `/tmp` and `/var/tmp`, which the system cleans by age:
 
 ```bash
 mkdir -m 700 /srv/exasol-locks
@@ -271,7 +271,7 @@ While the variable is set, launcher commands keep their locks in that folder and
 fails with an error naming the variable if the folder does not exist, is writable by other users,
 or is not on a local filesystem; the launcher does not create it. Set the variable in every shell
 that runs launcher commands, because commands started with and without it do not wait for each
-other.
+other. Windows does not accept the variable, because the launcher's folder there is always local.
 
 If you cannot keep locking, run one launcher command at a time with the global `--no-lock` option,
 or set `EXASOL_LAUNCHER_NO_LOCK` to `1` or `true` in your shell profile; other values keep

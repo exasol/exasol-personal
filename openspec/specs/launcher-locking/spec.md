@@ -64,7 +64,7 @@ The `--no-lock` option and the `EXASOL_LAUNCHER_NO_LOCK` environment variable se
 - **AND** standard error contains a warning naming `EXASOL_LAUNCHER_NO_LOCK`
 
 ### Requirement: Locking SHALL work for deployments on network filesystems
-Launcher commands of one user on one machine SHALL coordinate access as specified for local deployments when the deployments, the runtime artifact cache, or the user's home directory are on a network filesystem, provided the launcher finds a local folder with file lock support for that user. When it finds none, a command that needs a lock SHALL fail with an error that names the path it could not lock, explains that the launcher needs a local folder with file lock support, describes `EXASOL_LAUNCHER_LOCKS_DIR` for selecting such a folder, and describes `--no-lock` and `EXASOL_LAUNCHER_NO_LOCK` for running one launcher command at a time without locks.
+Launcher commands of one user on one machine SHALL coordinate access as specified for local deployments when the deployments, the runtime artifact cache, or the user's home directory are on a network filesystem, provided the launcher finds a local folder with file lock support for that user. When it finds none, a command that needs a lock SHALL fail with an error that names the path it could not lock, explains that the launcher needs a local folder with file lock support, describes `EXASOL_LAUNCHER_LOCKS_DIR` for selecting such a folder where it is supported, and describes `--no-lock` and `EXASOL_LAUNCHER_NO_LOCK` for running one launcher command at a time without locks.
 
 #### Scenario: Home directory on NFS in a login session
 - **WHEN** the user's home directory is on NFS and the user has a login session on a Linux machine
@@ -79,7 +79,7 @@ Launcher commands of one user on one machine SHALL coordinate access as specifie
 - **AND** the error describes `EXASOL_LAUNCHER_LOCKS_DIR`, `--no-lock`, and the condition for running without locks
 
 ### Requirement: Users SHALL be able to select the folder for launcher locks
-When `EXASOL_LAUNCHER_LOCKS_DIR` is set to a non-empty value, launcher commands of that user SHALL keep their locks in the folder it names and SHALL log that folder at INFO level. A command that needs a lock SHALL fail with an error that names the variable, the folder, and the reason when the value is not an absolute path or the folder does not exist, is not a folder, belongs to another user, is writable by other users, or is not on a local filesystem.
+On Linux and macOS, when `EXASOL_LAUNCHER_LOCKS_DIR` is set to a non-empty value, launcher commands of that user SHALL keep their locks in the folder it names and SHALL log that folder at INFO level. A command that needs a lock SHALL fail with an error that names the variable, the folder, and the reason when the value is not an absolute path or the folder does not exist, is not a folder, belongs to another user, is writable by other users, or is not on a local filesystem. On Windows, a command that needs a lock SHALL fail with an error stating that the variable is not supported.
 
 #### Scenario: Locks folder on a local disk
 - **WHEN** the user's home directory is on NFS and the user has no login session, as in a container
@@ -93,6 +93,11 @@ When `EXASOL_LAUNCHER_LOCKS_DIR` is set to a non-empty value, launcher commands 
 - **AND** a user runs `exasol status`
 - **THEN** the command fails with an error naming `EXASOL_LAUNCHER_LOCKS_DIR`, the folder, and that it does not exist
 - **AND** the folder still does not exist
+
+#### Scenario: Locks folder on Windows
+- **WHEN** `EXASOL_LAUNCHER_LOCKS_DIR` is set on Windows
+- **AND** a user runs `exasol status`
+- **THEN** the command fails with an error stating that `EXASOL_LAUNCHER_LOCKS_DIR` is not supported on Windows
 
 ### Requirement: Selected directories SHALL contain only their own content
 Launcher commands SHALL keep coordination files out of deployment directories and any other directory selected with `--deployment-dir`.

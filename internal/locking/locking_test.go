@@ -601,6 +601,22 @@ func TestErrors_CarryCompleteMessages(t *testing.T) {
 				"https://exasol.github.io/exasol-personal/latest/troubleshooting/" +
 				"#deployments-on-a-network-filesystem",
 		},
+		"no lock support where the locks folder setting is not supported": {
+			err: &NoLockSupportError{
+				Path: "/d", Err: errors.New("/home is on nfs"), LocksDirUnsupported: true,
+			},
+			want: "Cannot lock /d because launcher locks need a local folder with file lock " +
+				"support: /home is on nfs.\n" +
+				"To run without locks, run one launcher command at a time with --no-lock, " +
+				"or set EXASOL_LAUNCHER_NO_LOCK=1. See " +
+				"https://exasol.github.io/exasol-personal/latest/troubleshooting/" +
+				"#deployments-on-a-network-filesystem",
+		},
+		"locks folder setting on Windows": {
+			err: &LocksDirError{Path: `C:\locks`, Unsupported: true},
+			want: "EXASOL_LAUNCHER_LOCKS_DIR is not supported on Windows, where the launcher " +
+				"keeps its locks in its own folder below %LOCALAPPDATA%. Unset it.",
+		},
 		"unusable locks folder setting": {
 			err: &LocksDirError{Path: "/locks", Reason: "does not exist"},
 			want: "EXASOL_LAUNCHER_LOCKS_DIR is set to /locks, which does not exist. " +

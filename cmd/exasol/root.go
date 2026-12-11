@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/exasol/exasol-personal/assets/resources"
@@ -136,7 +137,7 @@ var rootCmd = &cobra.Command{
 		if err := setupLogging(); err != nil {
 			return err
 		}
-		logLocksDirSetting(cmd.Context(), os.LookupEnv)
+		logLocksDirSetting(cmd.Context(), runtime.GOOS, os.LookupEnv)
 		if err := resolveDeploymentDirForCommand(cmd, commonFlags); err != nil {
 			return err
 		}
@@ -222,14 +223,15 @@ func Execute() error {
 		return err
 	}
 	ctx := runtimeartifacts.NewContext(context.Background(), manager)
-	locker := selectLocker(
-		noLockSource(rootCmd, os.Args[1:], os.LookupEnv), rootCmd.ErrOrStderr(),
-	)
+	noLockEarly := earlyNoLockSource(rootCmd, os.Args[1:], os.LookupEnv)
+	locker := selectLocker(noLockEarly, rootCmd.ErrOrStderr())
 	// Migration and flag preparation lock before Cobra parses the arguments,
 	// so other launchers see the command found in the raw arguments.
+	lockerCommand := rootCmd.CommandPath()
 	if cmd, _, err := rootCmd.Find(os.Args[1:]); err == nil {
-		locker.SetCommand(cmd.CommandPath())
+		lockerCommand = cmd.CommandPath()
 	}
+	locker.SetCommand(lockerCommand)
 	ctx = locking.NewContext(ctx, locker)
 
 	// Flag pre-registration below reads an existing deployment's manifest, so
@@ -257,6 +259,10 @@ func Execute() error {
 	// Record the preset selection that preset-specific help describes; scans only when
 	// help is requested.
 	preparePresetHelpSelection(ctx, os.Args[1:])
+	ctx = commandLocker(
+		ctx, noLockEarly, noLockSource(rootCmd, os.Args[1:], os.LookupEnv),
+		lockerCommand, rootCmd.ErrOrStderr(),
+	)
 
 	// Customize usage/help formatting.
 	rootCmd.SetUsageTemplate(customUsageTemplate)

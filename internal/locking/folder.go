@@ -26,6 +26,7 @@ const (
 	// a folder, and so prepare or remove lock files.
 	othersWritePerm = 0o022
 	tmpfsName       = "tmpfs"
+	windowsGOOS     = "windows"
 	pathHashLength  = 32
 )
 
@@ -107,10 +108,15 @@ func (s *system) selectFolder() (locksFolder, error) {
 
 // checkLocksDirSetting accepts the folder that the user set for lock files
 // only if it exists, as a missing one may be a typo, and if it is on a known
-// local file system that other users cannot write to.
+// local file system that other users cannot write to. Windows rejects the
+// setting: its launcher folder is always local, and folder access there is
+// not checked.
 func (s *system) checkLocksDirSetting(dir string) (locksFolder, error) {
 	settingError := func(reason string) (locksFolder, error) {
 		return locksFolder{}, &LocksDirError{Path: dir, Reason: reason}
+	}
+	if s.goos == windowsGOOS {
+		return locksFolder{}, &LocksDirError{Path: dir, Unsupported: true}
 	}
 	if !filepath.IsAbs(dir) {
 		return settingError("is not an absolute path")
@@ -128,7 +134,7 @@ func (s *system) checkLocksDirSetting(dir string) (locksFolder, error) {
 	if owner, ok := s.fileOwner(info); ok && owner != s.uid {
 		return settingError(fmt.Sprintf("is not owned by user %d", s.uid))
 	}
-	if s.goos != "windows" && info.Mode().Perm()&othersWritePerm != 0 {
+	if info.Mode().Perm()&othersWritePerm != 0 {
 		return settingError(fmt.Sprintf(
 			"is writable by other users (mode %04o)", info.Mode().Perm(),
 		))
@@ -249,7 +255,7 @@ func (s *system) lockName(dir string) (lockName, error) {
 
 func (s *system) pathLockName(dir string) string {
 	normalized := dir
-	if s.goos == "windows" {
+	if s.goos == windowsGOOS {
 		normalized = strings.ToLower(dir)
 	}
 	sum := sha256.Sum256([]byte(normalized))

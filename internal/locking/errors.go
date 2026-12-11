@@ -84,19 +84,25 @@ func (e *OlderVersionError) Error() string {
 }
 
 // NoLockSupportError reports that the launcher found no local folder whose
-// file system supports file locks.
+// file system supports file locks. LocksDirUnsupported leaves out
+// LocksDirEnvVar on systems that reject it.
 type NoLockSupportError struct {
-	Path string
-	Err  error
+	Path                string
+	Err                 error
+	LocksDirUnsupported bool
 }
 
 func (e *NoLockSupportError) Error() string {
+	keepLocking := ""
+	if !e.LocksDirUnsupported {
+		keepLocking = "To keep locking, set " + LocksDirEnvVar + " to a folder on a local disk. "
+	}
+
 	return fmt.Sprintf(
 		"Cannot lock %s because launcher locks need a local folder with file lock support: %v.\n"+
-			"To keep locking, set %s to a folder on a local disk. To run without locks, "+
-			"run one launcher command at a time with --no-lock, or set "+
-			"EXASOL_LAUNCHER_NO_LOCK=1. See %s",
-		e.Path, e.Err, LocksDirEnvVar, networkFilesystemHelp,
+			"%sTo run without locks, run one launcher command at a time with --no-lock, "+
+			"or set EXASOL_LAUNCHER_NO_LOCK=1. See %s",
+		e.Path, e.Err, keepLocking, networkFilesystemHelp,
 	)
 }
 
@@ -105,13 +111,19 @@ func (e *NoLockSupportError) Unwrap() error {
 }
 
 // LocksDirError reports that the folder LocksDirEnvVar sets cannot hold lock
-// files.
+// files, or, if Unsupported, that the system does not accept the variable.
 type LocksDirError struct {
-	Path   string
-	Reason string
+	Path        string
+	Reason      string
+	Unsupported bool
 }
 
 func (e *LocksDirError) Error() string {
+	if e.Unsupported {
+		return LocksDirEnvVar + " is not supported on Windows, where the launcher keeps its " +
+			"locks in its own folder below %LOCALAPPDATA%. Unset it."
+	}
+
 	return fmt.Sprintf(
 		"%s is set to %s, which %s. Set it to an existing folder on a local disk, or unset it.",
 		LocksDirEnvVar, e.Path, e.Reason,
