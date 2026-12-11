@@ -62,6 +62,7 @@ The launcher keeps its own files in these platform-specific locations:
 | SQL history | `~/.exasol/launcher/history/exasol_history` | `~/.exasol/launcher/history/exasol_history` | `%LOCALAPPDATA%\exasol\launcher\history\exasol_history` |
 | Cache settings | `${XDG_CONFIG_HOME:-~/.config}/exasol/launcher/resources.yaml` | `~/.exasol/launcher/resources.yaml` | `%APPDATA%\exasol\launcher\resources.yaml` |
 | [Runtime cache](launcher-cache.md) | `${XDG_CACHE_HOME:-~/.cache}/exasol/launcher/resources` | `~/Library/Caches/exasol/launcher/resources` | `%LOCALAPPDATA%\exasol\launcher\resources` |
+| [Locks](troubleshooting.md#deployments-on-a-network-filesystem) | `~/.exasol/launcher/locks` | `~/.exasol/launcher/locks` | `%LOCALAPPDATA%\exasol\launcher\locks` |
 
 Earlier launcher versions kept deployments and cache settings below
 `~/.exasol/personal`. The first command after an upgrade moves deployments,

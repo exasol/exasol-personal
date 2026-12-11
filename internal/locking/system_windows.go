@@ -21,17 +21,18 @@ const stillActive = 259
 
 func osSystem() *system {
 	return &system{
-		goos:         runtime.GOOS,
-		uid:          os.Getuid(),
-		pid:          os.Getpid(),
-		locksRoot:    launcherpaths.LocksRootPath,
-		filesystemOf: filesystemOf,
-		identity:     directoryIdentity,
-		fileOwner:    func(fs.FileInfo) (int, bool) { return 0, false },
-		openLockFile: openLockFile,
-		tryLock:      filelock.TryLock,
-		processStart: processStartOf,
-		isTransient:  isTransientFileError,
+		locksDirSetting: os.Getenv(LocksDirEnvVar),
+		goos:            runtime.GOOS,
+		uid:             os.Getuid(),
+		pid:             os.Getpid(),
+		locksRoot:       launcherpaths.LocksRootPath,
+		filesystemOf:    filesystemOf,
+		identity:        directoryIdentity,
+		fileOwner:       func(fs.FileInfo) (int, bool) { return 0, false },
+		openLockFile:    openLockFile,
+		tryLock:         filelock.TryLock,
+		processStart:    processStartOf,
+		isTransient:     isTransientFileError,
 	}
 }
 

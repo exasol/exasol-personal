@@ -136,6 +136,7 @@ var rootCmd = &cobra.Command{
 		if err := setupLogging(); err != nil {
 			return err
 		}
+		logLocksDirSetting(cmd.Context(), os.LookupEnv)
 		if err := resolveDeploymentDirForCommand(cmd, commonFlags); err != nil {
 			return err
 		}
