@@ -18,9 +18,15 @@ import (
 )
 
 const (
-	runtimeDirPerm = 0o700
-	tmpfsName      = "tmpfs"
-	pathHashLength = 32
+	// LocksDirEnvVar names the environment variable that sets the locks
+	// folder instead of the one the launcher selects.
+	LocksDirEnvVar = "EXASOL_LAUNCHER_LOCKS_DIR"
+
+	// othersWritePerm are the mode bits that let other users create files in
+	// a folder, and so prepare or remove lock files.
+	othersWritePerm = 0o022
+	tmpfsName       = "tmpfs"
+	pathHashLength  = 32
 )
 
 // filesystem describes the file system of a path. Local is true only for file
@@ -33,18 +39,20 @@ type filesystem struct {
 // system holds everything that depends on the operating system, so tests can
 // replace it.
 type system struct {
-	goos         string
-	uid          int
-	pid          int
-	runtimeBase  string
-	locksRoot    func() (string, error)
-	filesystemOf func(path string) (filesystem, error)
-	identity     func(path string) (string, error)
-	fileOwner    func(info fs.FileInfo) (int, bool)
-	openLockFile func(path string) (*os.File, error)
-	tryLock      func(file *os.File, exclusive bool) error
-	processStart func(pid int) (processStart, error)
-	isTransient  func(err error) bool
+	// locksDirSetting is the value of LocksDirEnvVar, or empty if unset.
+	locksDirSetting string
+	goos            string
+	uid             int
+	pid             int
+	runtimeBase     string
+	locksRoot       func() (string, error)
+	filesystemOf    func(path string) (filesystem, error)
+	identity        func(path string) (string, error)
+	fileOwner       func(info fs.FileInfo) (int, bool)
+	openLockFile    func(path string) (*os.File, error)
+	tryLock         func(file *os.File, exclusive bool) error
+	processStart    func(pid int) (processStart, error)
+	isTransient     func(err error) bool
 	// beforeLock runs between opening and locking a lock file.
 	beforeLock func(lockPath string)
 }
@@ -64,9 +72,13 @@ func (e *noLocalFolderError) Error() string {
 	return e.reason
 }
 
-// selectFolder picks the locks folder from the file system of the durable
-// root, so that every launcher of a user on one machine picks the same one.
+// selectFolder picks the folder that LocksDirEnvVar sets or, without it, the
+// locks folder from the file system of the durable root, so that every
+// launcher of a user on one machine picks the same one.
 func (s *system) selectFolder() (locksFolder, error) {
+	if s.locksDirSetting != "" {
+		return s.checkLocksDirSetting(s.locksDirSetting)
+	}
 	root, err := s.locksRoot()
 	if err != nil {
 		return locksFolder{}, err
@@ -80,7 +92,7 @@ func (s *system) selectFolder() (locksFolder, error) {
 	}
 
 	reason := fmt.Sprintf(
-		"%s is on a file system without reliable file locks (%s)", root, rootFS.name,
+		"%s is on a %s file system without reliable file locks", root, rootFS.name,
 	)
 	if s.goos != "linux" {
 		return locksFolder{}, &noLocalFolderError{reason: reason}
@@ -91,6 +103,47 @@ func (s *system) selectFolder() (locksFolder, error) {
 	}
 
 	return locksFolder{path: launcherpaths.RuntimeLocksRootPath(runtimeDir), sticky: true}, nil
+}
+
+// checkLocksDirSetting accepts the folder that the user set for lock files
+// only if it exists, as a missing one may be a typo, and if it is on a known
+// local file system that other users cannot write to.
+func (s *system) checkLocksDirSetting(dir string) (locksFolder, error) {
+	settingError := func(reason string) (locksFolder, error) {
+		return locksFolder{}, &LocksDirError{Path: dir, Reason: reason}
+	}
+	if !filepath.IsAbs(dir) {
+		return settingError("is not an absolute path")
+	}
+	info, err := os.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return settingError("does not exist")
+	}
+	if err != nil {
+		return settingError("cannot be checked: " + unwrapPathError(err).Error())
+	}
+	if !info.IsDir() {
+		return settingError("is not a folder")
+	}
+	if owner, ok := s.fileOwner(info); ok && owner != s.uid {
+		return settingError(fmt.Sprintf("is not owned by user %d", s.uid))
+	}
+	if s.goos != "windows" && info.Mode().Perm()&othersWritePerm != 0 {
+		return settingError(fmt.Sprintf(
+			"is writable by other users (mode %04o)", info.Mode().Perm(),
+		))
+	}
+	dirFS, err := s.filesystemOf(dir)
+	if err != nil {
+		return settingError("cannot be checked: " + unwrapPathError(err).Error())
+	}
+	if !dirFS.local {
+		return settingError(fmt.Sprintf(
+			"is on a %s file system without reliable file locks", dirFS.name,
+		))
+	}
+
+	return locksFolder{path: dir}, nil
 }
 
 // nearestFilesystem reports the file system of path or, while it does not
@@ -106,8 +159,9 @@ func (s *system) nearestFilesystem(path string) (filesystem, error) {
 	}
 }
 
-// checkRuntimeDir accepts only a private tmpfs directory of the user, which
-// the system creates per login session and no other user can prepare.
+// checkRuntimeDir accepts only a tmpfs directory of the user that other users
+// cannot write to, which the system creates per login session and no other
+// user can prepare. WSL creates it with mode 0755.
 func (s *system) checkRuntimeDir(dir string) error {
 	info, err := os.Lstat(dir)
 	if err != nil {
@@ -119,10 +173,10 @@ func (s *system) checkRuntimeDir(dir string) error {
 	if owner, ok := s.fileOwner(info); !ok || owner != s.uid {
 		return fmt.Errorf("the runtime directory %s is not owned by user %d", dir, s.uid)
 	}
-	if info.Mode().Perm() != runtimeDirPerm {
+	if info.Mode().Perm()&othersWritePerm != 0 {
 		return fmt.Errorf(
-			"the runtime directory %s has mode %04o instead of %04o",
-			dir, info.Mode().Perm(), runtimeDirPerm,
+			"the runtime directory %s is writable by other users (mode %04o)",
+			dir, info.Mode().Perm(),
 		)
 	}
 	dirFS, err := s.filesystemOf(dir)
@@ -142,11 +196,20 @@ func runtimeDirError(dir string, err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("the runtime directory %s does not exist", dir)
 	}
+
+	return fmt.Errorf(
+		"the runtime directory %s cannot be checked: %w", dir, unwrapPathError(err),
+	)
+}
+
+// unwrapPathError drops the system call and path from err, which the
+// message that reports it names itself.
+func unwrapPathError(err error) error {
 	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
-		err = pathErr.Err
+		return pathErr.Err
 	}
 
-	return fmt.Errorf("the runtime directory %s cannot be checked: %w", dir, err)
+	return err
 }
 
 // lockName is the base name of a lock file, and the identity of the locked

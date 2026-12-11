@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -257,5 +258,50 @@ func TestNoLockFlagReachesNestedSubcommands(t *testing.T) {
 	}
 	if !state.NoLock {
 		t.Error("expected --no-lock to set the root flag state")
+	}
+}
+
+//nolint:paralleltest // Replaces the default logger.
+func TestLogLocksDirSettingReportsTheFolderInUse(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		value   string
+		set     bool
+		locker  locking.Locker
+		wantLog bool
+	}{
+		"set": {
+			value: "/locks", set: true, locker: locking.NewOSLocker(), wantLog: true,
+		},
+		"unset": {locker: locking.NewOSLocker()},
+		"empty": {value: "", set: true, locker: locking.NewOSLocker()},
+		"set while locking is off": {
+			value: "/locks", set: true, locker: locking.NewDisabledLocker(),
+		},
+	} {
+		t.Run(name, func(t *testing.T) { //nolint:paralleltest // See above.
+			// Given
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			lookupEnv := func(name string) (string, bool) {
+				if name == locking.LocksDirEnvVar && testCase.set {
+					return testCase.value, true
+				}
+
+				return "", false
+			}
+
+			// When
+			logLocksDirSetting(locking.NewContext(t.Context(), testCase.locker), lookupEnv)
+
+			// Then
+			logged := strings.Contains(logs.String(), "level=INFO") &&
+				strings.Contains(logs.String(), locking.LocksDirEnvVar) &&
+				strings.Contains(logs.String(), "path=/locks")
+			if logged != testCase.wantLog {
+				t.Errorf("logged = %t, want %t; logs: %q", logged, testCase.wantLog, logs.String())
+			}
+		})
 	}
 }

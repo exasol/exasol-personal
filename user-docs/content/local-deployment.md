@@ -90,6 +90,13 @@ engine a deployment uses; `exasol config get` reports the configured choice.
 A Docker deployment uses your current Docker context. Keep using the same context for the
 deployment, because a different one points the launcher at a daemon without its containers.
 
+When your home directory is on a network filesystem such as NFS, keep a local deployment on a local
+disk with `--deployment-dir`, for example `exasol install local --deployment-dir /srv/exasol`.
+Docker's daemon runs as root and often cannot read a network home directory, and rootless Podman
+needs its image storage, `graphroot` in `~/.config/containers/storage.conf`, on a local disk.
+Launcher locks need a local folder of their own; see
+[Deployments on a network filesystem](troubleshooting.md#deployments-on-a-network-filesystem).
+
 ### Docker behaviour
 
 - **Reboots:** Docker restarts a running deployment's database and sidecars when its daemon starts

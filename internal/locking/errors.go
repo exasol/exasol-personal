@@ -10,7 +10,12 @@ import (
 	"time"
 )
 
-const startTimeLayout = "2006-01-02 15:04:05"
+const (
+	startTimeLayout = "2006-01-02 15:04:05"
+
+	networkFilesystemHelp = "https://exasol.github.io/exasol-personal/latest/troubleshooting/" +
+		"#deployments-on-a-network-filesystem"
+)
 
 // Holder describes a running launcher process that holds a lock.
 type Holder struct {
@@ -87,15 +92,30 @@ type NoLockSupportError struct {
 
 func (e *NoLockSupportError) Error() string {
 	return fmt.Sprintf(
-		"Cannot lock %s because the launcher needs a local folder with file lock support "+
-			"and found none: %v. If no other launcher command uses %s, "+
-			"run the command with --no-lock to skip locking.",
-		e.Path, e.Err, e.Path,
+		"Cannot lock %s because launcher locks need a local folder with file lock support: %v.\n"+
+			"To keep locking, set %s to a folder on a local disk. To run without locks, "+
+			"run one launcher command at a time with --no-lock, or set "+
+			"EXASOL_LAUNCHER_NO_LOCK=1. See %s",
+		e.Path, e.Err, LocksDirEnvVar, networkFilesystemHelp,
 	)
 }
 
 func (e *NoLockSupportError) Unwrap() error {
 	return e.Err
+}
+
+// LocksDirError reports that the folder LocksDirEnvVar sets cannot hold lock
+// files.
+type LocksDirError struct {
+	Path   string
+	Reason string
+}
+
+func (e *LocksDirError) Error() string {
+	return fmt.Sprintf(
+		"%s is set to %s, which %s. Set it to an existing folder on a local disk, or unset it.",
+		LocksDirEnvVar, e.Path, e.Reason,
+	)
 }
 
 // MissingDirectoryError reports that the directory to lock does not exist,

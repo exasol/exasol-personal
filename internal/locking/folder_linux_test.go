@@ -126,14 +126,14 @@ func TestSelectFolder_RejectsUnusableRuntimeDirectory(t *testing.T) {
 			},
 			reason: "is not owned by user",
 		},
-		"accessible to others": {
+		"writable by others": {
 			prepare: func(t *testing.T, sys *system, runtimeDir string) {
 				t.Helper()
 				require.NoError(t, os.Mkdir(runtimeDir, 0o700))
-				require.NoError(t, os.Chmod(runtimeDir, 0o755)) //nolint:gosec // Mode under test.
+				require.NoError(t, os.Chmod(runtimeDir, 0o775)) //nolint:gosec // Mode under test.
 				withFilesystems(sys, map[string]filesystem{runtimeDir: tmpfsFilesystem})
 			},
-			reason: "has mode 0755",
+			reason: "is writable by other users (mode 0775)",
 		},
 		"not on tmpfs": {
 			prepare: func(t *testing.T, _ *system, runtimeDir string) {
@@ -164,6 +164,8 @@ func TestSelectFolder_RejectsUnusableRuntimeDirectory(t *testing.T) {
 			require.Contains(t, err.Error(), test.reason)
 			require.NotContains(t, err.Error(), "lstat")
 			require.Contains(t, err.Error(), "--no-lock")
+			require.Contains(t, err.Error(), LocksDirEnvVar)
+			require.Contains(t, err.Error(), "#deployments-on-a-network-filesystem")
 			require.NoDirExists(t, root)
 			require.NoDirExists(t, filepath.Join(runtimeDir, "exasol"))
 		})
@@ -382,4 +384,133 @@ func statT(t *testing.T, path string) *syscall.Stat_t {
 	require.True(t, ok)
 
 	return stat
+}
+
+func TestSelectFolder_AcceptsARuntimeDirectoryOthersCanOnlyRead(t *testing.T) {
+	t.Parallel()
+
+	// Given a runtime directory with mode 0755, as WSL creates it
+	sys := newTestSystem(t)
+	root := locksRoot(t, sys)
+	withNetworkDurableRoot(sys, root, nfsFilesystem)
+	runtimeDir := withRuntimeDir(t, sys)
+	require.NoError(t, os.Chmod(runtimeDir, 0o755)) //nolint:gosec // Mode under test.
+
+	// When
+	mustLock(t, lockerFor(sys), t.TempDir(), Exclusive)
+
+	// Then the runtime directory holds the locks
+	require.Len(t, lockFiles(t, filepath.Join(runtimeDir, "exasol", "launcher", "locks")), 1)
+	require.NoDirExists(t, root)
+}
+
+func TestSelectFolder_SettingHoldsTheLocks(t *testing.T) {
+	t.Parallel()
+
+	for name, rootFS := range map[string]filesystem{
+		"local durable root":   localFilesystem,
+		"network durable root": nfsFilesystem,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given a locks folder that the user set
+			sys := newTestSystem(t)
+			root := locksRoot(t, sys)
+			withNetworkDurableRoot(sys, root, rootFS)
+			setting := t.TempDir()
+			sys.locksDirSetting = setting
+
+			// When
+			mustLock(t, lockerFor(sys), t.TempDir(), Exclusive)
+
+			// Then that folder holds the locks
+			require.Len(t, lockFiles(t, setting), 1)
+			require.Len(t, holderFiles(t, setting), 1)
+			require.NoDirExists(t, root)
+		})
+	}
+}
+
+func TestSelectFolder_RejectsAnUnusableSetting(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		prepare func(t *testing.T, sys *system) string
+		reason  string
+	}{
+		"relative path": {
+			prepare: func(*testing.T, *system) string { return "locks" },
+			reason:  "is not an absolute path",
+		},
+		"missing": {
+			prepare: func(t *testing.T, _ *system) string {
+				t.Helper()
+
+				return filepath.Join(t.TempDir(), "lcoks")
+			},
+			reason: "does not exist",
+		},
+		"a file": {
+			prepare: func(t *testing.T, _ *system) string {
+				t.Helper()
+				file := filepath.Join(t.TempDir(), "locks")
+				require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+				return file
+			},
+			reason: "is not a folder",
+		},
+		"owned by another user": {
+			prepare: func(t *testing.T, sys *system) string {
+				t.Helper()
+				sys.uid++
+
+				return t.TempDir()
+			},
+			reason: "is not owned by user",
+		},
+		"writable by others": {
+			prepare: func(t *testing.T, _ *system) string {
+				t.Helper()
+				dir := t.TempDir()
+				require.NoError(t, os.Chmod(dir, 0o777)) //nolint:gosec // Mode under test.
+
+				return dir
+			},
+			reason: "is writable by other users (mode 0777)",
+		},
+		"on a network file system": {
+			prepare: func(t *testing.T, sys *system) string {
+				t.Helper()
+				dir := t.TempDir()
+				withFilesystems(sys, map[string]filesystem{dir: nfsFilesystem})
+
+				return dir
+			},
+			reason: "is on a nfs file system without reliable file locks",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given
+			sys := newTestSystem(t)
+			setting := test.prepare(t, sys)
+			sys.locksDirSetting = setting
+			dir := t.TempDir()
+
+			// When
+			_, err := lockerFor(sys).Lock(t.Context(), dir, Shared)
+
+			// Then
+			settingErr, ok := errors.AsType[*LocksDirError](err)
+			require.True(t, ok, err)
+			require.Equal(t, setting, settingErr.Path)
+			require.Contains(t, err.Error(), LocksDirEnvVar+" is set to "+setting)
+			require.Contains(t, err.Error(), test.reason)
+			require.NoDirExists(t, filepath.Join(filepath.Dir(setting), "lcoks"))
+			require.NoDirExists(t, locksRoot(t, sys))
+		})
+	}
 }

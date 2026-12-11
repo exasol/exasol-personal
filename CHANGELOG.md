@@ -26,6 +26,16 @@ Notable user-facing changes to Exasol Personal are documented here.
   Warning: --no-lock is set, so this command runs without launcher locks. Launcher commands that run at the same time can corrupt the deployment state.
   ```
 
+- The environment variable `EXASOL_LAUNCHER_LOCKS_DIR` names an existing folder on a local disk in
+  which launcher commands keep their locks, for machines where the launcher finds no local folder
+  with file lock support, such as a container with the home directory on NFS. Commands log the
+  folder, and fail with an error naming the variable if the folder does not exist, is writable by
+  other users, or is not on a local filesystem.
+
+  ```bash
+  export EXASOL_LAUNCHER_LOCKS_DIR=/srv/exasol-locks
+  ```
+
 ### Changed
 
 - A launcher command that changes a deployment holds it for the whole command, and a command that

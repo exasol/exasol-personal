@@ -18,18 +18,19 @@ import (
 
 func osSystem() *system {
 	return &system{
-		goos:         runtime.GOOS,
-		uid:          os.Getuid(),
-		pid:          os.Getpid(),
-		runtimeBase:  "/run/user",
-		locksRoot:    launcherpaths.LocksRootPath,
-		filesystemOf: filesystemOf,
-		identity:     directoryIdentity,
-		fileOwner:    fileOwner,
-		openLockFile: openLockFile,
-		tryLock:      filelock.TryLock,
-		processStart: processStartOf,
-		isTransient:  func(error) bool { return false },
+		locksDirSetting: os.Getenv(LocksDirEnvVar),
+		goos:            runtime.GOOS,
+		uid:             os.Getuid(),
+		pid:             os.Getpid(),
+		runtimeBase:     "/run/user",
+		locksRoot:       launcherpaths.LocksRootPath,
+		filesystemOf:    filesystemOf,
+		identity:        directoryIdentity,
+		fileOwner:       fileOwner,
+		openLockFile:    openLockFile,
+		tryLock:         filelock.TryLock,
+		processStart:    processStartOf,
+		isTransient:     func(error) bool { return false },
 	}
 }
 
