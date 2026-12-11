@@ -32,7 +32,7 @@ func TestMCPServerURLUsesTheSavedDefinition(t *testing.T) {
 	deployment := initLocalDeploymentForInfoTest(t)
 	writeSidecarsForInfoTest(t, deployment, mcpTestDefinition)
 	// When
-	endpoint, err := MCPServerURL(t.Context(), deployment)
+	endpoint, err := MCPServerURL(deployment)
 	// Then
 	require.NoError(t, err)
 	require.Equal(t, "http://127.0.0.1:14896/mcp", endpoint)
@@ -52,7 +52,7 @@ func TestMCPServerURLRequiresAnEnabledServer(t *testing.T) {
 			deployment := initLocalDeploymentForInfoTest(t)
 			writeSidecarsForInfoTest(t, deployment, definition)
 			// When
-			_, err := MCPServerURL(t.Context(), deployment)
+			_, err := MCPServerURL(deployment)
 			// Then
 			require.ErrorIs(t, err, ErrMCPServerNotEnabled)
 		})
@@ -66,7 +66,7 @@ func TestMCPServerURLRequiresAPublishedEndpoint(t *testing.T) {
 	writeSidecarsForInfoTest(t, deployment,
 		"version: 1\nsidecars:\n  mcp:\n    container:\n      image: example.org/mcp:1\n")
 	// When
-	_, err := MCPServerURL(t.Context(), deployment)
+	_, err := MCPServerURL(deployment)
 	// Then
 	require.ErrorIs(t, err, ErrMCPServerNoEndpoint)
 }
@@ -77,7 +77,7 @@ func TestMCPServerURLRejectsDeploymentsWithoutSidecarSupport(t *testing.T) {
 	deployment := config.NewDeploymentDir(t.TempDir())
 	initDeploymentForInfoTest(t, deployment)
 	// When
-	_, err := MCPServerURL(t.Context(), deployment)
+	_, err := MCPServerURL(deployment)
 	// Then
 	require.ErrorIs(t, err, ErrSidecarsUnsupported)
 }

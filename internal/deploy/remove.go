@@ -4,7 +4,6 @@
 package deploy
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/directorymutex"
 )
 
 var ErrNotExasolPersonalDeploymentDirectory = errors.New(
@@ -24,29 +22,18 @@ var ErrDeploymentDirectoryRemovalUnsafe = errors.New(
 	"deployment directory cannot be removed safely",
 )
 
-func RemoveLocalDeploymentDirectory(ctx context.Context, deployment config.DeploymentDir) error {
+func RemoveLocalDeploymentDirectory(deployment config.DeploymentDir) error {
 	if err := ensureDeploymentDirectoryRemovalIsSafe(deployment); err != nil {
 		return err
 	}
 
 	slog.Info("removing local deployment directory", "path", deployment.Root())
 
-	removeDeploymentDir := false
-	if err := withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			if err := prepareDeploymentDirectoryRemoval(deployment); err != nil {
-				return err
-			}
-			removeDeploymentDir = true
-
-			return nil
-		}); err != nil {
+	if err := prepareDeploymentDirectoryRemoval(deployment); err != nil {
 		return err
 	}
-	if removeDeploymentDir {
-		if err := removeDeploymentDirectoryRoot(deployment); err != nil {
-			return err
-		}
+	if err := removeDeploymentDirectoryRoot(deployment); err != nil {
+		return err
 	}
 
 	slog.Info("removed local deployment directory", "path", deployment.Root())
@@ -65,11 +52,7 @@ func prepareDeploymentDirectoryRemoval(deployment config.DeploymentDir) error {
 	}
 
 	for _, entry := range entries {
-		name := entry.Name()
-		if directorymutex.IsMarkerName(name) {
-			continue
-		}
-		path := filepath.Join(deployment.Root(), name)
+		path := filepath.Join(deployment.Root(), entry.Name())
 		if err := os.RemoveAll(path); err != nil {
 			return fmt.Errorf("failed to remove local deployment path %q: %w", path, err)
 		}

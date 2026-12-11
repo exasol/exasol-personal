@@ -152,16 +152,7 @@ func InstallCustomSLC(
 	restart bool,
 	confirm CustomSLCConfirm,
 ) (*CustomSLCInstallResult, error) {
-	var result *CustomSLCInstallResult
-	var staged *config.InstalledCustomSLC
-
-	err := withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			var err error
-			result, staged, err = stageCustomSLCInstall(ctx, deployment, opts, restart, confirm)
-
-			return err
-		})
+	result, staged, err := stageCustomSLCInstall(ctx, deployment, opts, restart, confirm)
 	if err != nil || staged == nil {
 		return result, err
 	}
@@ -182,8 +173,6 @@ func InstallCustomSLC(
 	return result, nil
 }
 
-// Applying is left to the caller: Start/Stop take the same lock this runs under.
-//
 //nolint:revive // restart is a user-controlled flag (--no-restart), not internal control coupling.
 func stageCustomSLCInstall(
 	ctx context.Context,
@@ -282,16 +271,7 @@ func UpdateCustomSLC(
 	restart bool,
 	confirm CustomSLCConfirm,
 ) (*CustomSLCUpdateResult, error) {
-	var result *CustomSLCUpdateResult
-	var staged *config.InstalledCustomSLC
-
-	err := withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			var err error
-			result, staged, err = stageCustomSLCUpdate(ctx, deployment, opts, restart, confirm)
-
-			return err
-		})
+	result, staged, err := stageCustomSLCUpdate(ctx, deployment, opts, restart, confirm)
 	if err != nil || staged == nil {
 		return result, err
 	}
@@ -541,7 +521,6 @@ func applyStagedCustomSLC(
 	return outcome, nil
 }
 
-// The restart runs outside the deployment lock, so this container may have changed meanwhile.
 func verifyCustomSLCApplied(
 	deployment config.DeploymentDir,
 	entry config.InstalledCustomSLC,
@@ -615,23 +594,6 @@ func customSLCUnavailableError(
 }
 
 func RemoveCustomSLC(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	alias string,
-) (*CustomSLCRemoveResult, error) {
-	var result *CustomSLCRemoveResult
-	err := withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			var err error
-			result, err = removeCustomSLCLocked(ctx, deployment, alias)
-
-			return err
-		})
-
-	return result, err
-}
-
-func removeCustomSLCLocked(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 	alias string,

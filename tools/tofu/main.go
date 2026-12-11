@@ -11,6 +11,7 @@ import (
 	"os/exec"
 
 	"github.com/exasol/exasol-personal/assets/resources"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
 )
 
@@ -21,12 +22,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	binaryPath, err := manager.Request(context.Background(), "tofu")
+	ctx := locking.NewContext(context.Background(), locking.NewOSLocker())
+	binaryPath, err := manager.Request(ctx, "tofu")
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	cmd := exec.CommandContext(context.Background(), binaryPath, flag.Args()...)
+	cmd := exec.CommandContext(ctx, binaryPath, flag.Args()...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin

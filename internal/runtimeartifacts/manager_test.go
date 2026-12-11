@@ -6,7 +6,6 @@ package runtimeartifacts
 import (
 	"archive/tar"
 	"compress/gzip"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -237,7 +236,7 @@ func TestManager_RequestUsesDownloadPathFallback(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, deploymentDir, "linux", "amd64")
 
 	// When
-	path, err := manager.Request(context.Background(), "artifact")
+	path, err := manager.Request(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -281,7 +280,7 @@ func TestManager_RequestRejectsDownloadPathEscape(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, deploymentDir, "linux", "amd64")
 
 	// When
-	_, err = manager.Request(context.Background(), "artifact")
+	_, err = manager.Request(unlockedContext(t), "artifact")
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "must stay within") {
 		t.Fatalf("expected resource-dir containment error, got %v", err)
@@ -337,7 +336,7 @@ func TestManager_RequestUsesPlatformVariantAndCachesIt(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, deploymentDir, "linux", "amd64")
 
 	// When
-	path1, err := manager.Request(context.Background(), "artifact")
+	path1, err := manager.Request(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -389,7 +388,7 @@ func TestManager_RequestUsesPlatformVariantAndCachesIt(t *testing.T) {
 	}
 
 	// When
-	path2, err := manager.Request(context.Background(), "artifact")
+	path2, err := manager.Request(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error on cache hit, got %v", err)
@@ -435,7 +434,7 @@ func TestManager_RequestExtractsZipResource(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, deploymentDir, "darwin", "arm64")
 
 	// When
-	path, err := manager.Request(context.Background(), "artifact")
+	path, err := manager.Request(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -493,7 +492,7 @@ func TestManager_RequestResolvesEmbeddedResourceWithoutNetwork(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, deploymentDir, "darwin", "arm64")
 
 	// When
-	path, err := manager.Request(context.Background(), resourceID)
+	path, err := manager.Request(unlockedContext(t), resourceID)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -543,7 +542,7 @@ func TestManager_RequestFailsWhenEmbeddedResourceNotRegistered(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, deploymentDir, "darwin", "arm64")
 
 	// When
-	_, err := manager.Request(context.Background(), "embedded-missing-test")
+	_, err := manager.Request(unlockedContext(t), "embedded-missing-test")
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "no embedded data registered") {
@@ -576,7 +575,7 @@ func TestManager_EmbeddedResourceIdentityComesFromContentHash(t *testing.T) {
 	// When: the first build resolves its own embedded content.
 	firstData := []byte("build-one-content")
 	Register(resourceID, firstData, sha256OfBytes(firstData))
-	firstPath, err := manager.Request(context.Background(), resourceID)
+	firstPath, err := manager.Request(unlockedContext(t), resourceID)
 	if err != nil {
 		t.Fatalf("expected no error resolving the first payload, got %v", err)
 	}
@@ -589,7 +588,7 @@ func TestManager_EmbeddedResourceIdentityComesFromContentHash(t *testing.T) {
 	// registers different content (simulating an upgraded binary).
 	secondData := []byte("build-two-content")
 	Register(resourceID, secondData, sha256OfBytes(secondData))
-	secondPath, err := manager.Request(context.Background(), resourceID)
+	secondPath, err := manager.Request(unlockedContext(t), resourceID)
 	if err != nil {
 		t.Fatalf("expected no error resolving the second payload, got %v", err)
 	}
@@ -640,7 +639,7 @@ func TestManager_RequestIgnoresEmbeddedRegistryWithoutEmbedFlag(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, deploymentDir, "darwin", "arm64")
 
 	// When
-	path, err := manager.Request(context.Background(), resourceID)
+	path, err := manager.Request(unlockedContext(t), resourceID)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -681,7 +680,7 @@ func TestManager_RequestUpdatesLastUsedAtOnCacheHit(t *testing.T) {
 	manager := NewResourceManagerWithCacheForPlatform(spec, cache, "linux", "amd64")
 
 	// When
-	path1, err := manager.Request(context.Background(), "artifact")
+	path1, err := manager.Request(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected first request to succeed, got %v", err)
@@ -697,7 +696,7 @@ func TestManager_RequestUpdatesLastUsedAtOnCacheHit(t *testing.T) {
 
 	// When
 	clock.now = clock.now.Add(2 * time.Hour)
-	path2, err := manager.Request(context.Background(), "artifact")
+	path2, err := manager.Request(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected cache hit to succeed, got %v", err)
@@ -746,7 +745,7 @@ func TestManager_RequestRefreshesMissingCachedFile(t *testing.T) {
 		},
 	}
 	manager := NewResourceManagerWithCacheForPlatform(spec, cache, "linux", "amd64")
-	path1, err := manager.Request(context.Background(), "artifact")
+	path1, err := manager.Request(unlockedContext(t), "artifact")
 	if err != nil {
 		t.Fatalf("expected first request to succeed, got %v", err)
 	}
@@ -756,7 +755,7 @@ func TestManager_RequestRefreshesMissingCachedFile(t *testing.T) {
 
 	// When
 	clock.now = clock.now.Add(time.Hour)
-	path2, err := manager.Request(context.Background(), "artifact")
+	path2, err := manager.Request(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected missing file refresh to succeed, got %v", err)
@@ -814,7 +813,7 @@ func TestManager_RequestRunsAutomaticStaleCleanupWhenDue(t *testing.T) {
 	manager := NewResourceManagerWithCacheForPlatform(spec, cache, "linux", "amd64")
 
 	// When
-	_, err := manager.Request(context.Background(), "artifact")
+	_, err := manager.Request(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected request to succeed, got %v", err)
@@ -863,7 +862,7 @@ func TestManager_RequestReportsChecksumMismatch(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, deploymentDir, "linux", "amd64")
 
 	// When
-	_, err = manager.Request(context.Background(), "artifact")
+	_, err = manager.Request(unlockedContext(t), "artifact")
 	// Then
 	if err == nil {
 		t.Fatal("expected checksum mismatch error")
@@ -905,7 +904,7 @@ func TestManager_RequestRefreshesWhenChecksumChanges(t *testing.T) {
 	managerV1 := NewResourceManagerForPlatform(specV1, deploymentDir, "linux", "amd64")
 
 	// When
-	path1, err := managerV1.Request(context.Background(), "artifact")
+	path1, err := managerV1.Request(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected first request to succeed, got %v", err)
@@ -930,7 +929,7 @@ func TestManager_RequestRefreshesWhenChecksumChanges(t *testing.T) {
 	managerV2 := NewResourceManagerForPlatform(specV2, deploymentDir, "linux", "amd64")
 
 	// When
-	path2, err := managerV2.Request(context.Background(), "artifact")
+	path2, err := managerV2.Request(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected checksum refresh to succeed, got %v", err)
@@ -1199,7 +1198,7 @@ func TestManager_GetWithRuntimeDefinition(t *testing.T) {
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, deploymentDir, "linux", "amd64")
 
 	// When
-	path, err := manager.Get(context.Background(), def, "tool-binary")
+	path, err := manager.Get(unlockedContext(t), def, "tool-binary")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1247,11 +1246,11 @@ func TestManager_GetNoChecksumAlwaysRefetches(t *testing.T) {
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, deploymentDir, "linux", "amd64")
 
 	// When
-	_, err := manager.Get(context.Background(), def, "tool-binary")
+	_, err := manager.Get(unlockedContext(t), def, "tool-binary")
 	if err != nil {
 		t.Fatalf("expected first Get to succeed, got %v", err)
 	}
-	_, err = manager.Get(context.Background(), def, "tool-binary")
+	_, err = manager.Get(unlockedContext(t), def, "tool-binary")
 	if err != nil {
 		t.Fatalf("expected second Get to succeed, got %v", err)
 	}
@@ -1286,7 +1285,7 @@ func TestManager_GetEmbeddedResourcePrefersRegisteredHashOverADeclaredChecksum(t
 	// When: a first build registers one set of embedded bytes...
 	Register(resourceID, []byte("old-content"), "hash-of-old-content")
 	oldManager := NewResourceManagerForPlatform(ResourceSpec{}, cacheRoot, "linux", "amd64")
-	oldPath, err := oldManager.Get(context.Background(), def, resourceID)
+	oldPath, err := oldManager.Get(unlockedContext(t), def, resourceID)
 	if err != nil {
 		t.Fatalf("expected first Get to succeed, got %v", err)
 	}
@@ -1299,7 +1298,7 @@ func TestManager_GetEmbeddedResourcePrefersRegisteredHashOverADeclaredChecksum(t
 	// artifact's own declared checksum stays the same.
 	Register(resourceID, []byte("new-content"), "hash-of-new-content")
 	newManager := NewResourceManagerForPlatform(ResourceSpec{}, cacheRoot, "linux", "amd64")
-	newPath, err := newManager.Get(context.Background(), def, resourceID)
+	newPath, err := newManager.Get(unlockedContext(t), def, resourceID)
 	if err != nil {
 		t.Fatalf("expected second Get to succeed, got %v", err)
 	}
@@ -1336,7 +1335,7 @@ func TestManager_GetGitSourceCachedOnSameCommit(t *testing.T) {
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, cacheDir, "linux", "amd64")
 
 	// When — first fetch clones the repo
-	path, err := manager.Get(context.Background(), def, "preset")
+	path, err := manager.Get(unlockedContext(t), def, "preset")
 	if err != nil {
 		t.Fatalf("first Get failed: %v", err)
 	}
@@ -1348,7 +1347,7 @@ func TestManager_GetGitSourceCachedOnSameCommit(t *testing.T) {
 	}
 
 	// When — second Get with same commit; Identify returns same hash → cache hit
-	path2, err := manager.Get(context.Background(), def, "preset")
+	path2, err := manager.Get(unlockedContext(t), def, "preset")
 	if err != nil {
 		t.Fatalf("second Get failed: %v", err)
 	}
@@ -1380,7 +1379,7 @@ func TestManager_GetGitSourceRefetchesOnNewCommit(t *testing.T) {
 	}
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, cacheDir, "linux", "amd64")
 
-	_, err := manager.Get(context.Background(), def, "preset")
+	_, err := manager.Get(unlockedContext(t), def, "preset")
 	if err != nil {
 		t.Fatalf("first Get failed: %v", err)
 	}
@@ -1389,7 +1388,7 @@ func TestManager_GetGitSourceRefetchesOnNewCommit(t *testing.T) {
 	addCommitToTestRepo(t, repoDir, "v2.txt", "v2")
 
 	// When — second Get with new commit
-	path, err := manager.Get(context.Background(), def, "preset")
+	path, err := manager.Get(unlockedContext(t), def, "preset")
 	if err != nil {
 		t.Fatalf("second Get failed: %v", err)
 	}
@@ -1415,7 +1414,7 @@ func TestManager_GetFileDirectoryReturnedDirectly(t *testing.T) {
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, cacheDir, "linux", "amd64")
 
 	// When
-	path, err := manager.Get(context.Background(), def, "preset-dir")
+	path, err := manager.Get(unlockedContext(t), def, "preset-dir")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1449,7 +1448,7 @@ func TestManager_GetFileDirectoryWithResourcePathReturnsSubdirectory(t *testing.
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, t.TempDir(), "linux", "amd64")
 
 	// When
-	path, err := manager.Get(context.Background(), def, "preset-dir")
+	path, err := manager.Get(unlockedContext(t), def, "preset-dir")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1473,7 +1472,7 @@ func TestManager_GetFileDirectoryRejectsTraversalResourcePath(t *testing.T) {
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, t.TempDir(), "linux", "amd64")
 
 	// When
-	_, err := manager.Get(context.Background(), def, "preset-dir")
+	_, err := manager.Get(unlockedContext(t), def, "preset-dir")
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "resource_path") {
 		t.Fatalf("expected resource_path traversal error, got %v", err)
@@ -1498,7 +1497,7 @@ func TestManager_GetFileBareFileReturnedDirectly(t *testing.T) {
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, cacheDir, "linux", "amd64")
 
 	// When
-	path, err := manager.Get(context.Background(), def, "local-launcher")
+	path, err := manager.Get(unlockedContext(t), def, "local-launcher")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1521,7 +1520,7 @@ func TestManager_GetFileDirectoryMissingReturnsError(t *testing.T) {
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, t.TempDir(), "linux", "amd64")
 
 	// When
-	_, err := manager.Get(context.Background(), def, "preset-missing")
+	_, err := manager.Get(unlockedContext(t), def, "preset-missing")
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("expected does-not-exist error, got %v", err)
@@ -1544,7 +1543,7 @@ func TestManager_GetFileArchiveExtractedIntoCache(t *testing.T) {
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, cacheDir, "linux", "amd64")
 
 	// When
-	path, err := manager.Get(context.Background(), def, "preset")
+	path, err := manager.Get(unlockedContext(t), def, "preset")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1582,7 +1581,7 @@ func TestManager_GetAnyPlatformFallback(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, deploymentDir, "darwin", "arm64")
 
 	// When
-	path, err := manager.Request(context.Background(), "tool")
+	path, err := manager.Request(unlockedContext(t), "tool")
 	// Then
 	if err != nil {
 		t.Fatalf("expected any-platform fallback to succeed, got %v", err)
@@ -1621,7 +1620,7 @@ func TestManager_GetPlatformSpecificTakesPriorityOverAny(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, deploymentDir, "linux", "amd64")
 
 	// When
-	path, err := manager.Request(context.Background(), "tool")
+	path, err := manager.Request(unlockedContext(t), "tool")
 	// Then
 	if err != nil {
 		t.Fatalf("expected platform-specific resolution to succeed, got %v", err)
@@ -1654,7 +1653,7 @@ func TestManager_GetZipExtraction(t *testing.T) {
 	manager := NewResourceManagerForPlatform(ResourceSpec{}, cacheDir, "linux", "amd64")
 
 	// When
-	path, err := manager.Get(context.Background(), def, "preset")
+	path, err := manager.Get(unlockedContext(t), def, "preset")
 	// Then
 	if err != nil {
 		t.Fatalf("expected zip extraction to succeed, got %v", err)
@@ -1802,7 +1801,7 @@ func TestManager_RequestMember_ResolvesAMatchWithinALocalDirectory(t *testing.T)
 	manager := NewResourceManagerForPlatform(spec, t.TempDir(), "linux", "amd64")
 
 	// When
-	path, err := manager.RequestMember(context.Background(), "shared-modules", "aws")
+	path, err := manager.RequestMember(unlockedContext(t), "shared-modules", "aws")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1834,7 +1833,7 @@ func TestManager_RequestMember_ResolvesAMatchWithinAnExtractedArchive(t *testing
 	manager := NewResourceManagerForPlatform(spec, t.TempDir(), "linux", "amd64")
 
 	// When
-	path, err := manager.RequestMember(context.Background(), "shared-modules", "aws")
+	path, err := manager.RequestMember(unlockedContext(t), "shared-modules", "aws")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1861,7 +1860,7 @@ func TestManager_RequestMember_ReturnsErrorForUnknownMember(t *testing.T) {
 	manager := NewResourceManagerForPlatform(spec, t.TempDir(), "linux", "amd64")
 
 	// When
-	_, err := manager.RequestMember(context.Background(), "shared-modules", "azure")
+	_, err := manager.RequestMember(unlockedContext(t), "shared-modules", "azure")
 	// Then
 	if !errors.Is(err, ErrUnknownMember) {
 		t.Fatalf("expected ErrUnknownMember, got %v", err)
@@ -1936,7 +1935,7 @@ func TestManager_RequestMember_EmbeddedGlobResourceIsExtractedForMatching(t *tes
 	manager := NewResourceManagerForPlatform(spec, t.TempDir(), "linux", "amd64")
 
 	// When
-	path, err := manager.RequestMember(context.Background(), resourceID, "aws")
+	path, err := manager.RequestMember(unlockedContext(t), resourceID, "aws")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1966,7 +1965,7 @@ func TestManager_RequestCopyWritesAPlainFile(t *testing.T) {
 	destDir := filepath.Join(t.TempDir(), "nested", "destination")
 
 	// When
-	err := manager.RequestCopy(context.Background(), "copy-file-test", destDir)
+	err := manager.RequestCopy(unlockedContext(t), "copy-file-test", destDir)
 	// Then
 	if err != nil {
 		t.Fatalf("expected materialization to succeed, got %v", err)
@@ -2008,7 +2007,7 @@ func TestManager_RequestCopyExtractsAnArchive(t *testing.T) {
 	destDir := filepath.Join(t.TempDir(), "destination")
 
 	// When
-	err = manager.RequestCopy(context.Background(), "copy-archive-test", destDir)
+	err = manager.RequestCopy(unlockedContext(t), "copy-archive-test", destDir)
 	// Then
 	if err != nil {
 		t.Fatalf("expected materialization to succeed, got %v", err)
@@ -2040,7 +2039,7 @@ func TestManager_GetCopyMaterializesARuntimeConstructedDefinition(t *testing.T) 
 	destDir := filepath.Join(t.TempDir(), "destination")
 
 	// When
-	err := manager.GetCopy(context.Background(), def, "external-preset", destDir)
+	err := manager.GetCopy(unlockedContext(t), def, "external-preset", destDir)
 	// Then
 	if err != nil {
 		t.Fatalf("expected materialization to succeed, got %v", err)

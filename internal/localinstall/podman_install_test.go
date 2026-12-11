@@ -18,6 +18,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localports"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 )
 
 const (
@@ -37,7 +38,7 @@ func TestPodmanInstallStart_StartsFreshPersistentDatabase(t *testing.T) {
 	var out, outErr bytes.Buffer
 
 	// When
-	err := install.Start(context.Background(), &out, &outErr, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), &out, &outErr, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected fresh start to succeed, got %v", err)
@@ -91,7 +92,7 @@ func TestPodmanInstallStart_BootstrapsInitialPasswordForFreshDatabase(t *testing
 	calls := withTestInitialPassword(&startConfig)
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected fresh start with an initial password to succeed, got %v", err)
@@ -148,7 +149,7 @@ func TestPodmanInstallStart_FallsBackWithoutNetworkWhenKernelLacksNftables(t *te
 	var outErr bytes.Buffer
 
 	// When
-	err := install.Start(context.Background(), nil, &outErr, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, &outErr, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected start without the network to succeed, got %v", err)
@@ -190,7 +191,7 @@ func TestPodmanInstallStart_ReportsAFailedRetryWithoutNetwork(t *testing.T) {
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "fail"), "run")
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "fake run failure") {
@@ -210,7 +211,7 @@ func TestPodmanInstallStart_NamesTheHostRequirementWhenTheRetryHitsNftables(t *t
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "nftables"), "always")
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	// Then
 	if _, ok := errors.AsType[*ServiceNetworkUnsupportedError](err); !ok {
@@ -231,7 +232,7 @@ func TestPodmanInstallStart_DoesNotRetryOtherRunFailures(t *testing.T) {
 	var outErr bytes.Buffer
 
 	// When
-	err := install.Start(context.Background(), nil, &outErr, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, &outErr, startConfig)
 
 	// Then
 	if err == nil {
@@ -253,7 +254,12 @@ func TestPodmanInstallStart_LaterStartOnNetworkDropsTheFallbackLabel(t *testing.
 	install, startConfig, fixture := newPodmanInstallFixture(t)
 	nftables := filepath.Join(fixture.scenarioDir, "nftables")
 	writeTestFile(t, nftables, "enabled")
-	if err := install.Start(context.Background(), nil, nil, startConfig); err != nil {
+	if err := install.Start(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		startConfig,
+	); err != nil {
 		t.Fatalf("expected the fallback start to succeed, got %v", err)
 	}
 	if err := os.Remove(nftables); err != nil {
@@ -261,7 +267,7 @@ func TestPodmanInstallStart_LaterStartOnNetworkDropsTheFallbackLabel(t *testing.
 	}
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected the start on the network to succeed, got %v", err)
@@ -285,7 +291,7 @@ func TestPodmanInstallStart_OmitsInitialPasswordForExistingDatabase(t *testing.T
 	writeTestFile(t, bootstrapPasswordPath(startConfig), "stale")
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected existing database start to succeed, got %v", err)
@@ -314,7 +320,7 @@ func TestPodmanInstallStart_RemovesBootstrapPasswordWhenRunFails(t *testing.T) {
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "fail"), "run")
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "failed to start Nano container") {
@@ -337,7 +343,7 @@ func TestPodmanInstallStart_StopsWhenInitialPasswordIsUnavailable(t *testing.T) 
 	}
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "credential unavailable") {
@@ -382,7 +388,7 @@ func TestPodmanInstallStart_PublishesDatabaseForVMForwarding(t *testing.T) {
 	startConfig.ContainerDBBindHost = ""
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected VM-facing start to succeed, got %v", err)
@@ -408,7 +414,7 @@ func TestPodmanInstallStart_UsesLoadedNanoImageID(t *testing.T) {
 	)
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected start with loaded image ID to succeed, got %v", err)
@@ -435,7 +441,7 @@ func TestPodmanInstallStart_LoadsNanoFromRuntimePath(t *testing.T) {
 	}
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected mapped Nano image start to succeed, got %v", err)
@@ -458,7 +464,7 @@ func TestPodmanInstallStart_ReusesExistingDatabaseConfiguration(t *testing.T) {
 	}
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected existing database start to succeed, got %v", err)
@@ -529,7 +535,7 @@ func TestPodmanInstallStart_ConfiguresEnabledNanoVersionChecks(t *testing.T) {
 			}
 
 			// When
-			err := install.Start(context.Background(), nil, nil, startConfig)
+			err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 			// Then
 			if err != nil {
 				t.Fatalf("expected enabled version-check start to succeed: %v", err)
@@ -570,7 +576,7 @@ func TestPodmanInstallStart_ReturnsWhenContainerAlreadyRunning(t *testing.T) {
 	install.resolveImage = nil
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected already-running start to succeed, got %v", err)
@@ -631,7 +637,7 @@ func TestPodmanInstallStatus_InspectsExactDeploymentContainer(t *testing.T) {
 			}
 
 			// When
-			status, err := install.Status(context.Background(), nil, nil)
+			status, err := install.Status(runtimeartifactstest.UnlockedContext(), nil, nil)
 			// Then
 			if err != nil {
 				t.Fatalf("expected status to succeed, got %v", err)
@@ -663,7 +669,7 @@ func TestNanoInstallStatus_CountsContainersTheEngineKeepsAlive(t *testing.T) {
 			}})
 
 			// When
-			status, err := install.Status(context.Background(), nil, nil)
+			status, err := install.Status(runtimeartifactstest.UnlockedContext(), nil, nil)
 			// Then
 			if err != nil || !status.Running {
 				t.Fatalf("expected a %s container to count as running, got %#v, %v",
@@ -724,7 +730,7 @@ func TestPodmanInstallStart_StopsAfterCommandFailure(t *testing.T) {
 			}
 
 			// When
-			err := install.Start(context.Background(), nil, nil, startConfig)
+			err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 			// Then
 			if err == nil || !strings.Contains(err.Error(), test.expectedError) {
@@ -746,7 +752,7 @@ func TestPodmanInstallStartClassifiesBindDiagnostic(t *testing.T) {
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "fail"), "run")
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "bind-diagnostic"), "enabled")
 
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	var unavailable *localports.UnavailableError
 	if !errors.As(err, &unavailable) || unavailable.Service != "db" ||
@@ -766,7 +772,7 @@ func TestPodmanInstallStart_ReportsTheEngineErrorOfAFailedRun(t *testing.T) {
 	install, startConfig, fixture := newPodmanInstallFixture(t)
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "fail"), "run")
 
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	if err == nil || !strings.Contains(err.Error(), "fake run failure") {
 		t.Fatalf("expected the engine's error in the failure, got %v", err)
@@ -782,7 +788,7 @@ func TestPodmanInstallStartDoesNotClassifyVMInternalBindFailure(t *testing.T) {
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "fail"), "run")
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "bind-diagnostic"), "enabled")
 
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	if _, unavailable := localports.AsUnavailable(err); unavailable {
 		t.Fatalf("VM-internal bind failure must retain generic command failure, got %v", err)
@@ -801,7 +807,7 @@ func TestPodmanInstallStartDoesNotClassifyPartialStartAsBindFailure(t *testing.T
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "bind-diagnostic"), "enabled")
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "partial-start"), "enabled")
 
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	if _, unavailable := localports.AsUnavailable(err); unavailable {
 		t.Fatalf("partial start must retain generic command failure, got %v", err)
@@ -815,7 +821,7 @@ func TestPodmanInstallStart_StopsBeforeNanoWhenStorageSyncFails(t *testing.T) {
 	install, startConfig, fixture := newPodmanInstallFixture(t)
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "fail-sync"), "enabled")
 
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	if err == nil || !strings.Contains(
 		err.Error(),
@@ -849,7 +855,7 @@ func TestPodmanInstallStart_AttemptsAllDiagnosticsWithoutReplacingFailure(t *tes
 	var outErr bytes.Buffer
 
 	// When
-	err := install.Start(context.Background(), nil, &outErr, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, &outErr, startConfig)
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "failed to start Nano container") {
@@ -964,7 +970,7 @@ func TestPodmanInstallStart_RejectsInvalidConfigurationBeforePodman(t *testing.T
 			test.mutate(install, &startConfig)
 
 			// When
-			err := install.Start(context.Background(), nil, nil, startConfig)
+			err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 			// Then
 			if err == nil {
@@ -990,7 +996,7 @@ func TestPodmanInstallStart_RejectsInvalidSLCBeforeAlreadyRunningReturn(t *testi
 	writeTestFile(t, filepath.Join(fixture.scenarioDir, "running"), testContainerName+"\n")
 
 	// When
-	err := install.Start(context.Background(), nil, nil, startConfig)
+	err := install.Start(runtimeartifactstest.UnlockedContext(), nil, nil, startConfig)
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "nano SLC 0 image is required") {
@@ -1018,7 +1024,7 @@ func TestPodmanInstallStop_RemovesContainerIdempotently(t *testing.T) {
 	install, _, fixture := newPodmanInstallFixture(t)
 
 	// When
-	err := install.Stop(context.Background(), nil, nil)
+	err := install.Stop(runtimeartifactstest.UnlockedContext(), nil, nil)
 	// Then
 	if err != nil {
 		t.Fatalf("expected stop to succeed, got %v", err)

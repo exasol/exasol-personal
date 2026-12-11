@@ -16,6 +16,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
+	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 	"github.com/exasol/exasol-personal/internal/sidecar"
 	"github.com/stretchr/testify/require"
 )
@@ -112,10 +113,20 @@ func TestMacVMRuntimePrepareCreatesAndReusesManagedHostDataLink(t *testing.T) {
 	)
 
 	// When
-	if err := runtime.Prepare(context.Background(), nil, nil, PrepareOptions{}); err != nil {
+	if err := runtime.Prepare(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		PrepareOptions{},
+	); err != nil {
 		t.Fatalf("failed to prepare runtime: %v", err)
 	}
-	if err := runtime.Prepare(context.Background(), nil, nil, PrepareOptions{}); err != nil {
+	if err := runtime.Prepare(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		PrepareOptions{},
+	); err != nil {
 		t.Fatalf("failed to prepare runtime again: %v", err)
 	}
 
@@ -139,7 +150,12 @@ func TestMacVMRuntimePrepareReplacesGuestWhenRunnerChanged(t *testing.T) {
 	runtime := newPreparedGuestRuntime(t, eventsPath, "2.0.0-dev", "1.1.0")
 
 	// When
-	if err := runtime.Prepare(context.Background(), nil, nil, PrepareOptions{}); err != nil {
+	if err := runtime.Prepare(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		PrepareOptions{},
+	); err != nil {
 		t.Fatalf("failed to prepare runtime: %v", err)
 	}
 
@@ -157,7 +173,12 @@ func TestMacVMRuntimePrepareKeepsGuestOfRecordedRunner(t *testing.T) {
 	runtime := newPreparedGuestRuntime(t, eventsPath, "2.0.0-dev", "2.0.0-dev")
 
 	// When
-	if err := runtime.Prepare(context.Background(), nil, nil, PrepareOptions{}); err != nil {
+	if err := runtime.Prepare(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		PrepareOptions{},
+	); err != nil {
 		t.Fatalf("failed to prepare runtime: %v", err)
 	}
 
@@ -179,7 +200,12 @@ func TestMacVMRuntimePrepareStopsRunningVMBeforeReplacingGuest(t *testing.T) {
 	}
 
 	// When
-	if err := runtime.Prepare(context.Background(), nil, nil, PrepareOptions{}); err != nil {
+	if err := runtime.Prepare(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		PrepareOptions{},
+	); err != nil {
 		t.Fatalf("failed to prepare runtime: %v", err)
 	}
 
@@ -205,7 +231,7 @@ func TestMacVMRuntimePrepareKeepsRecordedVersionWhenReplacementFails(t *testing.
 	seedPreparedGuest(t, runtime, "1.1.0")
 
 	// When
-	err := runtime.Prepare(context.Background(), nil, nil, PrepareOptions{})
+	err := runtime.Prepare(runtimeartifactstest.UnlockedContext(), nil, nil, PrepareOptions{})
 
 	// Then the recorded version still reports the guest that is actually there
 	if err == nil {
@@ -288,7 +314,12 @@ func TestMacVMRuntimePrepareRejectsConflictingHostDataPath(t *testing.T) {
 			}
 			createConflict(t, runtime.paths.HostNanoDataDir)
 
-			err := runtime.Prepare(context.Background(), nil, nil, PrepareOptions{})
+			err := runtime.Prepare(
+				runtimeartifactstest.UnlockedContext(),
+				nil,
+				nil,
+				PrepareOptions{},
+			)
 
 			if err == nil || !strings.Contains(err.Error(), runtime.paths.HostNanoDataDir) {
 				t.Fatalf("expected path-rich conflict error, got %v", err)
@@ -409,7 +440,7 @@ func TestMacVMRuntimeWorkaroundNanoStartupDurabilityFinalizesMigration(t *testin
 	}
 
 	if err := localRuntime.WorkaroundNanoStartupDurability(
-		context.Background(), nil, nil,
+		runtimeartifactstest.UnlockedContext(), nil, nil,
 	); err != nil {
 		t.Fatalf("expected migration finalization to succeed, got %v", err)
 	}
@@ -477,7 +508,7 @@ func TestMacForwardsPublishAndReuseHostEndpoints(t *testing.T) {
 	}
 	endpoints := []sidecar.PublishedPort{caddyEndpoint()}
 	// When
-	err := stub.forwards().open(t.Context(), endpoints)
+	err := stub.forwards().open(runtimeartifactstest.WithoutLocks(t.Context()), endpoints)
 	// Then
 	require.NoError(t, err)
 	want := [][]string{{"add", "--host-ip", "127.0.0.1", "sidecar.caddy.0:30080:18080"}}
@@ -486,7 +517,7 @@ func TestMacForwardsPublishAndReuseHostEndpoints(t *testing.T) {
 	stub.state["sidecar.caddy.0"] = runnerForwardState{
 		HostIP: "127.0.0.1", HostPort: 18080, GuestPort: 30080,
 	}
-	err = stub.forwards().open(t.Context(), endpoints)
+	err = stub.forwards().open(runtimeartifactstest.WithoutLocks(t.Context()), endpoints)
 	opened, openedErr := stub.forwards().opened()
 	// Then
 	require.NoError(t, err)
@@ -505,7 +536,11 @@ func TestMacForwardsReplaceChangedAndRemoveObsoleteEndpoints(t *testing.T) {
 		"sidecar.caddy-other.0": {GuestPort: 30082, HostPort: 18082, HostIP: "127.0.0.1"},
 	}}
 	// When
-	err := stub.forwards().open(t.Context(), []sidecar.PublishedPort{caddyEndpoint()})
+	err := stub.forwards().
+		open(
+			runtimeartifactstest.WithoutLocks(t.Context()),
+			[]sidecar.PublishedPort{caddyEndpoint()},
+		)
 	// Then
 	require.NoError(t, err)
 	require.Equal(t, [][]string{
@@ -533,7 +568,10 @@ func TestMacForwardsReportAndWithdrawOrphanedEndpoints(t *testing.T) {
 	require.Equal(t, []sidecar.PublishedPort{caddyEndpoint()}, opened)
 	// When
 	for range 2 {
-		require.NoError(t, stub.forwards().open(t.Context(), nil))
+		require.NoError(
+			t,
+			stub.forwards().open(runtimeartifactstest.WithoutLocks(t.Context()), nil),
+		)
 	}
 	// Then
 	require.Equal(t, [][]string{{"remove", "sidecar.caddy.0"}}, stub.calls)
@@ -551,7 +589,7 @@ func TestMacForwardsRetainEndpointsWhenRunnerFails(t *testing.T) {
 		err:   failure,
 	}
 	// When
-	err := stub.forwards().open(t.Context(), nil)
+	err := stub.forwards().open(runtimeartifactstest.WithoutLocks(t.Context()), nil)
 	// Then
 	require.ErrorIs(t, err, failure)
 	require.Contains(t, stub.state, "sidecar.caddy.0")
@@ -564,7 +602,8 @@ func TestMacForwardsClassifyHeldHostPort(t *testing.T) {
 	endpoint := caddyEndpoint()
 	endpoint.Name = "http"
 	// When
-	err := stub.forwards().open(t.Context(), []sidecar.PublishedPort{endpoint})
+	err := stub.forwards().
+		open(runtimeartifactstest.WithoutLocks(t.Context()), []sidecar.PublishedPort{endpoint})
 	// Then
 	conflict, ok := errors.AsType[*sidecar.PortConflictError](err)
 	require.True(t, ok, "expected a port conflict, got %v", err)
@@ -583,7 +622,11 @@ func TestMacForwardsOpenRemainingEndpointsAfterHeldHostPort(t *testing.T) {
 		Sidecar: "alpha", Name: "http", HostIP: "127.0.0.1", HostPort: 5100, RuntimePort: 30100,
 	}
 	// When
-	err := stub.forwards().open(t.Context(), []sidecar.PublishedPort{held, caddyEndpoint()})
+	err := stub.forwards().
+		open(
+			runtimeartifactstest.WithoutLocks(t.Context()),
+			[]sidecar.PublishedPort{held, caddyEndpoint()},
+		)
 	// Then
 	conflict, ok := errors.AsType[*sidecar.PortConflictError](err)
 	require.True(t, ok, "expected a port conflict, got %v", err)
@@ -601,8 +644,11 @@ func TestMacRuntimeReportsNoEndpointsBeforeTheVMStarts(t *testing.T) {
 	declared := caddyEndpoint()
 	declared.RuntimePort = 0
 	// When
-	opened, err := runtime.OpenedPorts(t.Context())
-	publishErr := runtime.OpenPorts(t.Context(), []sidecar.PublishedPort{declared})
+	opened, err := runtime.OpenedPorts(runtimeartifactstest.WithoutLocks(t.Context()))
+	publishErr := runtime.OpenPorts(
+		runtimeartifactstest.WithoutLocks(t.Context()),
+		[]sidecar.PublishedPort{declared},
+	)
 	// Then
 	require.NoError(t, err)
 	require.Empty(t, opened)
@@ -617,7 +663,10 @@ func TestMacRuntimeRejectsPublishingThroughVMOfDifferentRunner(t *testing.T) {
 	eventsPath := filepath.Join(t.TempDir(), "events")
 	runtime := newPreparedGuestRuntime(t, eventsPath, "2.1.1", "2.0.0")
 	// When
-	err := runtime.OpenPorts(t.Context(), []sidecar.PublishedPort{caddyEndpoint()})
+	err := runtime.OpenPorts(
+		runtimeartifactstest.WithoutLocks(t.Context()),
+		[]sidecar.PublishedPort{caddyEndpoint()},
+	)
 	// Then
 	require.ErrorContains(t, err, "started by local runner 2.0.0")
 	require.ErrorContains(t, err, "'exasol stop' and 'exasol start'")
@@ -631,7 +680,8 @@ func TestMacForwardsSkipUnboundEndpoints(t *testing.T) {
 	stopped := caddyEndpoint()
 	stopped.RuntimePort = 0
 	// When
-	err := stub.forwards().open(t.Context(), []sidecar.PublishedPort{stopped})
+	err := stub.forwards().
+		open(runtimeartifactstest.WithoutLocks(t.Context()), []sidecar.PublishedPort{stopped})
 	opened, openedErr := stub.forwards().opened()
 	// Then
 	require.NoError(t, err)

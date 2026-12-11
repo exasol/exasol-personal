@@ -4,7 +4,6 @@
 package deploy
 
 import (
-	"context"
 	"errors"
 
 	"github.com/exasol/exasol-personal/internal/config"
@@ -19,39 +18,32 @@ var (
 
 // MCPServerURL reads the endpoint from the saved definition, so it is known
 // before the server runs and follows an edited host port.
-func MCPServerURL(ctx context.Context, deployment config.DeploymentDir) (string, error) {
-	var endpoint string
-	err := withDeploymentSharedLock(ctx, deployment, func(directory config.DeploymentDir) error {
-		manifest, err := config.ReadInfrastructureManifest(directory)
-		if errors.Is(err, config.ErrMissingInfrastructureManifest) {
-			return ErrMCPServerNotEnabled
+func MCPServerURL(deployment config.DeploymentDir) (string, error) {
+	manifest, err := config.ReadInfrastructureManifest(deployment)
+	if errors.Is(err, config.ErrMissingInfrastructureManifest) {
+		return "", ErrMCPServerNotEnabled
+	}
+	if err != nil {
+		return "", err
+	}
+	if kind, err := resolveBackendKind(manifest); err != nil || kind != backendTypeLocal {
+		return "", ErrSidecarsUnsupported
+	}
+	document, err := config.ReadSidecars(deployment)
+	if err != nil {
+		return "", err
+	}
+	definition, found := document.Sidecars[MCPSidecarName]
+	if !found || !definition.IsEnabled() {
+		return "", ErrMCPServerNotEnabled
+	}
+	for _, candidate := range savedSidecarEndpoints(definition) {
+		if candidate.URL != "" {
+			return candidate.URL, nil
 		}
-		if err != nil {
-			return err
-		}
-		if kind, err := resolveBackendKind(manifest); err != nil || kind != backendTypeLocal {
-			return ErrSidecarsUnsupported
-		}
-		document, err := config.ReadSidecars(directory)
-		if err != nil {
-			return err
-		}
-		definition, found := document.Sidecars[MCPSidecarName]
-		if !found || !definition.IsEnabled() {
-			return ErrMCPServerNotEnabled
-		}
-		for _, candidate := range savedSidecarEndpoints(definition) {
-			if candidate.URL != "" {
-				endpoint = candidate.URL
+	}
 
-				return nil
-			}
-		}
-
-		return ErrMCPServerNoEndpoint
-	})
-
-	return endpoint, err
+	return "", ErrMCPServerNoEndpoint
 }
 
 // SuggestMCPServer reports whether a deployment could enable the MCP server

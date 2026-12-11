@@ -1,15 +1,35 @@
 # Copyright 2026 Exasol AG
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import json
+import os
+import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Final
 
 import pytest
 
-from .helpers import deployments_root, env_with_home
+from .helpers import (
+    container_engine_args,
+    deployments_root,
+    env_with_home,
+    env_without_container_engines,
+    fake_container_engines,
+    record_running_local_deployment,
+    run_command,
+)
+
+CONCURRENT_DEPLOYMENT_COUNT: Final = 20
+WAIT_TIMEOUT_SECONDS: Final = 60
+WAITING_NOTICE: Final = "Waiting for another launcher to finish migrating"
 
 
 def _seed_legacy_deployment(home: Path, name: str) -> Path:
@@ -34,12 +54,16 @@ def _legacy_history_path(home: Path) -> Path:
 
 
 def _run(
-    exasol_path: str, home: Path, *args: str, cwd: Path | None = None
+    exasol_path: str,
+    home: Path,
+    *args: str,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [str(Path(exasol_path).resolve()), *args],
         cwd=cwd,
-        env=env_with_home(home),
+        env=env if env is not None else env_with_home(home),
         capture_output=True,
         text=True,
         check=False,
@@ -215,7 +239,7 @@ def test_daily_migration_guidance_survives_json_and_is_not_repeated(
     assert repeated.returncode == 0, repeated.stderr
     assert first.stderr.count(f"Migration pending for {legacy_dir}") == 1
     assert "Support for the old location is temporary" in first.stderr
-    assert "If none is running" in first.stderr
+    assert "If no older launcher version is running" in first.stderr
     assert str(deployments_root(home) / "prod") in first.stderr
     assert "Migration pending" not in first.stdout
     assert "Migration pending" not in repeated.stderr
@@ -291,3 +315,147 @@ def test_rejected_commands_help_and_completion_preserve_the_daily_reminder(
     result = _run(exasol_path, home, "deployments", "list")
     assert result.returncode == 0, result.stderr
     assert f"Migration pending for {legacy_dir}" in result.stderr
+
+
+@pytest.mark.openspec("launcher-path-migration")
+def test_concurrent_invocations_both_migrate_and_leave_no_lock(
+    exasol_path: str, tmp_path: Path
+) -> None:
+    # Given legacy deployments
+    home = tmp_path / "home"
+    names = [f"d{index}" for index in range(CONCURRENT_DEPLOYMENT_COUNT)]
+    for name in names:
+        _seed_legacy_deployment(home, name)
+
+    # When two invocations start at the same time
+    launchers = [
+        subprocess.Popen(
+            [str(Path(exasol_path).resolve()), "deployments", "list", "--json"],
+            env=env_without_container_engines(home),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(2)
+    ]
+    outputs = [
+        launcher.communicate(timeout=WAIT_TIMEOUT_SECONDS) for launcher in launchers
+    ]
+
+    # Then both proceed without a warning, every deployment is at its new
+    # location, and none is in use afterwards
+    for launcher, (_, stderr) in zip(launchers, outputs, strict=True):
+        assert launcher.returncode == 0, stderr
+        assert "Warning" not in stderr
+        assert "Migration pending" not in stderr
+    for name in names:
+        assert (deployments_root(home) / name / "marker.txt").read_text() == "state"
+    listing = _run(
+        exasol_path,
+        home,
+        "deployments",
+        "list",
+        "--json",
+        env=env_without_container_engines(home),
+    )
+    assert listing.returncode == 0, listing.stderr
+    statuses = {entry["name"]: entry["status"] for entry in json.loads(listing.stdout)}
+    assert sorted(statuses) == sorted(names)
+    assert "operation_in_progress" not in statuses.values()
+
+
+def _seed_legacy_local_deployment(exasol_path: str, tmp_path: Path, home: Path) -> Path:
+    """Move a local deployment recorded as running to the legacy location."""
+    initialized = tmp_path / "initialized"
+    run_command(
+        [
+            exasol_path,
+            "init",
+            "local",
+            *container_engine_args("podman"),
+            "--deployment-dir",
+            str(initialized),
+            "--no-launcher-version-check",
+        ],
+        env=env_without_container_engines(home),
+    )
+    record_running_local_deployment(initialized, db_port=1)
+    legacy_dir = home / ".exasol" / "personal" / "deployments" / "prod"
+    legacy_dir.parent.mkdir(parents=True)
+    shutil.move(initialized, legacy_dir)
+    return legacy_dir
+
+
+@contextlib.contextmanager
+def _stderr_lines(process: subprocess.Popen[str]) -> Iterator[list[str]]:
+    lines: list[str] = []
+    stderr = process.stderr
+    assert stderr is not None
+    reader = threading.Thread(target=lambda: lines.extend(stderr), daemon=True)
+    reader.start()
+    try:
+        yield lines
+    finally:
+        reader.join(timeout=WAIT_TIMEOUT_SECONDS)
+
+
+@pytest.mark.openspec("launcher-path-migration")
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"),
+    reason="uses a POSIX fake Podman that only Linux local deployments call",
+)
+def test_invocation_waits_for_another_migration(
+    exasol_path: str, tmp_path: Path
+) -> None:
+    # Given a launcher that moves a legacy history file and then hangs while it
+    # checks a legacy deployment
+    home = tmp_path / "home"
+    legacy_dir = _seed_legacy_local_deployment(exasol_path, tmp_path, home)
+    legacy_history = _legacy_history_path(home)
+    legacy_history.parent.mkdir(parents=True, exist_ok=True)
+    legacy_history.write_text("SELECT 1;\n")
+    started = tmp_path / "podman-started"
+    migrating = subprocess.Popen(
+        [exasol_path, "deployments", "list"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=env_without_container_engines(home)
+        | fake_container_engines(
+            tmp_path / "hanging", podman_script=f"touch '{started}'\nexec sleep 600"
+        ),
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + WAIT_TIMEOUT_SECONDS
+        while not started.exists():
+            assert migrating.poll() is None, "the migrating launcher exited early"
+            assert time.monotonic() < deadline, "the migrating launcher did not migrate"
+            time.sleep(0.1)
+
+        # When another launcher starts
+        waiting = subprocess.Popen(
+            [exasol_path, "deployments", "list", "--json"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env_without_container_engines(home),
+        )
+        with _stderr_lines(waiting) as lines:
+            deadline = time.monotonic() + WAIT_TIMEOUT_SECONDS
+            while not any(WAITING_NOTICE in line for line in lines):
+                assert waiting.poll() is None, "the second launcher did not wait"
+                assert time.monotonic() < deadline, "the second launcher said nothing"
+                time.sleep(0.1)
+            os.killpg(migrating.pid, signal.SIGKILL)
+            migrating.wait()
+            assert waiting.stdout is not None
+            stdout = waiting.stdout.read()
+            waiting.wait(timeout=WAIT_TIMEOUT_SECONDS)
+
+        # Then it says that it waits, and runs its command after the migration
+        assert waiting.returncode == 0, "".join(lines)
+        assert [entry["path"] for entry in json.loads(stdout)] == [str(legacy_dir)]
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(migrating.pid, signal.SIGKILL)
+        migrating.wait()

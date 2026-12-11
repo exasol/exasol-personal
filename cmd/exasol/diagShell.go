@@ -5,6 +5,7 @@ package main
 
 import (
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -53,5 +54,6 @@ func init() {
 	requireInitializedDeploymentDir(diagShellCmd)
 	registerDiagShellFlags()
 	registerDeploymentDirFlag(diagShellCmd, commonFlags)
+	requireDeploymentLock(diagShellCmd, locking.Shared)
 	diagCmd.AddCommand(diagShellCmd)
 }

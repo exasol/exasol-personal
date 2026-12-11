@@ -14,25 +14,8 @@ import (
 	"github.com/exasol/exasol-personal/internal/util"
 )
 
-//nolint:revive
-func Destroy(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	verbose bool,
-	options DestroyOptions,
-) error {
-	if err := withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			return destroyLocked(ctx, deployment, verbose, options)
-		}); err != nil {
-		return err
-	}
-
-	return nil
-}
-
 //nolint:revive // verbose mirrors the command-level --verbose flag.
-func destroyLocked(
+func Destroy(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 	verbose bool,
@@ -57,7 +40,7 @@ func destroyLocked(
 
 // runDestroyBackend registers the interruption signal handler, invokes the
 // backend's destroy operation, and commits the final initialized state. It is
-// split out from destroyLocked so the signal-handler lifetime (registered
+// split out from Destroy so the signal-handler lifetime (registered
 // right before the backend call, unregistered right after) stays scoped
 // to a single, easy-to-audit block.
 //

@@ -6,13 +6,16 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/exasol/exasol-personal/internal/launcherpaths"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
 	"github.com/spf13/cobra"
 )
@@ -56,6 +59,7 @@ func TestCacheListCommandInitializesConfig(t *testing.T) {
 	})
 
 	cmd := *cacheListCmd
+	cmd.SetContext(withTestLocker(t.Context()))
 	var buf bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.SetOut(&buf)
@@ -88,29 +92,108 @@ func TestCacheListCommandInitializesConfig(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // mutates shared terminal message queues and global env
-func TestCacheUnlockCommandReportsConfirmationOnStderr(t *testing.T) {
-	home := t.TempDir()
-	cacheHome := t.TempDir()
-	setCacheCommandTestEnv(t, home, cacheHome)
+// runCacheUnlock runs `exasol cache unlock`, requires that it writes nothing
+// to standard output, and returns its standard error and error.
+func runCacheUnlock(t *testing.T) (string, error) {
+	t.Helper()
 
 	cmd := *cacheUnlockCmd
+	cmd.SetContext(withTestLocker(t.Context()))
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	resetTerminalMessages()
+	err := cmd.RunE(&cmd, nil)
+	writeTerminalMessages(terminalConfig{stdout: &stdout, stderr: &stderr, showCallsToAction: true})
+	if stdout.Len() > 0 {
+		t.Fatalf("expected no stdout, got %q", stdout.String())
+	}
 
-	if err := cmd.RunE(&cmd, nil); err != nil {
+	return stderr.String(), err
+}
+
+func cacheRootForTest(t *testing.T) string {
+	t.Helper()
+
+	root, err := launcherpaths.CacheRootPath()
+	if err != nil {
+		t.Fatalf("resolve cache root: %v", err)
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatalf("create cache root: %v", err)
+	}
+
+	return root
+}
+
+//nolint:paralleltest // mutates shared terminal message queues and global env
+func TestCacheUnlockCommandRemovesAnOlderVersionLockAndSaysSoOnStderr(t *testing.T) {
+	// Given a cache lock that an older launcher version left
+	setCacheCommandTestEnv(t, t.TempDir(), t.TempDir())
+	marker := filepath.Join(cacheRootForTest(t), ".dirmutex.exclusive")
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatalf("write marker: %v", err)
+	}
+
+	// When
+	stderr, err := runCacheUnlock(t)
+	// Then
+	if err != nil {
 		t.Fatalf("expected cache unlock to succeed, got %v", err)
 	}
-	writeTerminalMessages(terminalConfig{stdout: &stdout, stderr: &stderr, showCallsToAction: true})
-
-	// The unlock confirmation is an operational notice: it belongs on stderr and
-	// must not pollute stdout, which stays reserved for primary/JSON output.
-	if strings.Contains(stdout.String(), "Runtime artifact cache lock cleared.") {
-		t.Fatalf("confirmation must not appear on stdout, got %q", stdout.String())
+	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+		t.Fatalf("expected the marker to be removed, got %v", statErr)
 	}
-	if !strings.Contains(stderr.String(), "Runtime artifact cache lock cleared.") {
-		t.Fatalf("expected confirmation on stderr, got %q", stderr.String())
+	if !strings.Contains(stderr, "Removed the runtime artifact cache lock") {
+		t.Fatalf("expected the removal on stderr, got %q", stderr)
+	}
+}
+
+//nolint:paralleltest // mutates shared terminal message queues and global env
+func TestCacheUnlockCommandSaysThatThereWasNoLockToRemove(t *testing.T) {
+	// Given a cache without a lock of an older launcher version
+	setCacheCommandTestEnv(t, t.TempDir(), t.TempDir())
+
+	// When
+	stderr, err := runCacheUnlock(t)
+	// Then
+	if err != nil {
+		t.Fatalf("expected cache unlock to succeed, got %v", err)
+	}
+	if !strings.Contains(stderr, "There was no runtime artifact cache lock") {
+		t.Fatalf("expected the absence of a lock on stderr, got %q", stderr)
+	}
+}
+
+//nolint:paralleltest // mutates shared terminal message queues and global env
+func TestCacheUnlockCommandFailsWhileThisVersionUsesTheCache(t *testing.T) {
+	// Given a launcher of this version uses the cache, which also carries an
+	// older version's lock
+	setCacheCommandTestEnv(t, t.TempDir(), t.TempDir())
+	root := cacheRootForTest(t)
+	other := locking.NewOSLocker()
+	other.SetCommand("exasol deploy")
+	handle, err := other.Lock(t.Context(), root, locking.Exclusive)
+	if err != nil {
+		t.Fatalf("lock the cache: %v", err)
+	}
+	t.Cleanup(func() { _ = handle.Release() })
+	marker := filepath.Join(root, ".dirmutex.exclusive")
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatalf("write marker: %v", err)
+	}
+
+	// When
+	_, err = runCacheUnlock(t)
+
+	// Then
+	if _, inUse := errors.AsType[*locking.InUseError](err); !inUse {
+		t.Fatalf("expected an in-use error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "`exasol deploy`") {
+		t.Fatalf("expected the holder in the error, got %v", err)
+	}
+	if _, statErr := os.Stat(marker); statErr != nil {
+		t.Fatalf("expected the marker to stay, got %v", statErr)
 	}
 }
 
@@ -162,10 +245,11 @@ func TestCacheCleanRejectsMultipleCleanupSelectors(t *testing.T) {
 	}
 }
 
-func TestCacheUnlockHelpWarnsAboutActiveLauncherProcesses(t *testing.T) {
+func TestCacheUnlockHelpWarnsAboutOlderLauncherVersions(t *testing.T) {
 	t.Parallel()
 
-	if !strings.Contains(cacheUnlockCmd.Long, "no launcher process") {
+	if !strings.Contains(cacheUnlockCmd.Long,
+		"cannot detect whether an older launcher version is still running") {
 		t.Fatalf("expected cache unlock warning, got %q", cacheUnlockCmd.Long)
 	}
 }
@@ -259,13 +343,16 @@ func TestRenderCacheDiagnosticsTextIncludesCacheState(t *testing.T) {
 
 	var buf bytes.Buffer
 	report := runtimeartifacts.DiagnosticReport{
-		CacheRoot:        "/cache",
-		ConfigPath:       "/config/runtime-artifacts.yaml",
-		ConfigExists:     true,
-		RetentionDays:    30,
-		IndexPath:        "/cache/index.json",
-		IndexExists:      true,
-		Lock:             runtimeartifacts.CacheLockStatus{Locked: true, Mode: "exclusive"},
+		CacheRoot:     "/cache",
+		ConfigPath:    "/config/runtime-artifacts.yaml",
+		ConfigExists:  true,
+		RetentionDays: 30,
+		IndexPath:     "/cache/index.json",
+		IndexExists:   true,
+		Lock: runtimeartifacts.CacheLockStatus{
+			Locked:  true,
+			Holders: []locking.Holder{{Command: "exasol deploy", PID: 4711}},
+		},
 		ArtifactCount:    1,
 		TotalBytes:       3 * 1024 * 1024 * 1024,
 		StaleCandidates:  1,
@@ -292,7 +379,7 @@ func TestRenderCacheDiagnosticsTextIncludesCacheState(t *testing.T) {
 		"Index file: index.json",
 		"Config status: ok (retention_days=30)",
 		"Index status: ok",
-		"Lock status: locked (exclusive)",
+		"Lock status: in use by `exasol deploy` (process 4711)",
 		"Total size: 3 GB",
 		"Invalid artifacts: 1",
 		"tofu linux/amd64 integrity=mismatch stale=true path=artifacts/tofu",
@@ -302,6 +389,22 @@ func TestRenderCacheDiagnosticsTextIncludesCacheState(t *testing.T) {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("expected %q in output, got %q", expected, output)
 		}
+	}
+}
+
+func TestCacheLockStatusLineNamesTheOlderVersionLock(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	lock := runtimeartifacts.CacheLockStatus{Locked: true, MarkerPath: "/cache/.dirmutex.exclusive"}
+
+	// When
+	line := cacheLockStatusLine(lock)
+
+	// Then
+	want := "Lock status: locked by an older launcher version through /cache/.dirmutex.exclusive"
+	if line != want {
+		t.Fatalf("expected %q, got %q", want, line)
 	}
 }
 

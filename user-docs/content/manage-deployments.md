@@ -62,6 +62,7 @@ The launcher keeps its own files in these platform-specific locations:
 | SQL history | `~/.exasol/launcher/history/exasol_history` | `~/.exasol/launcher/history/exasol_history` | `%LOCALAPPDATA%\exasol\launcher\history\exasol_history` |
 | Cache settings | `${XDG_CONFIG_HOME:-~/.config}/exasol/launcher/resources.yaml` | `~/.exasol/launcher/resources.yaml` | `%APPDATA%\exasol\launcher\resources.yaml` |
 | [Runtime cache](launcher-cache.md) | `${XDG_CACHE_HOME:-~/.cache}/exasol/launcher/resources` | `~/Library/Caches/exasol/launcher/resources` | `%LOCALAPPDATA%\exasol\launcher\resources` |
+| [Locks](troubleshooting.md#deployments-on-a-network-filesystem) | `~/.exasol/launcher/locks` | `~/.exasol/launcher/locks` | `%LOCALAPPDATA%\exasol\launcher\locks` |
 
 Earlier launcher versions kept deployments and cache settings below
 `~/.exasol/personal`. The first command after an upgrade moves deployments,
@@ -74,7 +75,9 @@ its old location keeps working after the move: the launcher uses the new
 location and reports it on stderr.
 
 An item the launcher cannot move yet stays at its old location, and the command
-runs as usual. Each later command retries until every item is moved. A deployment
+runs as usual. Each later command retries until every item is moved. Commands
+started at the same time move items one after the other; a command that waits
+for another command's move says so on stderr. A deployment
 stays at its old location while it is in use, while its state cannot be checked,
 or while a deployment with the same name exists at the new location.
 
@@ -94,8 +97,8 @@ exasol stop --deployment-dir ~/.exasol/personal/deployments/<name>
 ```
 
 Close every `exasol` shell or other launcher command that uses a deployment at
-the old location. If no launcher is running and the deployment is still
-reported as in use, clear its lock:
+the old location. If the guidance says that a launcher of an earlier release
+holds the deployment's lock and none is running, remove that lock:
 
 ```bash
 exasol diag unlock --deployment-dir ~/.exasol/personal/deployments/<name>

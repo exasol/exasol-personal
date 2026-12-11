@@ -169,36 +169,6 @@ func GetDeploymentInfoReport(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 ) (*DeploymentInfoReport, error) {
-	// A successful shared lock gives us a consistent deployment directory snapshot.
-	// If another launcher command holds the exclusive lock, we deliberately return
-	// only the high-level status instead of reading partially written artifacts.
-	var report *DeploymentInfoReport
-	err := withDeploymentSharedLock(ctx, deployment, func(deployment config.DeploymentDir) error {
-		var getErr error
-		report, getErr = getDeploymentInfoReportWithExistingLock(ctx, deployment)
-
-		return getErr
-	})
-	if err != nil {
-		status, statusErr := statusFromLockError(err)
-		if statusErr != nil {
-			return nil, statusErr
-		}
-
-		return minimalDeploymentInfoReport(deployment, status.Status), nil
-	}
-
-	return report, nil
-}
-
-func getDeploymentInfoReportWithExistingLock(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-) (*DeploymentInfoReport, error) {
-	// Callers must already hold either the shared or exclusive deployment directory
-	// lock. This avoids lock re-entry when deploy/start generates connection
-	// instructions while holding the exclusive lock, and keeps normal user-facing
-	// reads protected by GetDeploymentInfoReport's shared lock.
 	deploymentStatus, err := GetStatus(ctx, deployment, false)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get status: %w", err)
@@ -243,6 +213,12 @@ func deploymentInfoReportFromState(
 	default:
 		return report, nil
 	}
+}
+
+// OperationInProgressInfoReport describes a deployment that another launcher
+// command uses, without reading its possibly partly written files.
+func OperationInProgressInfoReport(deployment config.DeploymentDir) *DeploymentInfoReport {
+	return minimalDeploymentInfoReport(deployment, StatusOperationInProgress)
 }
 
 func minimalDeploymentInfoReport(

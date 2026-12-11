@@ -20,6 +20,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
+	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 	"github.com/exasol/exasol-personal/internal/sidecar"
 	"github.com/exasol/exasol-personal/internal/util"
 	"github.com/exasol/exasol-personal/internal/version_check"
@@ -262,7 +263,7 @@ func TestStartPreparedLocalRuntime_WritesHostEndpointArtifacts(t *testing.T) {
 
 	// When
 	err := startPreparedLocalRuntime(
-		context.Background(), runtime, localRuntimeConfig{}, 0, nil, nil,
+		runtimeartifactstest.UnlockedContext(), runtime, localRuntimeConfig{}, 0, nil, nil,
 	).Err()
 	// Then
 	if err != nil {
@@ -391,7 +392,7 @@ func TestStartPreparedLocalRuntime_PreservesStoredSecrets(t *testing.T) {
 
 	// When
 	err := startPreparedLocalRuntime(
-		context.Background(), runtime, localRuntimeConfig{}, 0, nil, nil,
+		runtimeartifactstest.UnlockedContext(), runtime, localRuntimeConfig{}, 0, nil, nil,
 	).Err()
 	// Then
 	if err != nil {
@@ -418,7 +419,7 @@ func TestStartPreparedLocalRuntime_StoresGeneratedPasswordForFreshDatabase(t *te
 
 	// When
 	err := startPreparedLocalRuntime(
-		context.Background(), runtime, localRuntimeConfig{}, 0, nil, nil,
+		runtimeartifactstest.UnlockedContext(), runtime, localRuntimeConfig{}, 0, nil, nil,
 	).Err()
 	// Then
 	if err != nil {
@@ -452,7 +453,7 @@ func TestStartPreparedLocalRuntime_StopsAfterFailedFirstInitialization(t *testin
 
 	// When
 	err := startPreparedLocalRuntime(
-		context.Background(), runtime, localRuntimeConfig{}, 0, nil, nil,
+		runtimeartifactstest.UnlockedContext(), runtime, localRuntimeConfig{}, 0, nil, nil,
 	).Err()
 
 	// Then
@@ -483,7 +484,7 @@ func TestStartPreparedLocalRuntime_LeavesExistingDatabaseRunningAfterFailure(t *
 
 	// When
 	err := startPreparedLocalRuntime(
-		context.Background(), runtime, localRuntimeConfig{}, 0, nil, nil,
+		runtimeartifactstest.UnlockedContext(), runtime, localRuntimeConfig{}, 0, nil, nil,
 	).Err()
 
 	// Then
@@ -540,7 +541,7 @@ func TestStartPreparedLocalRuntime_RemovesBootstrapPasswordOnInterrupt(t *testin
 
 	// When
 	_ = startPreparedLocalRuntime(
-		context.Background(), runtime, localRuntimeConfig{}, 0, nil, nil,
+		runtimeartifactstest.UnlockedContext(), runtime, localRuntimeConfig{}, 0, nil, nil,
 	).Err()
 
 	// Then
@@ -568,7 +569,7 @@ func TestWaitForLocalDatabaseAndSyncRunsSyncAfterReadiness(t *testing.T) {
 	}
 
 	err := waitForLocalDatabaseAndSync(
-		context.Background(), runtime, 1, &stdout, &stderr, waitForDatabase,
+		runtimeartifactstest.UnlockedContext(), runtime, 1, &stdout, &stderr, waitForDatabase,
 	)
 	if err != nil {
 		t.Fatalf("expected post-ready sync to succeed, got %v", err)
@@ -594,7 +595,7 @@ func TestWaitForLocalDatabaseAndSyncPreservesFailures(t *testing.T) {
 		runtime := &endpointRuntimeStub{deployment: newTestDeploymentWithState(t)}
 
 		err := waitForLocalDatabaseAndSync(
-			context.Background(), runtime, 1, nil, nil,
+			runtimeartifactstest.UnlockedContext(), runtime, 1, nil, nil,
 			func(context.Context, localruntime.Runtime) error { return expectedErr },
 		)
 
@@ -616,7 +617,7 @@ func TestWaitForLocalDatabaseAndSyncPreservesFailures(t *testing.T) {
 		}
 
 		err := waitForLocalDatabaseAndSync(
-			context.Background(), runtime, 1, nil, nil,
+			runtimeartifactstest.UnlockedContext(), runtime, 1, nil, nil,
 			func(context.Context, localruntime.Runtime) error { return nil },
 		)
 
@@ -642,7 +643,7 @@ func TestStartPreparedLocalRuntime_PreservesHostStartFailure(t *testing.T) {
 
 	// When
 	err := startPreparedLocalRuntime(
-		context.Background(), runtime, localRuntimeConfig{}, 0, nil, nil,
+		runtimeartifactstest.UnlockedContext(), runtime, localRuntimeConfig{}, 0, nil, nil,
 	).Err()
 	// Then
 	if !errors.Is(err, expectedErr) {
@@ -673,7 +674,7 @@ func TestDestroyLocalRuntime_RemovesLocalRuntimeAndArtifacts(t *testing.T) {
 	// When: paths.VMDir was never created, so destroyLocalRuntime never needs
 	// to resolve a runner, and a nil manager is safe here.
 	err := destroyLocalRuntime(
-		context.Background(),
+		runtimeartifactstest.UnlockedContext(),
 		localruntime.NewMacVMRuntime(deployment, nil),
 		nil,
 		nil,
@@ -728,7 +729,7 @@ esac
 
 	// When
 	err := stopLocalRuntime(
-		context.Background(),
+		runtimeartifactstest.UnlockedContext(),
 		localruntime.NewMacVMRuntime(deployment, manager),
 		nil,
 		nil,

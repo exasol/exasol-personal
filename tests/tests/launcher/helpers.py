@@ -53,6 +53,57 @@ def env_with_home(home: Path) -> dict[str, str]:
     return env
 
 
+FAKE_ENGINE_EXIT_CODE = 97
+
+
+def fake_container_engines(
+    directory: Path, podman_script: str | None = None
+) -> dict[str, str]:
+    """Return a PATH override whose podman and docker are fakes in directory.
+
+    A launcher test that reaches a real container engine can start a real
+    database container that outlives the test. Every fake without a script
+    records its arguments in directory / "engine-calls", reports the call on
+    stderr, and fails at once. podman_script replaces the body of the POSIX
+    fake podman, for tests that need it to behave differently.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    calls = directory / "engine-calls"
+    for engine in ("podman", "docker"):
+        if sys.platform == "win32":
+            if podman_script is not None:
+                msg = "custom fake engines need a POSIX shell"
+                raise NotImplementedError(msg)
+            (directory / f"{engine}.cmd").write_text(
+                "@echo off\r\n"
+                f'echo {engine} %*>>"{calls}"\r\n'
+                f"echo fake container engine called: {engine} %* 1>&2\r\n"
+                f"exit /b {FAKE_ENGINE_EXIT_CODE}\r\n"
+            )
+            continue
+        body = (
+            f"echo \"{engine} $*\" >> '{calls}'\n"
+            f'echo "fake container engine called: {engine} $*" >&2\n'
+            f"exit {FAKE_ENGINE_EXIT_CODE}"
+        )
+        if engine == "podman" and podman_script is not None:
+            body = podman_script
+        script = directory / engine
+        script.write_text(f"#!/bin/sh\n{body}\n")
+        script.chmod(0o700)
+    return {"PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}
+
+
+def env_without_container_engines(home: Path) -> dict[str, str]:
+    """Like env_with_home, with container engines that fail at once.
+
+    See fake_container_engines.
+    """
+    return env_with_home(home) | fake_container_engines(
+        home / ".fake-container-engines"
+    )
+
+
 def deployments_root(home: Path) -> Path:
     """Where the launcher keeps managed deployments below an isolated home."""
     if sys.platform == "win32":

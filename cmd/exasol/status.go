@@ -62,10 +62,10 @@ var statusCmd = &cobra.Command{
 
 		if statusOpts.unsafe {
 			slog.Debug("acquiring deployment status without lock")
-			status, err = deploy.StatusUnsafe(ctx, deployment)
+			status, err = deploy.Status(ctx, deployment)
 		} else {
 			slog.Debug("acquiring deployment status with lock")
-			status, err = deploy.Status(ctx, deployment)
+			status, err = deploymentStatusWithLock(ctx, deployment)
 		}
 		if err != nil {
 			return err
@@ -140,6 +140,7 @@ func registerStatusFlags() {
 // nolint: gochecknoinits
 func init() {
 	requireDefaultDeploymentCompatibility(statusCmd)
+	requireNoDeploymentLock(statusCmd)
 	registerStatusFlags()
 	registerDeploymentDirFlag(statusCmd, commonFlags)
 	registerOutputFlags(statusCmd, commonFlags)

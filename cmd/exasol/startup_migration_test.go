@@ -7,15 +7,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/exasol/exasol-personal/internal/config"
-	"github.com/exasol/exasol-personal/internal/directorymutex"
 	"github.com/exasol/exasol-personal/internal/launcherpaths"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
@@ -60,11 +63,52 @@ func runStartupMigrationForTest(t *testing.T) string {
 
 	var out strings.Builder
 	resetTerminalMessages()
-	ctx := runStartupPathMigration(context.Background(), &out)
+	ctx := runStartupPathMigration(withTestLocker(context.Background()), &out)
 	queueDeferredPathMigrationCTAs(ctx, false)
 	writeTerminalCallsToAction(&out, true)
 
 	return out.String()
+}
+
+// requireNotInUse fails unless no launcher holds dir, also through a lock of
+// an older launcher version.
+func requireNotInUse(t *testing.T, dir string) {
+	t.Helper()
+
+	state, err := locking.NewOSLocker().Inspect(dir)
+	require.NoError(t, err)
+	require.Equal(t, locking.State{}, state)
+}
+
+// holdFromOtherLauncher locks dir as another launcher command would.
+func holdFromOtherLauncher(t *testing.T, dir string, mode locking.Mode) {
+	t.Helper()
+
+	other := locking.NewOSLocker()
+	other.SetCommand("exasol shell")
+	handle, err := other.Lock(t.Context(), dir, mode)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = handle.Release() })
+}
+
+// syncBuilder collects output written while another goroutine reads it.
+type syncBuilder struct {
+	mu      sync.Mutex
+	builder strings.Builder
+}
+
+func (b *syncBuilder) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.builder.Write(p)
+}
+
+func (b *syncBuilder) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.builder.String()
 }
 
 func fakeLegacyDeploymentRunning(t *testing.T, running bool, err error) {
@@ -313,44 +357,41 @@ func TestRunStartupMigration_KeepsLegacyDeploymentWhoseStateIsUnknown(t *testing
 }
 
 //nolint:paralleltest // home-directory environment is process-global.
-func TestRunStartupMigration_KeepsLockedLegacyDeployment(t *testing.T) {
+func TestRunStartupMigration_KeepsLegacyDeploymentInUse(t *testing.T) {
+	// Given another launcher command uses a legacy deployment
+	setTestHome(t, t.TempDir())
+	legacyPath := seedLegacyDeployment(t, "default")
+	holdFromOtherLauncher(t, legacyPath, locking.Shared)
+
+	// When
+	out := runStartupMigrationForTest(t)
+
+	// Then the deployment stays, and the other launcher still holds it
+	require.Contains(t, out, "Migration pending for "+legacyPath)
+	require.Contains(t, out, "Close every exasol shell or other launcher command using it")
+	require.NotContains(t, out, "exasol diag unlock")
+	require.DirExists(t, legacyPath)
+	state, err := locking.NewOSLocker().Inspect(legacyPath)
+	require.NoError(t, err)
+	require.True(t, state.InUse)
+	require.Equal(t, "exasol shell", state.Holders[0].Command)
+}
+
+//nolint:paralleltest // home-directory environment is process-global.
+func TestRunStartupMigration_KeepsLegacyDeploymentLockedByAnOlderVersion(t *testing.T) {
 	// Given
 	setTestHome(t, t.TempDir())
 	legacyPath := seedLegacyDeployment(t, "default")
-	mutex, err := directorymutex.New(legacyPath)
-	require.NoError(t, err)
-	require.NoError(t, mutex.AcquireExclusive(context.Background()))
-	t.Cleanup(func() { _ = mutex.ReleaseExclusive(context.Background()) })
+	seedFile(t, filepath.Join(legacyPath, ".dirmutex.exclusive"), "")
 
 	// When
 	out := runStartupMigrationForTest(t)
 
 	// Then
 	require.Contains(t, out, "Migration pending for "+legacyPath)
-	require.Contains(t, out, "Close every exasol shell or other launcher command using it")
+	require.Contains(t, out, "If no older launcher version is running")
 	require.Contains(t, out, "exasol diag unlock --deployment-dir "+legacyPath)
 	require.DirExists(t, legacyPath)
-}
-
-//nolint:paralleltest // home-directory environment is process-global.
-func TestRunStartupMigration_KeepsSharedLockedLegacyDeploymentAndItsLock(t *testing.T) {
-	// Given another launcher holds a shared lock on a legacy deployment
-	setTestHome(t, t.TempDir())
-	legacyPath := seedLegacyDeployment(t, "default")
-	mutex, err := directorymutex.New(legacyPath)
-	require.NoError(t, err)
-	require.NoError(t, mutex.AcquireShared(context.Background()))
-	t.Cleanup(func() { _ = mutex.ReleaseShared(context.Background()) })
-
-	// When
-	out := runStartupMigrationForTest(t)
-
-	// Then the deployment stays and the other launcher's lock is unchanged
-	require.Contains(t, out, "Migration pending for "+legacyPath)
-	status, err := mutex.Status()
-	require.NoError(t, err)
-	require.Equal(t, "shared", status.Mode)
-	require.Equal(t, 1, status.SharedCount)
 }
 
 //nolint:paralleltest // home-directory environment is process-global.
@@ -358,14 +399,13 @@ func TestRunStartupMigration_MovesLegacyDeploymentUnderItsExclusiveLock(t *testi
 	// Given a legacy deployment whose running check observes its lock
 	setTestHome(t, t.TempDir())
 	seedLegacyDeployment(t, "default")
-	var observed directorymutex.Status
+	var observed locking.State
 	original := legacyDeploymentRunningFn
 	legacyDeploymentRunningFn = func(
 		_ context.Context, deployment config.DeploymentDir,
 	) (bool, error) {
-		mutex, err := directorymutex.New(deployment.Root())
-		require.NoError(t, err)
-		observed, err = mutex.Status()
+		var err error
+		observed, err = locking.NewOSLocker().Inspect(deployment.Root())
 		require.NoError(t, err)
 
 		return false, nil
@@ -375,21 +415,17 @@ func TestRunStartupMigration_MovesLegacyDeploymentUnderItsExclusiveLock(t *testi
 	// When
 	runStartupMigrationForTest(t)
 
-	// Then the deployment was exclusively locked while checked and moved unlocked
-	require.Equal(t, "exclusive", observed.Mode)
+	// Then the deployment was locked while checked and moved unlocked
+	require.True(t, observed.InUse)
 	newPath := newDeploymentPath(t, "default")
 	require.DirExists(t, newPath)
-	mutex, err := directorymutex.New(newPath)
-	require.NoError(t, err)
-	status, err := mutex.Status()
-	require.NoError(t, err)
-	require.False(t, status.Locked)
+	requireNotInUse(t, newPath)
 }
 
 //nolint:paralleltest // home-directory environment is process-global.
-func TestRunStartupMigration_ReleasesALockCarriedAlongByAConcurrentMove(t *testing.T) {
-	// Given a concurrent invocation moves the legacy deployment after its lock
-	// was taken, so the lock marker moves with the directory
+func TestRunStartupMigration_LeavesADeploymentMovedByAnotherLauncherUnlocked(t *testing.T) {
+	// Given another launcher moves the legacy deployment after its lock was
+	// taken
 	setTestHome(t, t.TempDir())
 	legacyPath := seedLegacyDeployment(t, "default")
 	newPath := newDeploymentPath(t, "default")
@@ -407,11 +443,7 @@ func TestRunStartupMigration_ReleasesALockCarriedAlongByAConcurrentMove(t *testi
 
 	// Then the moved deployment is left unlocked without a warning
 	require.NotContains(t, out, "Warning")
-	mutex, err := directorymutex.New(newPath)
-	require.NoError(t, err)
-	status, err := mutex.Status()
-	require.NoError(t, err)
-	require.False(t, status.Locked)
+	requireNotInUse(t, newPath)
 }
 
 //nolint:paralleltest // home-directory environment is process-global.
@@ -425,11 +457,115 @@ func TestRunStartupMigration_ReleasesTheLockOfAKeptRunningDeployment(t *testing.
 	runStartupMigrationForTest(t)
 
 	// Then it stays at its legacy location without a lock
-	mutex, err := directorymutex.New(legacyPath)
+	require.DirExists(t, legacyPath)
+	requireNotInUse(t, legacyPath)
+}
+
+//nolint:paralleltest // home-directory environment is process-global.
+func TestRunStartupMigration_WaitsForAnotherLauncherToFinishMigrating(t *testing.T) {
+	// Given another launcher migrates
+	setTestHome(t, t.TempDir())
+	legacyPath := seedLegacyDeployment(t, "default")
+	durableRoot, err := launcherpaths.DurableRootPath()
 	require.NoError(t, err)
-	status, err := mutex.Status()
+	require.NoError(t, os.MkdirAll(durableRoot, 0o700))
+	other, err := locking.NewOSLocker().Lock(t.Context(), durableRoot, locking.Exclusive)
 	require.NoError(t, err)
-	require.False(t, status.Locked)
+
+	// When this launcher starts
+	var out syncBuilder
+	done := make(chan []pathMigrationDeferralError)
+	go func() {
+		done <- runStartupMigration(withTestLocker(context.Background()), &out)
+	}()
+
+	// Then it says that it waits, and migrates after the other launcher
+	require.Eventually(t, func() bool {
+		return strings.Contains(out.String(), "Waiting for another launcher to finish migrating")
+	}, 5*time.Second, 10*time.Millisecond)
+	require.DirExists(t, legacyPath)
+	require.NoError(t, other.Release())
+	require.Empty(t, <-done)
+	require.DirExists(t, newDeploymentPath(t, "default"))
+}
+
+//nolint:paralleltest // home-directory environment is process-global.
+func TestRunStartupMigration_ChecksKeptItemsAlongsideOtherLaunchers(t *testing.T) {
+	// Given a running legacy deployment, a legacy settings file that the one at
+	// its new location replaces, and another launcher checking them
+	setTestHome(t, t.TempDir())
+	fakeLegacyDeploymentRunning(t, true, nil)
+	legacyPath := seedLegacyDeployment(t, "default")
+	legacyHistory, err := launcherpaths.LegacyHistoryFilePath()
+	require.NoError(t, err)
+	seedFile(t, legacyHistory, "legacy")
+	history, err := launcherpaths.HistoryFilePath()
+	require.NoError(t, err)
+	seedFile(t, history, "new")
+	durableRoot, err := launcherpaths.DurableRootPath()
+	require.NoError(t, err)
+	holdFromOtherLauncher(t, durableRoot, locking.Shared)
+	ctx, cancel := context.WithTimeout(withTestLocker(t.Context()), 2*time.Second)
+	defer cancel()
+
+	// When this launcher starts
+	var out strings.Builder
+	deferred := runStartupMigration(ctx, &out)
+
+	// Then it keeps the deployment without waiting for the other launcher
+	require.Len(t, deferred, 1)
+	require.Equal(t, legacyPath, deferred[0].legacyPath)
+	require.NotContains(t, out.String(), "Waiting for another launcher")
+	require.NotContains(t, out.String(), "skipped the migration")
+}
+
+//nolint:paralleltest // home-directory environment is process-global.
+func TestRunStartupMigration_KeepsLegacyDeploymentInUseWithoutWaiting(t *testing.T) {
+	// Given another launcher command changes a legacy deployment
+	setTestHome(t, t.TempDir())
+	legacyPath := seedLegacyDeployment(t, "default")
+	holdFromOtherLauncher(t, legacyPath, locking.Exclusive)
+	ctx, cancel := context.WithTimeout(withTestLocker(t.Context()), time.Minute)
+	defer cancel()
+
+	// When this launcher starts
+	done := make(chan []pathMigrationDeferralError, 1)
+	go func() { done <- runStartupMigration(ctx, io.Discard) }()
+
+	// Then it keeps the deployment at once
+	select {
+	case deferred := <-done:
+		require.Len(t, deferred, 1)
+		require.Equal(t, migrationInUse, deferred[0].reason)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the migration waited for the deployment")
+	}
+	require.DirExists(t, legacyPath)
+}
+
+//nolint:paralleltest // home-directory environment is process-global.
+func TestRunStartupMigration_ChecksDeploymentsOnceWhenOtherItemsMove(t *testing.T) {
+	// Given a legacy history file and a stopped legacy deployment
+	setTestHome(t, t.TempDir())
+	checks := 0
+	original := legacyDeploymentRunningFn
+	legacyDeploymentRunningFn = func(context.Context, config.DeploymentDir) (bool, error) {
+		checks++
+
+		return false, nil
+	}
+	t.Cleanup(func() { legacyDeploymentRunningFn = original })
+	seedLegacyDeployment(t, "default")
+	legacyHistory, err := launcherpaths.LegacyHistoryFilePath()
+	require.NoError(t, err)
+	seedFile(t, legacyHistory, "legacy")
+
+	// When
+	runStartupMigrationForTest(t)
+
+	// Then both move, and the deployment's state was checked once
+	require.DirExists(t, newDeploymentPath(t, "default"))
+	require.Equal(t, 1, checks)
 }
 
 func TestRawArgsRequestShellCompletion_SkipsShellCompletion(t *testing.T) {
@@ -506,20 +642,30 @@ func TestRunStartupMigration_ConcurrentInvocationsBothSucceed(t *testing.T) {
 		}
 
 		// When
-		outs := make(chan string, 2)
+		type result struct {
+			out      string
+			deferred []pathMigrationDeferralError
+		}
+		results := make(chan result, 2)
 		for range 2 {
 			go func() {
 				var out strings.Builder
-				runStartupMigration(context.Background(), &out)
-				outs <- out.String()
+				ctx := withTestLocker(context.Background())
+				deferred := runStartupMigration(ctx, &out)
+				results <- result{out: out.String(), deferred: deferred}
 			}()
 		}
 
 		// Then
-		require.NotContains(t, <-outs, "Warning")
-		require.NotContains(t, <-outs, "Warning")
+		for range 2 {
+			finished := <-results
+			require.NotContains(t, finished.out, "Warning")
+			require.Empty(t, finished.deferred)
+		}
 		for i := range 30 {
-			require.DirExists(t, newDeploymentPath(t, fmt.Sprintf("d%d", i)))
+			path := newDeploymentPath(t, fmt.Sprintf("d%d", i))
+			require.DirExists(t, path)
+			requireNotInUse(t, path)
 		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -46,8 +47,8 @@ func newSidecarCommand(flags *CommonFlags) *cobra.Command {
 	}
 	list := &cobra.Command{
 		Use: "list", Short: "List catalog sidecars and deployment enablement", Args: cobra.NoArgs,
-		RunE: func(command *cobra.Command, _ []string) error {
-			result, err := deploy.ListSidecars(command.Context(), flags.Deployment())
+		RunE: func(_ *cobra.Command, _ []string) error {
+			result, err := deploy.ListSidecars(flags.Deployment())
 			if err != nil {
 				return err
 			}
@@ -59,13 +60,16 @@ func newSidecarCommand(flags *CommonFlags) *cobra.Command {
 			return nil
 		},
 	}
+	requireNoDeploymentLock(command)
 	// Listing serves the catalog itself, so it answers before a deployment exists.
+	requireDeploymentLock(list, locking.Shared)
 	addSidecarSubcommand(command, list, flags, false)
 	for _, child := range []*cobra.Command{
 		newSidecarEnableCommand(flags, ""),
 		newSidecarStatusCommand(flags, ""),
 		newSidecarDisableCommand(flags, ""),
 	} {
+		requireDeploymentLock(child, locking.Exclusive)
 		addSidecarSubcommand(command, child, flags, true)
 	}
 	command.AddCommand(newSidecarConfigCommand(flags))
@@ -133,7 +137,9 @@ func newSidecarConfigCommand(flags *CommonFlags) *cobra.Command {
 		},
 	}
 	reset.Flags().BoolVar(&all, "all", false, "Reset all options")
+	requireNoDeploymentLock(command)
 	for _, child := range []*cobra.Command{get, set, reset} {
+		requireDeploymentLock(child, locking.Exclusive)
 		addSidecarSubcommand(command, child, flags, true)
 	}
 

@@ -673,7 +673,7 @@ func TestDestroyThenRemoveLocalDeploymentDirectoryRemovesLocalFiles(t *testing.T
 	if err := Destroy(testManagerContext(t), deployment, false, DestroyOptions{}); err != nil {
 		t.Fatalf("destroy failed: %v", err)
 	}
-	if err := RemoveLocalDeploymentDirectory(testManagerContext(t), deployment); err != nil {
+	if err := RemoveLocalDeploymentDirectory(deployment); err != nil {
 		t.Fatalf("remove local deployment directory failed: %v", err)
 	}
 
@@ -755,7 +755,7 @@ func TestRemoveLocalDeploymentDirectory_RemovesDeploymentDirectory(t *testing.T)
 	}
 
 	// When
-	if err := RemoveLocalDeploymentDirectory(testManagerContext(t), deployment); err != nil {
+	if err := RemoveLocalDeploymentDirectory(deployment); err != nil {
 		t.Fatalf("remove local deployment directory failed: %v", err)
 	}
 
@@ -776,7 +776,7 @@ func TestRemoveLocalDeploymentDirectory_RejectsNonDeploymentDirectory(t *testing
 	}
 
 	// When
-	err := RemoveLocalDeploymentDirectory(testManagerContext(t), deployment)
+	err := RemoveLocalDeploymentDirectory(deployment)
 
 	// Then
 	if !errors.Is(err, ErrNotExasolPersonalDeploymentDirectory) {
@@ -801,7 +801,7 @@ func TestRemoveLocalDeploymentDirectory_RejectsCurrentDirectoryInsideDeployment(
 	t.Chdir(cwd)
 
 	// When
-	err := RemoveLocalDeploymentDirectory(testManagerContext(t), deployment)
+	err := RemoveLocalDeploymentDirectory(deployment)
 
 	// Then
 	if !errors.Is(err, ErrDeploymentDirectoryRemovalUnsafe) {
@@ -876,7 +876,7 @@ install: []
 `)
 
 	// When
-	if err := RemoveLocalDeploymentDirectory(testManagerContext(t), deployment); err != nil {
+	if err := RemoveLocalDeploymentDirectory(deployment); err != nil {
 		t.Fatalf("remove local deployment directory failed: %v", err)
 	}
 

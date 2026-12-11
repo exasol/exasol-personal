@@ -123,21 +123,8 @@ func WorkflowStatePermitsDeploy(
 	return newBlockedStateError(deployment, ErrUnexpectedDeploymentStatus)
 }
 
-//nolint:revive
-func deployFromManifests(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	verbose bool,
-	options DeployOptions,
-) error {
-	return withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			return deployLocked(ctx, deployment, verbose, options)
-		})
-}
-
 //nolint:revive // verbose mirrors the command-level --verbose flag.
-func deployLocked(
+func deployFromManifests(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 	verbose bool,
@@ -199,7 +186,7 @@ func deployLocked(
 
 // runDeployBackend registers the interruption signal handler, runs the
 // manifest-driven deploy and installation phases, and commits the final
-// state. It is split out from deployLocked so the signal-handler lifetime
+// state. It is split out from deployFromManifests so the signal-handler lifetime
 // (registered right before the backend calls, unregistered right after)
 // stays scoped to a single, easy-to-audit block.
 //
@@ -320,7 +307,7 @@ func finalizeSuccessfulDeploy(
 
 	reconcileCustomSLCsAfterStart(ctx, deployment)
 
-	connectionInstructions, err := getConnectionInstructionsTextUnsafe(ctx, deployment)
+	connectionInstructions, err := GetConnectionInstructionsText(ctx, deployment)
 	if err != nil {
 		slog.Error("failed to collect connection instructions")
 		return err

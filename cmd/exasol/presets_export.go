@@ -148,6 +148,7 @@ By default, the current working directory is used.
 }
 
 func registerPresetsExportCmd(parent *cobra.Command) {
+	requireNoDeploymentLock(presetsExportCmd)
 	parent.AddCommand(presetsExportCmd)
 
 	presetsExportCmd.Flags().StringVar(

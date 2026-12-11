@@ -21,6 +21,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localports"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 )
 
 const (
@@ -90,10 +91,15 @@ func TestMacVMRuntimeLifecycleUsesV2RunnerThenSharedInstall(t *testing.T) {
 		return &recordingMacDataMigrator{eventsPath: eventsPath}
 	}
 
-	if err := localRuntime.Prepare(context.Background(), nil, nil, PrepareOptions{}); err != nil {
+	if err := localRuntime.Prepare(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		PrepareOptions{},
+	); err != nil {
 		t.Fatalf("prepare failed: %v", err)
 	}
-	if err := localRuntime.Start(context.Background(), nil, nil, VMConfig{
+	if err := localRuntime.Start(runtimeartifactstest.UnlockedContext(), nil, nil, VMConfig{
 		Ports:      "db:28563",
 		CPUCount:   4,
 		MemoryMB:   8192,
@@ -116,14 +122,14 @@ func TestMacVMRuntimeLifecycleUsesV2RunnerThenSharedInstall(t *testing.T) {
 	if err != nil || endpoint.DBPort != 28563 {
 		t.Fatalf("unexpected endpoint %#v, err=%v", endpoint, err)
 	}
-	status, err := localRuntime.Status(context.Background())
+	status, err := localRuntime.Status(runtimeartifactstest.UnlockedContext())
 	if err != nil || !status.Running {
 		t.Fatalf("expected combined running status, got %#v err=%v", status, err)
 	}
-	if err := localRuntime.Stop(context.Background(), nil, nil); err != nil {
+	if err := localRuntime.Stop(runtimeartifactstest.UnlockedContext(), nil, nil); err != nil {
 		t.Fatalf("stop failed: %v", err)
 	}
-	if err := localRuntime.Start(context.Background(), nil, nil, VMConfig{
+	if err := localRuntime.Start(runtimeartifactstest.UnlockedContext(), nil, nil, VMConfig{
 		Ports:      "db:28563",
 		CPUCount:   4,
 		MemoryMB:   8192,
@@ -182,11 +188,16 @@ func TestMacVMRuntimeStartStopsVMWhenInstallFails(t *testing.T) {
 	localRuntime.migrationFactory = func(localinstall.ExecutionEnvironment) macDataMigrator {
 		return &recordingMacDataMigrator{eventsPath: eventsPath}
 	}
-	if err := localRuntime.Prepare(context.Background(), nil, nil, PrepareOptions{}); err != nil {
+	if err := localRuntime.Prepare(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		PrepareOptions{},
+	); err != nil {
 		t.Fatalf("prepare failed: %v", err)
 	}
 
-	err := localRuntime.Start(context.Background(), nil, nil, VMConfig{
+	err := localRuntime.Start(runtimeartifactstest.UnlockedContext(), nil, nil, VMConfig{
 		Ports:      "db:28563",
 		CPUCount:   2,
 		MemoryMB:   4096,
@@ -224,11 +235,16 @@ func TestMacVMRuntimeStartStopsVMWhenMigrationFails(t *testing.T) {
 			prepareErr: errors.New("migration failed"),
 		}
 	}
-	if err := localRuntime.Prepare(context.Background(), nil, nil, PrepareOptions{}); err != nil {
+	if err := localRuntime.Prepare(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		PrepareOptions{},
+	); err != nil {
 		t.Fatalf("prepare failed: %v", err)
 	}
 
-	err := localRuntime.Start(context.Background(), nil, nil, VMConfig{
+	err := localRuntime.Start(runtimeartifactstest.UnlockedContext(), nil, nil, VMConfig{
 		Ports:      "db:28563",
 		CPUCount:   2,
 		MemoryMB:   4096,
@@ -263,11 +279,16 @@ func TestMacVMRuntimeStartRejectsMismatchedReportedPort(t *testing.T) {
 	localRuntime.installFactory = func(string) (localinstall.LocalInstall, error) {
 		return install, nil
 	}
-	if err := localRuntime.Prepare(context.Background(), nil, nil, PrepareOptions{}); err != nil {
+	if err := localRuntime.Prepare(
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		nil,
+		PrepareOptions{},
+	); err != nil {
 		t.Fatalf("prepare failed: %v", err)
 	}
 
-	err := localRuntime.Start(context.Background(), nil, nil, VMConfig{
+	err := localRuntime.Start(runtimeartifactstest.UnlockedContext(), nil, nil, VMConfig{
 		Ports:      "db:28563",
 		CPUCount:   2,
 		MemoryMB:   4096,
@@ -300,12 +321,12 @@ func TestMacVMRuntimeStartClassifiesBindDiagnostic(t *testing.T) {
 		),
 	)
 	if err := localRuntime.Prepare(
-		context.Background(), nil, nil, PrepareOptions{},
+		runtimeartifactstest.UnlockedContext(), nil, nil, PrepareOptions{},
 	); err != nil {
 		t.Fatalf("prepare failed: %v", err)
 	}
 
-	err := localRuntime.Start(context.Background(), nil, nil, VMConfig{
+	err := localRuntime.Start(runtimeartifactstest.UnlockedContext(), nil, nil, VMConfig{
 		Ports:      "db:28563",
 		CPUCount:   2,
 		MemoryMB:   4096,
@@ -350,12 +371,12 @@ func TestMacVMRuntimeStartKeepsUnrelatedAndPartialFailuresGeneric(t *testing.T) 
 				),
 			)
 			if err := localRuntime.Prepare(
-				context.Background(), nil, nil, PrepareOptions{},
+				runtimeartifactstest.UnlockedContext(), nil, nil, PrepareOptions{},
 			); err != nil {
 				t.Fatalf("prepare failed: %v", err)
 			}
 
-			err := localRuntime.Start(context.Background(), nil, nil, VMConfig{
+			err := localRuntime.Start(runtimeartifactstest.UnlockedContext(), nil, nil, VMConfig{
 				Ports:      "db:28563",
 				CPUCount:   2,
 				MemoryMB:   4096,
@@ -391,13 +412,13 @@ func TestMacVMRuntimeStartCleanupFailureIsNotRecoverable(t *testing.T) {
 		),
 	)
 	if err := localRuntime.Prepare(
-		context.Background(), nil, nil, PrepareOptions{},
+		runtimeartifactstest.UnlockedContext(), nil, nil, PrepareOptions{},
 	); err != nil {
 		t.Fatalf("prepare failed: %v", err)
 	}
 
 	// When
-	err := localRuntime.Start(context.Background(), nil, nil, VMConfig{
+	err := localRuntime.Start(runtimeartifactstest.UnlockedContext(), nil, nil, VMConfig{
 		Ports:      "db:28563",
 		CPUCount:   2,
 		MemoryMB:   4096,
@@ -445,7 +466,11 @@ printf 'host-stderr' >&2
 
 	// When
 	if err := localRuntime.OpenHostShell(
-		context.Background(), nil, strings.NewReader("host-input\n"), &stdout, &stderr,
+		runtimeartifactstest.UnlockedContext(),
+		nil,
+		strings.NewReader("host-input\n"),
+		&stdout,
+		&stderr,
 	); err != nil {
 		t.Fatalf("host shell failed: %v", err)
 	}
@@ -498,7 +523,7 @@ for arg do printf '%%s\n' "$arg" >> %q; done
 
 	// When
 	err := localRuntime.OpenHostShell(
-		context.Background(), []string{"sh", "-c", "printf '%s' hello world"},
+		runtimeartifactstest.UnlockedContext(), []string{"sh", "-c", "printf '%s' hello world"},
 		strings.NewReader(""), io.Discard, io.Discard,
 	)
 	// Then
@@ -547,7 +572,10 @@ printf 'container-stderr' >&2
 
 	// When
 	if err := localRuntime.OpenContainerShell(
-		context.Background(), strings.NewReader("container-input\n"), &stdout, &stderr,
+		runtimeartifactstest.UnlockedContext(),
+		strings.NewReader("container-input\n"),
+		&stdout,
+		&stderr,
 	); err != nil {
 		t.Fatalf("container shell failed: %v", err)
 	}
@@ -609,7 +637,7 @@ func TestMacVMRuntimeOpenHostShellPreservesRunnerFailure(t *testing.T) {
 
 	// When
 	err := localRuntime.OpenHostShell(
-		context.Background(), nil, strings.NewReader(""), io.Discard, io.Discard,
+		runtimeartifactstest.UnlockedContext(), nil, strings.NewReader(""), io.Discard, io.Discard,
 	)
 
 	// Then

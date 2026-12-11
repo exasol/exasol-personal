@@ -101,11 +101,16 @@ Use --dry-run to preview a cleanup without removing files.
 
 var cacheUnlockCmd = &cobra.Command{
 	Use:   "unlock",
-	Short: "Clear a stale runtime artifact cache lock",
-	Long: `Clear a stale runtime artifact cache lock.
+	Short: "Clear a runtime artifact cache lock of an older launcher version",
+	Long: `Clear a runtime artifact cache lock of an older launcher version.
 
-Only use this command when you are certain that no launcher process is currently
-using the runtime artifact cache.
+The launcher's own cache locks end when the launcher exits. Older launcher versions
+lock the cache with a lock file in the cache directory, which stays behind when such
+a launcher crashes or is killed. This command removes that lock file and reports
+whether it removed one. It fails while a launcher of this version uses the cache.
+
+This command cannot detect whether an older launcher version is still running. Run
+it only when no older launcher version uses the cache.
 `,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -114,10 +119,19 @@ using the runtime artifact cache.
 		if err != nil {
 			return err
 		}
-		if err := artifactCache.Unlock(); err != nil {
+		removed, err := artifactCache.ClearOlderVersionLocks(cmd.Context())
+		if err != nil {
 			return err
 		}
-		addTerminalNotice("Runtime artifact cache lock cleared.")
+		if removed {
+			addTerminalNotice(
+				"Removed the runtime artifact cache lock of an older launcher version.",
+			)
+		} else {
+			addTerminalNotice(
+				"There was no runtime artifact cache lock of an older launcher version to remove.",
+			)
+		}
 
 		return nil
 	},
@@ -293,6 +307,10 @@ func registerCacheCommands() {
 	)
 	cacheCleanCmd.MarkFlagsMutuallyExclusive("invalid", "all", "partial-downloads")
 
+	requireNoDeploymentLock(cacheCmd)
+	requireNoDeploymentLock(cacheListCmd)
+	requireNoDeploymentLock(cacheCleanCmd)
+	requireNoDeploymentLock(cacheUnlockCmd)
 	cacheCmd.AddCommand(cacheListCmd)
 	cacheCmd.AddCommand(cacheCleanCmd)
 	cacheCmd.AddCommand(cacheUnlockCmd)

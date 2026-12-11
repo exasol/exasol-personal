@@ -16,15 +16,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/exasol/exasol-personal/internal/directorymutex"
+	"github.com/exasol/exasol-personal/internal/locking"
 )
 
 // Primitive groups and semantics:
-// - lock primitives (`withExclusiveLock`, `lockStatus`, `clearLock`) create the
-//   cache root before constructing directorymutex, serialize cache reads and
-//   mutations with exclusive locks, map contention to cache-specific errors,
-//   report lock state without acquiring the lock, and release locks with a
-//   cancellation-independent context.
+// - lock primitives (`withExclusiveLock`, `lockStatus`) use the locker attached
+//   to the context, create the cache root before locking it, serialize cache
+//   reads and mutations with exclusive locks, and report lock state without
+//   waiting.
 // - index primitives (`readIndex`, `readIndexRaw`, `writeIndex`) treat a
 //   missing index as an empty cache, reject unsupported schema versions,
 //   validate relative cache paths for normal operations, and write metadata
@@ -71,18 +70,6 @@ type integrityCheck struct {
 	Error  string
 }
 
-type cacheLockedError struct {
-	message string
-}
-
-func (e *cacheLockedError) Error() string {
-	return e.message
-}
-
-func (*cacheLockedError) Is(target error) bool {
-	return target == ErrCacheLocked
-}
-
 func (c *Cache) artifactsRoot() string {
 	return filepath.Join(c.root, artifactsDirName)
 }
@@ -91,19 +78,9 @@ func (c *Cache) downloadsRoot() string {
 	return filepath.Join(c.root, downloadsDirName)
 }
 
-func (c *Cache) clearLock() error {
-	if err := os.MkdirAll(c.root, dirPerm); err != nil {
-		return err
-	}
-	mutex, err := directorymutex.New(c.root)
-	if err != nil {
-		return err
-	}
+const unlockCacheCommand = "exasol cache unlock"
 
-	return mutex.ClearLock()
-}
-
-func (c *Cache) lockStatus() CacheLockStatus {
+func (c *Cache) lockStatus(ctx context.Context) CacheLockStatus {
 	status := CacheLockStatus{}
 	info, err := os.Stat(c.root)
 	if err != nil {
@@ -120,59 +97,42 @@ func (c *Cache) lockStatus() CacheLockStatus {
 		return status
 	}
 
-	mutex, err := directorymutex.New(c.root)
+	state, err := locking.FromContext(ctx).Inspect(c.root)
 	if err != nil {
 		status.Error = err.Error()
 		return status
 	}
-	lockStatus, err := mutex.Status()
-	if err != nil {
-		status.Error = err.Error()
-		return status
-	}
-
-	status.Locked = lockStatus.Locked
-	status.Mode = lockStatus.Mode
-	status.SharedCount = lockStatus.SharedCount
-	status.MarkerPath = lockStatus.MarkerPath
+	status.Locked = state.InUse || state.MarkerPath != ""
+	status.Holders = state.Holders
+	status.MarkerPath = state.MarkerPath
 
 	return status
 }
 
-//nolint:contextcheck // Lock release must outlive caller cancellation.
 func (c *Cache) withExclusiveLock(ctx context.Context, function func() error) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	if err := os.MkdirAll(c.root, dirPerm); err != nil {
-		return err
-	}
-	mutex, err := directorymutex.New(c.root)
-	if err != nil {
 		return err
 	}
 
 	waitCtx, cancel := context.WithTimeout(ctx, acquireTimeout)
 	defer cancel()
-
-	err = mutex.WithExclusive(waitCtx, nil, func(any) error { return function() })
+	handle, err := locking.FromContext(ctx).Lock(
+		waitCtx, c.root, locking.Exclusive, locking.UnlockCommand(unlockCacheCommand),
+	)
 	if err != nil {
-		return mapCacheLockError(err)
+		return cacheLockError(err)
 	}
+	err = function()
 
-	return nil
+	return errors.Join(err, handle.Release())
 }
 
-func mapCacheLockError(err error) error {
-	if errors.Is(err, context.Canceled) {
-		return err
-	}
-	if errors.Is(err, directorymutex.ErrAcquireTimeout) {
-		return &cacheLockedError{
-			message: "Runtime artifact cache is locked by another operation. " +
-				"Please wait. Run `exasol cache unlock` only if no launcher " +
-				"process is using the cache.",
-		}
+func cacheLockError(err error) error {
+	_, inUse := errors.AsType[*locking.InUseError](err)
+	_, olderVersion := errors.AsType[*locking.OlderVersionError](err)
+	_, noLockSupport := errors.AsType[*locking.NoLockSupportError](err)
+	if inUse || olderVersion || noLockSupport {
+		return fmt.Errorf("runtime artifact cache: %w", err)
 	}
 
 	return err

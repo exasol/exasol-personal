@@ -145,7 +145,7 @@ Deployment lifecycle integration lives in
 - Remove recorded state after successful destruction, retaining saved
   definitions for redeployment.
 
-Use the shared deployment operations and locking for enablement, saved state,
+Use the shared deployment operations for enablement, saved state,
 reconciliation, and per-sidecar errors. Backend tests should cover endpoint
 resolution, cleanup, and the unsupported path. Follow the
 [backend contract tests](../internal/deploy/sidecar_operations_test.go), then
@@ -157,8 +157,9 @@ container's applied-definition label and running state. The hash leaves out
 sensitive values, because inspection shows the label; an owner-only record of
 the sensitive values a container received recreates it when they change.
 Runtime-resolved connection values take effect on recreation. Treat
-`sidecars-state.json` as unresolved diagnostics and cleanup hints. Status takes
-the exclusive lock to clear failures after verifying the desired outcome. Verify
+`sidecars-state.json` as unresolved diagnostics and cleanup hints. Status
+commands hold the deployment exclusively, so they can clear failures after
+verifying the desired outcome. Verify
 applied-definition hashes for running sidecars, that the deployment serves
 exactly the declared endpoints, and absence of containers and opened endpoints
 for cleanup.

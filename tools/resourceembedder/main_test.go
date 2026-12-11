@@ -6,7 +6,6 @@ package main
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/exasol/exasol-personal/assets/resources"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/runtimeartifacts/runtimeartifactstest"
 )
 
 func newFixtureServer(t *testing.T, name string, data []byte) *httptest.Server {
@@ -88,8 +88,7 @@ func TestGeneratePlatform_WritesRealDataForDeclaredPlatform(t *testing.T) {
 	g := &generator{manager: manager, outputDir: outputDir, goos: "darwin", goarch: "arm64"}
 
 	// When
-	err := g.generatePlatform(context.Background(), spec)
-
+	err := g.generatePlatform(runtimeartifactstest.UnlockedContext(), spec)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -138,8 +137,7 @@ func TestGeneratePlatform_WritesPlaceholderForUndeclaredPlatform(t *testing.T) {
 	g := &generator{manager: manager, outputDir: outputDir, goos: "linux", goarch: "amd64"}
 
 	// When
-	err := g.generatePlatform(context.Background(), spec)
-
+	err := g.generatePlatform(runtimeartifactstest.UnlockedContext(), spec)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -158,7 +156,11 @@ func TestGeneratePlatform_WritesPlaceholderForUndeclaredPlatform(t *testing.T) {
 	if !strings.Contains(string(goSource), "embed-gen-test: no embedded data for linux/amd64") {
 		t.Fatalf("expected a comment explaining the skipped resource, got:\n%s", goSource)
 	}
-	if _, err := os.Stat(filepath.Join(outputDir, "embed_gen_test_linux_amd64.bin")); !os.IsNotExist(err) {
+	if _, err := os.Stat(
+		filepath.Join(outputDir, "embed_gen_test_linux_amd64.bin"),
+	); !os.IsNotExist(
+		err,
+	) {
 		t.Fatalf("expected no data file for an undeclared platform, got err=%v", err)
 	}
 }
@@ -183,11 +185,16 @@ func TestGeneratePlatform_SkipEmbedNeverFetchesEvenOnDeclaredPlatform(t *testing
 	cacheDir := t.TempDir()
 	outputDir := t.TempDir()
 	manager := runtimeartifacts.NewResourceManagerForPlatform(spec, cacheDir, "darwin", "arm64")
-	g := &generator{manager: manager, outputDir: outputDir, goos: "darwin", goarch: "arm64", skipEmbed: true}
+	g := &generator{
+		manager:   manager,
+		outputDir: outputDir,
+		goos:      "darwin",
+		goarch:    "arm64",
+		skipEmbed: true,
+	}
 
 	// When
-	err := g.generatePlatform(context.Background(), spec)
-
+	err := g.generatePlatform(runtimeartifactstest.UnlockedContext(), spec)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -222,11 +229,16 @@ func TestGeneratePlatform_SkipEmbedStillEmbedsWhenAlways(t *testing.T) {
 	cacheDir := t.TempDir()
 	outputDir := t.TempDir()
 	manager := runtimeartifacts.NewResourceManagerForPlatform(spec, cacheDir, "darwin", "arm64")
-	g := &generator{manager: manager, outputDir: outputDir, goos: "darwin", goarch: "arm64", skipEmbed: true}
+	g := &generator{
+		manager:   manager,
+		outputDir: outputDir,
+		goos:      "darwin",
+		goarch:    "arm64",
+		skipEmbed: true,
+	}
 
 	// When
-	err := g.generatePlatform(context.Background(), spec)
-
+	err := g.generatePlatform(runtimeartifactstest.UnlockedContext(), spec)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -266,8 +278,7 @@ func TestGeneratePlatform_DoesNotTouchOtherPlatformsFile(t *testing.T) {
 	g := &generator{manager: manager, outputDir: outputDir, goos: "darwin", goarch: "arm64"}
 
 	// When
-	err := g.generatePlatform(context.Background(), spec)
-
+	err := g.generatePlatform(runtimeartifactstest.UnlockedContext(), spec)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -299,7 +310,10 @@ func TestGeneratePlatform_CombinesMultipleResourcesIntoOneFile(t *testing.T) {
 		"embed-gen-second": {
 			Embed: runtimeartifacts.EmbedDefault,
 			Artifact: map[string]runtimeartifacts.ArtifactSpec{
-				"darwin/arm64": {URL: secondServer.URL + "/second.bin", Sha256: sha256Hex(secondContent)},
+				"darwin/arm64": {
+					URL:    secondServer.URL + "/second.bin",
+					Sha256: sha256Hex(secondContent),
+				},
 			},
 		},
 		"embed-gen-not-declared": {
@@ -315,8 +329,7 @@ func TestGeneratePlatform_CombinesMultipleResourcesIntoOneFile(t *testing.T) {
 	g := &generator{manager: manager, outputDir: outputDir, goos: "darwin", goarch: "arm64"}
 
 	// When
-	err := g.generatePlatform(context.Background(), spec)
-
+	err := g.generatePlatform(runtimeartifactstest.UnlockedContext(), spec)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -332,7 +345,11 @@ func TestGeneratePlatform_CombinesMultipleResourcesIntoOneFile(t *testing.T) {
 		}
 	}
 	if goFiles != 1 {
-		t.Fatalf("expected exactly one generated .go file for the platform, got %d (%v)", goFiles, entries)
+		t.Fatalf(
+			"expected exactly one generated .go file for the platform, got %d (%v)",
+			goFiles,
+			entries,
+		)
 	}
 	goSource, err := os.ReadFile(filepath.Join(outputDir, "resources_darwin_arm64.go"))
 	if err != nil {
@@ -340,19 +357,24 @@ func TestGeneratePlatform_CombinesMultipleResourcesIntoOneFile(t *testing.T) {
 	}
 	source := string(goSource)
 	wantFirst := fmt.Sprintf(
-		`runtimeartifacts.Register("embed-gen-first", embedGenFirstData, %q)`, sha256Hex(firstContent),
+		`runtimeartifacts.Register("embed-gen-first", embedGenFirstData, %q)`,
+		sha256Hex(firstContent),
 	)
 	if !strings.Contains(source, wantFirst) {
 		t.Fatalf("expected the first resource to be registered, got:\n%s", source)
 	}
 	wantSecond := fmt.Sprintf(
-		`runtimeartifacts.Register("embed-gen-second", embedGenSecondData, %q)`, sha256Hex(secondContent),
+		`runtimeartifacts.Register("embed-gen-second", embedGenSecondData, %q)`,
+		sha256Hex(secondContent),
 	)
 	if !strings.Contains(source, wantSecond) {
 		t.Fatalf("expected the second resource to be registered, got:\n%s", source)
 	}
 	if strings.Contains(source, "embed-gen-not-declared") == false {
-		t.Fatalf("expected the undeclared resource to at least be mentioned in a comment, got:\n%s", source)
+		t.Fatalf(
+			"expected the undeclared resource to at least be mentioned in a comment, got:\n%s",
+			source,
+		)
 	}
 	if strings.Contains(source, `runtimeartifacts.Register("embed-gen-not-declared"`) {
 		t.Fatalf("expected the undeclared resource to not be embedded, got:\n%s", source)
@@ -416,8 +438,7 @@ func TestGeneratePlatform_EmbedsRawArchiveWhenResourcePathIsDeclared(t *testing.
 	g := &generator{manager: manager, outputDir: outputDir, goos: "darwin", goarch: "arm64"}
 
 	// When
-	err := g.generatePlatform(context.Background(), spec)
-
+	err := g.generatePlatform(runtimeartifactstest.UnlockedContext(), spec)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -437,6 +458,7 @@ func TestGeneratePlatform_EmbedsRawArchiveWhenResourcePathIsDeclared(t *testing.
 		t.Errorf("expected the spec's resource_path to be left alone, got %q", got)
 	}
 }
+
 //nolint:paralleltest // changes the process's working directory.
 func TestResolveRelativeLocalArtifacts_GenerationIsIdenticalFromAnyWorkingDirectory(t *testing.T) {
 	// Given: a resource whose artifact is a relative bare local path.
@@ -476,9 +498,14 @@ func TestResolveRelativeLocalArtifacts_GenerationIsIdenticalFromAnyWorkingDirect
 
 		resolved := resolveRelativeLocalArtifacts(root, spec)
 		outputDir := t.TempDir()
-		manager := runtimeartifacts.NewResourceManagerForPlatform(resolved, t.TempDir(), "linux", "amd64")
+		manager := runtimeartifacts.NewResourceManagerForPlatform(
+			resolved,
+			t.TempDir(),
+			"linux",
+			"amd64",
+		)
 		g := &generator{manager: manager, outputDir: outputDir, goos: "linux", goarch: "amd64"}
-		if err := g.generatePlatform(context.Background(), resolved); err != nil {
+		if err := g.generatePlatform(runtimeartifactstest.UnlockedContext(), resolved); err != nil {
 			t.Fatalf("expected no error generating from %q, got %v", cwd, err)
 		}
 		data, err := os.ReadFile(filepath.Join(outputDir, "resources_linux_amd64.go"))
@@ -507,13 +534,21 @@ func TestGeneratePlatform_EmbedsADirectoryAsAnExtractableArchive(t *testing.T) {
 	// Given: an extract:true directory resource, matching how a built-in
 	// preset directory is declared in resources.yaml.
 	fixtureDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(fixtureDir, "main.tf"), []byte("main"), filePerm); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(fixtureDir, "main.tf"),
+		[]byte("main"),
+		filePerm,
+	); err != nil {
 		t.Fatalf("failed to write fixture file: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(fixtureDir, "files"), dirPerm); err != nil {
 		t.Fatalf("failed to create nested fixture directory: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(fixtureDir, "files", "config"), []byte("config"), filePerm); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(fixtureDir, "files", "config"),
+		[]byte("config"),
+		filePerm,
+	); err != nil {
 		t.Fatalf("failed to write nested fixture file: %v", err)
 	}
 	def := runtimeartifacts.ResourceDefinition{
@@ -529,7 +564,7 @@ func TestGeneratePlatform_EmbedsADirectoryAsAnExtractableArchive(t *testing.T) {
 	g := &generator{manager: manager, outputDir: outputDir, goos: "linux", goarch: "amd64"}
 
 	// When: the generator embeds the directory.
-	err := g.generatePlatform(context.Background(), spec)
+	err := g.generatePlatform(runtimeartifactstest.UnlockedContext(), spec)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -541,8 +576,13 @@ func TestGeneratePlatform_EmbedsADirectoryAsAnExtractableArchive(t *testing.T) {
 	// Then: registering those bytes and resolving through a fresh manager
 	// (as the real running binary would) reproduces the original directory.
 	runtimeartifacts.Register("dir-embed-test", data, sha256Hex(data))
-	runtimeManager := runtimeartifacts.NewResourceManagerForPlatform(spec, t.TempDir(), "linux", "amd64")
-	path, err := runtimeManager.Get(context.Background(), def, "dir-embed-test")
+	runtimeManager := runtimeartifacts.NewResourceManagerForPlatform(
+		spec,
+		t.TempDir(),
+		"linux",
+		"amd64",
+	)
+	path, err := runtimeManager.Get(runtimeartifactstest.UnlockedContext(), def, "dir-embed-test")
 	if err != nil {
 		t.Fatalf("expected the embedded archive to extract, got %v", err)
 	}
@@ -590,7 +630,11 @@ func TestResolveResourceEmbed_GlobEmbedsMatchesNestedBelowRoot(t *testing.T) {
 	g := &generator{manager: manager, outputDir: outputDir, goos: "linux", goarch: "amd64"}
 
 	// When
-	embed, err := g.resolveResourceEmbed(context.Background(), "nested-glob-test", def)
+	embed, err := g.resolveResourceEmbed(
+		runtimeartifactstest.UnlockedContext(),
+		"nested-glob-test",
+		def,
+	)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -608,8 +652,17 @@ func TestResolveResourceEmbed_GlobEmbedsMatchesNestedBelowRoot(t *testing.T) {
 		t.Fatalf("failed to read staged embed data: %v", err)
 	}
 	runtimeartifacts.Register("nested-glob-test", data, sha256Hex(data))
-	runtimeManager := runtimeartifacts.NewResourceManagerForPlatform(spec, t.TempDir(), "linux", "amd64")
-	path, err := runtimeManager.RequestMember(context.Background(), "nested-glob-test", "aws")
+	runtimeManager := runtimeartifacts.NewResourceManagerForPlatform(
+		spec,
+		t.TempDir(),
+		"linux",
+		"amd64",
+	)
+	path, err := runtimeManager.RequestMember(
+		runtimeartifactstest.UnlockedContext(),
+		"nested-glob-test",
+		"aws",
+	)
 	if err != nil {
 		t.Fatalf("expected the embedded archive to resolve member %q, got %v", "aws", err)
 	}
@@ -652,7 +705,11 @@ func TestResolveResourceEmbed_GlobArchivesSymlinksInsteadOfFailing(t *testing.T)
 	g := &generator{manager: manager, outputDir: outputDir, goos: "linux", goarch: "amd64"}
 
 	// When
-	embed, err := g.resolveResourceEmbed(context.Background(), "symlink-glob-test", def)
+	embed, err := g.resolveResourceEmbed(
+		runtimeartifactstest.UnlockedContext(),
+		"symlink-glob-test",
+		def,
+	)
 	// Then: generation succeeds instead of failing with "write too long".
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -665,8 +722,17 @@ func TestResolveResourceEmbed_GlobArchivesSymlinksInsteadOfFailing(t *testing.T)
 		t.Fatalf("failed to read staged embed data: %v", err)
 	}
 	runtimeartifacts.Register("symlink-glob-test", data, sha256Hex(data))
-	runtimeManager := runtimeartifacts.NewResourceManagerForPlatform(spec, t.TempDir(), "linux", "amd64")
-	path, err := runtimeManager.RequestMember(context.Background(), "symlink-glob-test", "aws")
+	runtimeManager := runtimeartifacts.NewResourceManagerForPlatform(
+		spec,
+		t.TempDir(),
+		"linux",
+		"amd64",
+	)
+	path, err := runtimeManager.RequestMember(
+		runtimeartifactstest.UnlockedContext(),
+		"symlink-glob-test",
+		"aws",
+	)
 	if err != nil {
 		t.Fatalf("expected the embedded archive to resolve member %q, got %v", "aws", err)
 	}
@@ -693,7 +759,11 @@ func TestResolveResourceEmbed_RealPresetDirectoriesGlobToDeclaredMembers(t *test
 	g := &generator{manager: manager, outputDir: t.TempDir(), goos: "linux", goarch: "amd64"}
 
 	// When
-	infra, err := g.resolveResourceEmbed(context.Background(), "infrastructure-presets", spec["infrastructure-presets"])
+	infra, err := g.resolveResourceEmbed(
+		runtimeartifactstest.UnlockedContext(),
+		"infrastructure-presets",
+		spec["infrastructure-presets"],
+	)
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -707,7 +777,11 @@ func TestResolveResourceEmbed_RealPresetDirectoriesGlobToDeclaredMembers(t *test
 		}
 	}
 
-	install, err := g.resolveResourceEmbed(context.Background(), "installation-presets", spec["installation-presets"])
+	install, err := g.resolveResourceEmbed(
+		runtimeartifactstest.UnlockedContext(),
+		"installation-presets",
+		spec["installation-presets"],
+	)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}

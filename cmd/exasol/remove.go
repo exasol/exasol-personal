@@ -5,6 +5,7 @@ package main
 
 import (
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -43,7 +44,7 @@ var removeCmd = &cobra.Command{
 			return nil
 		}
 
-		return deploy.RemoveLocalDeploymentDirectory(cmd.Context(), commonFlags.Deployment())
+		return deploy.RemoveLocalDeploymentDirectory(commonFlags.Deployment())
 	},
 }
 
@@ -60,5 +61,6 @@ func removeConfirmationPrompt(deploymentDir string) string {
 // nolint: gochecknoinits
 func init() {
 	registerDeploymentDirFlag(removeCmd, commonFlags)
+	requireDeploymentLock(removeCmd, locking.Exclusive)
 	rootCmd.AddCommand(removeCmd)
 }

@@ -3,7 +3,9 @@
 
 // Package runtimeartifactstest provides shared test helpers for building a
 // context.Context carrying a *runtimeartifacts.Manager, for tests in other
-// packages that exercise code reading the shared Manager from context.
+// packages that exercise code reading the shared Manager from context. The
+// context carries a locker that never locks, so tests do not create lock files
+// below the user's home directory.
 package runtimeartifactstest
 
 import (
@@ -12,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/exasol/exasol-personal/assets/resources"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
 )
 
@@ -24,7 +27,17 @@ func NewManagerContext(t *testing.T, spec runtimeartifacts.ResourceSpec) context
 		spec, t.TempDir(), runtime.GOOS, runtime.GOARCH,
 	)
 
-	return runtimeartifacts.NewContext(context.Background(), manager)
+	return runtimeartifacts.NewContext(UnlockedContext(), manager)
+}
+
+// UnlockedContext returns a context carrying a locker that never locks.
+func UnlockedContext() context.Context {
+	return WithoutLocks(context.Background())
+}
+
+// WithoutLocks returns a copy of ctx carrying a locker that never locks.
+func WithoutLocks(ctx context.Context) context.Context {
+	return locking.NewContext(ctx, locking.NewDisabledLocker())
 }
 
 // NewContext returns a context carrying a Manager backed by the real embedded
@@ -40,5 +53,5 @@ func NewContext(t *testing.T) context.Context {
 		t.Fatalf("failed to parse resources.yaml: %v", err)
 	}
 
-	return runtimeartifacts.NewContext(context.Background(), manager)
+	return runtimeartifacts.NewContext(UnlockedContext(), manager)
 }
