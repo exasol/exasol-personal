@@ -249,16 +249,33 @@ termination, so no clean-up is needed.
 Launcher commands coordinate through lock files in a local folder. When the
 [launcher's folder](manage-deployments.md#launcher-files) is on a local filesystem, they use its
 `locks` folder. When it is on a network filesystem, such as a home directory on NFS, the launcher
-on Linux uses `/run/user/<uid>/exasol/launcher/locks` in your runtime directory instead. These locks
-coordinate the commands of one user on one machine, so use a deployment on a network filesystem
-from one user on one machine at a time. The runtime directory is removed when your last login
-session ends, so a command that keeps running after that, for example in `tmux` or under `nohup`,
-no longer holds its deployment.
+on Linux, including under WSL, uses `/run/user/<uid>/exasol/launcher/locks` in your runtime
+directory instead. These locks coordinate the commands of one user on one machine, so use a
+deployment on a network filesystem from one user on one machine at a time. The runtime directory is
+removed when your last login session ends, so a command that keeps running after that, for example
+in `tmux` or under `nohup`, no longer holds its deployment. The lock folder depends only on where
+the launcher's folder is, so a deployment on a local disk selected with `--deployment-dir` still
+needs one.
 
 Without a login session, as in a container, a command that needs a lock fails with an error saying
-that the launcher needs a local folder with file lock support. If no other launcher command uses
-the deployment or the runtime cache, run the command with the global `--no-lock` option or with
-`EXASOL_LAUNCHER_NO_LOCK` set to `1` or `true`; other values keep locking:
+that launcher locks need a local folder with file lock support. To keep locking, create a folder on
+a local disk that only you can write to, and set `EXASOL_LAUNCHER_LOCKS_DIR` to it in your shell
+profile. Avoid `/tmp` and `/var/tmp`, which the system cleans by age:
+
+```bash
+mkdir -m 700 /srv/exasol-locks
+export EXASOL_LAUNCHER_LOCKS_DIR=/srv/exasol-locks
+```
+
+While the variable is set, launcher commands keep their locks in that folder and log it. A command
+fails with an error naming the variable if the folder does not exist, is writable by other users,
+or is not on a local filesystem; the launcher does not create it. Set the variable in every shell
+that runs launcher commands, because commands started with and without it do not wait for each
+other.
+
+If you cannot keep locking, run one launcher command at a time with the global `--no-lock` option,
+or set `EXASOL_LAUNCHER_NO_LOCK` to `1` or `true` in your shell profile; other values keep
+locking:
 
 ```bash
 exasol status --no-lock
@@ -266,6 +283,9 @@ exasol status --no-lock
 
 Such a command prints a warning, and it neither waits for nor takes locks. Launcher commands that
 run at the same time as it can corrupt the deployment state.
+
+Docker and Podman have their own limits on a network home directory; see
+[Container engine](local-deployment.md#container-engine).
 
 ### Status is `operation_in_progress` but nothing is running
 

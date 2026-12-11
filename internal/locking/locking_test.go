@@ -593,9 +593,18 @@ func TestErrors_CarryCompleteMessages(t *testing.T) {
 		},
 		"no lock support": {
 			err: &NoLockSupportError{Path: "/d", Err: errors.New("/home is on nfs")},
-			want: "Cannot lock /d because the launcher needs a local folder with file lock " +
-				"support and found none: /home is on nfs. If no other launcher command uses /d, " +
-				"run the command with --no-lock to skip locking.",
+			want: "Cannot lock /d because launcher locks need a local folder with file lock " +
+				"support: /home is on nfs.\n" +
+				"To keep locking, set EXASOL_LAUNCHER_LOCKS_DIR to a folder on a local disk. " +
+				"To run without locks, run one launcher command at a time with --no-lock, " +
+				"or set EXASOL_LAUNCHER_NO_LOCK=1. See " +
+				"https://exasol.github.io/exasol-personal/latest/troubleshooting/" +
+				"#deployments-on-a-network-filesystem",
+		},
+		"unusable locks folder setting": {
+			err: &LocksDirError{Path: "/locks", Reason: "does not exist"},
+			want: "EXASOL_LAUNCHER_LOCKS_DIR is set to /locks, which does not exist. " +
+				"Set it to an existing folder on a local disk, or unset it.",
 		},
 		"missing directory": {
 			err:  &MissingDirectoryError{Path: "/d"},

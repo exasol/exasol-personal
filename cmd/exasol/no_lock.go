@@ -4,7 +4,9 @@
 package main
 
 import (
+	"context"
 	"io"
+	"log/slog"
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/locking"
@@ -98,6 +100,17 @@ type ignoredFlagValue struct{}
 func (ignoredFlagValue) String() string   { return "" }
 func (ignoredFlagValue) Set(string) error { return nil }
 func (ignoredFlagValue) Type() string     { return "value" }
+
+// logLocksDirSetting reports the locks folder that the user set, unless
+// locking is disabled and no lock uses it.
+func logLocksDirSetting(ctx context.Context, lookupEnv func(string) (string, bool)) {
+	dir, ok := lookupEnv(locking.LocksDirEnvVar)
+	if !ok || dir == "" || locking.FromContext(ctx) == locking.NewDisabledLocker() {
+		return
+	}
+	slog.Info(locking.LocksDirEnvVar+" is set, so launcher locks use the folder it names",
+		"path", dir)
+}
 
 func envDisablesLocking(value string) bool {
 	value = strings.TrimSpace(value)

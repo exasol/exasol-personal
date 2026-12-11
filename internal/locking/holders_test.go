@@ -99,6 +99,7 @@ func TestLock_PrunesRecordsOfEndedHolders(t *testing.T) {
 // known local file system.
 func helperSystem(root string) *system {
 	sys := osSystem()
+	sys.locksDirSetting = ""
 	sys.locksRoot = func() (string, error) { return root, nil }
 	sys.filesystemOf = func(path string) (filesystem, error) {
 		if _, err := os.Stat(path); err != nil {
