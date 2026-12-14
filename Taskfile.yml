@@ -218,7 +218,7 @@ tasks:
         go test -tags=containers_image_openpgp -json ./... | jq -r 'select(.Action=="run") | .Test'
 
   tests-launcher:
-    desc: 'Run cloud-free launcher tests. COVERAGE=true collects Go coverage from the exasol binary.'
+    desc: 'Run cloud-free launcher and test framework tests. COVERAGE=true collects Go coverage from the exasol binary.'
     deps: [tests-setup]
     dir: '{{.TESTS_DIR}}'
     vars:
@@ -228,7 +228,7 @@ tasks:
       GOCOVERDIR: '{{if eq .COVERAGE "true"}}{{.GOCOVERDIR_PATH}}{{end}}'
     cmds:
       - '{{if eq .COVERAGE "true"}}rm -rf {{.GOCOVERDIR_PATH}} && mkdir -p {{.GOCOVERDIR_PATH}}{{end}}'
-      - uv run --locked --no-build pytest -vv --exasol-path={{.BUILD_DIR}}{{.SEP}}{{.BINARY_NAME}} {{.TESTS_DIR}}{{.SEP}}tests{{.SEP}}launcher
+      - uv run --locked --no-build pytest -vv --exasol-path={{.BUILD_DIR}}{{.SEP}}{{.BINARY_NAME}} {{.TESTS_DIR}}{{.SEP}}tests{{.SEP}}launcher {{.TESTS_DIR}}{{.SEP}}tests{{.SEP}}framework
       - '{{if eq .COVERAGE "true"}}go tool covdata textfmt -i={{.GOCOVERDIR_PATH}} -o={{.ROOT_PATH}}{{.SEP}}coverage-launcher.out{{end}}'
 
   tests-deployment:
