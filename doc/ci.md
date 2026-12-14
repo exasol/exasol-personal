@@ -175,12 +175,7 @@ Workflow input:
   - The Windows row runs most of the local suite. Two pseudo-terminal cases remain POSIX-only, and the VM sizing cases remain macOS-only, so Windows covers 22 of the 27 selected tests.
 - After pushing a branch, dispatch local rows with `task github:trigger-deployment-tests SUITE=local OS=ubuntu-latest`, which runs both Linux engines (or `OS=windows-latest`, `OS=macos-latest`), then verify deployment, tests, cleanup, and the final commit status.
 - The plan and pytest job summaries identify selected and omitted boundaries, providers, platforms, and specialized suites. STACKIT is reported as omitted until its deployment path works correctly.
-- Credential bootstrap:
-  - AWS via OIDC role assumption
-  - Azure via OIDC (`azure/login`)
-  - Exoscale via `EXOSCALE_API_KEY` / `EXOSCALE_API_SECRET` secrets
-  - IONOS via the `IONOS_TOKEN` secret
-  - Azure identifiers are sourced from GitHub secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
+- For credentials, cloud account setup, and upkeep, see [Cloud deployment-test environments](#cloud-deployment-test-environments).
 
 **Warning:** Cloud rows create real infrastructure and incur costs; local rows create a real database deployment on the selected runner.
 
@@ -197,37 +192,77 @@ Workflow input:
 
 On Windows, a failing run also uploads Podman machine state, container inspection and logs, listening ports, and the test deployment directory as a diagnostics artifact.
 
-## AWS Identity Provider and IAM Role for Deployment Tests
+## Cloud deployment-test environments
 
-Deployment tests authenticate to the "exa-aws-dev-platform" AWS account using GitHub Actions’ OpenID Connect (OIDC). This avoids long‑lived AWS secrets and issues short‑lived credentials per workflow run.
+Repository owners set up each cloud integration using its guide:
 
-What’s set up in AWS:
-- An IAM OIDC identity provider `token.actions.githubusercontent.com` for GitHub with provider URL `https://token.actions.githubusercontent.com` and audience `sts.amazonaws.com`.
-- An IAM role `PlatformGithubWorkflows` trusted by that OIDC provider. The role’s trust policy limits which repositories/branches/environments can assume it using conditions on `token.actions.githubusercontent.com:sub` and `token.actions.githubusercontent.com:aud`.
+| Provider | Setup and maintenance | CI authentication |
+| --- | --- | --- |
+| AWS | [AWS guide](ci-clouds/aws.md) | GitHub OIDC and an IAM role |
+| Azure | [Azure guide](ci-clouds/azure.md) | GitHub OIDC and a Microsoft Entra application |
+| Exoscale | [Exoscale guide](ci-clouds/exoscale.md) | API key and secret |
+| IONOS Cloud | [IONOS guide](ci-clouds/ionos.md) | User API token |
+| STACKIT | [STACKIT guide](ci-clouds/stackit.md) | Service account key; CI integration pending |
 
-Where it’s used in CI:
-- The workflow `tests-deployment.yml` configures AWS via a shared action that consumes two repository variables:
-	- `AWS_CI_ROLE_PLATFORM` — ARN of the IAM role to assume in the platform account
-	- `AWS_REGION` — target region for deployments
-- The job permissions include `id-token: write` to allow OIDC token issuance.
+### Shared GitHub setup
 
-Maintenance tips:
-- Prefer least privilege: attach only the permissions required for deployment tests to the IAM role.
-- Scope trust policies narrowly to this repository/branch/environment using the `sub` claim; adjust as the workflow structure evolves.
-- When rotating roles or changing account setup, update the `AWS_CI_ROLE_PLATFORM` variable with the new role ARN; for region changes, update `AWS_REGION` and add the outgoing region to the cleanup workflow's matrix.
-- Audit and monitor with AWS CloudTrail; review trust and permission policies regularly.
+1. Choose a cloud account, subscription, contract, or project intended for disposable tests,
+   with billing and sufficient quotas. Record its identifier, the CI identity, an accountable
+   team, and a backup administrator in the team's access inventory; keep credential values out
+   of repository documentation.
+2. Configure the `deployment-tests` environment under repository **Settings → Environments**,
+   including the reviewers and ref restrictions required by
+   [repository security policy](repository_security_spec.md#3-protected-environments).
+3. Keep cloud CI secrets only in the `deployment-tests` environment, where deployment tests and
+   cleanup need them. Add each provider's secrets under **Settings → Environments → deployment-tests →
+   Environment secrets**. Add variables
+   under **Settings → Secrets and variables → Actions → Variables**, unless an environment
+   override is needed. The guides use the names consumed by the existing workflows.
+   Avoid duplicating these secrets at repository or organization scope. When diagnosing an old
+   integration, check all three scopes: GitHub can also resolve repository and accessible
+   organization secrets, but an environment secret with the same name takes precedence.
+4. Verify the setup using the provider guide. A successful cloud login is only the first check:
+   provisioning, database smoke tests, and resource deletion must also succeed.
 
-Authoritative references:
-- GitHub Docs — Configuring OIDC in AWS: https://docs.github.com/en/actions/deployment/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services
-- AWS IAM — Creating OIDC identity providers: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html
-- AWS IAM — Configuring a role for GitHub OIDC: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html#idp_oidc_Create_GitHub
-- Action — aws-actions/configure-aws-credentials: https://github.com/aws-actions/configure-aws-credentials
+The workflows supply `GITHUB_TOKEN` automatically. AWS and Azure use short-lived OIDC tokens;
+recreating their GitHub settings does not require issuing static cloud access keys or passwords.
+See [GitHub's environment-secret documentation](https://docs.github.com/en/actions/security-for-github-actions/security-guides/using-secrets-in-github-actions).
 
-## IONOS Cloud Contract for Deployment Tests
+A job must declare `environment: deployment-tests` to receive these environment secrets and its
+protection rules. Both cloud deployment tests and orphan cleanup already declare it. Other
+workflows do not gain access merely by referring to the same secret name; preserve this boundary
+when adding jobs or moving steps.
 
-Deployment tests and the nightly cleanup authenticate to IONOS Cloud with the `IONOS_TOKEN` repository secret, whose user needs the **Create Data Center**, **Reserve IP**, and **Create Internet Access** privileges described in the [IONOS Cloud guide](../user-docs/content/cloud/ionos.md). Each CI run creates its own data center and destroys it when the run ends, and the nightly cleanup removes any leftovers, including development deployments on the same contract that are older than a day.
+### Verification and maintenance
 
-The contract caps resources both in total and per server, and those limits are shared by CI and developers. They must allow at least two parallel CI deployments plus one development deployment at the default instance type, which is about 4 reserved IPs, 16 cores, 64 GB RAM, and 1000 GB SSD in total, and 32 GB RAM per server. The contract currently allows one reserved IP, so only one IONOS deployment can exist at a time: a CI run fails while a development deployment is running, and vice versa. Raise the limits before running IONOS rows in parallel or alongside development work. When a run fails with a quota or per-server limit error, check the limits under Resource Overview in the Data Center Designer and ask IONOS support to raise them.
+Dispatch [Deployment Tests](../.github/workflows/tests-deployment.yml) from `main`, choose `suite=smoke`,
+and select an OS containing the intended provider in the cloud plan. The OS selector is not a
+provider selector: inspect the plan summary for other cloud rows before approving a run.
+Confirm the selected provider's job passes authentication, provisioning, tests, and teardown;
+inspect the cloud console for leftovers after a failed or cancelled run.
+
+The [nightly cleanup workflow](../.github/workflows/cleanup-orphaned-deployments.yml) shares these
+credentials and environment protections. Its primary job authenticates to AWS before the other
+clouds, so an AWS login failure also prevents that job from reaching Azure, Exoscale, and IONOS.
+Required environment reviews also apply to scheduled cleanup: check for waiting jobs, not just
+failed jobs. Follow the [cleanup tool guide](../tools/cleanup/README.md) to discover and preview
+resources before manual deletion. Cleanup uses `--owner=*` and can remove matching older developer
+deployments in the same cloud scope; it is not restricted to resources created by GitHub runs.
+Its provider coverage and retention are described under
+[Orphaned Deployment Cleanup](#orphaned-deployment-cleanup-cleanup-orphaned-deploymentsyml).
+
+Use this baseline maintenance schedule, with an owner assigned in the access inventory:
+
+| When | Repository owner task |
+| --- | --- |
+| Weekly, and after failed or cancelled tests | Check recent cleanup results, waiting approvals, orphaned resources, costs, and remaining quotas. |
+| Monthly | Review credential expiry dates, cloud permissions and trust, GitHub secret scopes, environment reviewers, and backup administrator access. |
+| Before a credential expires or when policy requires rotation | Follow the provider's rotation procedure and verify deployment and cleanup with the replacement. |
+| After identity, account, repository, environment, or region changes | Update the affected GitHub settings and cloud trust, verify the integration, and check the previous cloud scope for leftovers. |
+| After suspected credential exposure | Revoke the credential at the cloud provider and replace it; deleting a GitHub secret alone does not revoke cloud access. |
+
+Provider guides cover additional upkeep. These are contributor operations; interactive launcher
+setup remains in the [user cloud documentation](../user-docs/content/cloud-deployment.md).
 
 ## Governance Controls
 
