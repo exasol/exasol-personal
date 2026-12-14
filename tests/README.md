@@ -59,9 +59,9 @@ The project uses multiple layers of testing to ensure quality at different level
   - Validate idempotency and state management
   - Check file creation and configuration handling
 
-Tests of the test infrastructure itself, such as the scheduling that live runs rely
-on, live in `tests/framework/` and run with the launcher tests. They verify the harness,
-not product behavior.
+Tests of the test infrastructure itself, such as deployment ownership, command logging,
+and the scheduling that live runs rely on, live in `tests/framework/` and run with the
+launcher tests. They verify the harness, not product behavior.
 
 ### 3. Python End-to-End Tests
 
