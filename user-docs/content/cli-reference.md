@@ -15,8 +15,8 @@ These options are accepted by `exasol` and by every subcommand, so they are list
 instead of being repeated below.
 
 ```text
-      --auto-approve       Approve confirmation prompts, which a run with no terminal also does automatically except for local runtime host preparation. Input validation and other safety checks still apply
-      --log-level string   Set log level: debug, info, warn, error
+      --auto-approve[=true|false]   Approve confirmation prompts, which a run with no terminal also does automatically except for local runtime host preparation. Input validation and other safety checks still apply
+      --log-level string            Set log level: debug, info, warn, error
 ```
 
 `-h`, `--help` prints the help for the command it follows.
@@ -114,7 +114,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
 ```
 
 #### `exasol config reset` { data-toc-label="config reset" }
@@ -126,7 +126,7 @@ Usage:
 	exasol config reset [option-name...] [flags]
 
 Flags:
-      --all                        Reset all options to defaults
+      --all[=true|false]           Reset all options to defaults
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
 ```
@@ -158,7 +158,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -v, --verbose                    Enable verbose output for deployment actions
+  -v, --verbose[=true|false]       Enable verbose output for deployment actions
 ```
 
 ### `exasol init` { data-toc-label="init" }
@@ -200,9 +200,9 @@ Usage:
 	exasol init <infra preset name-or-path> [install preset name-or-path] [flags]
 
 Flags:
-  -d, --deployment string           Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
-      --deployment-dir file-path    Override the deployment directory selected automatically
-      --no-launcher-version-check   Disable automatic version checking for new launcher releases
+  -d, --deployment string                        Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path                 Override the deployment directory selected automatically
+      --no-launcher-version-check[=true|false]   Disable automatic version checking for new launcher releases
 
 Examples:
   exasol init aws
@@ -216,55 +216,55 @@ Examples:
 
 ```text
 Infrastructure variable flags of preset `aws`:
-      --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
-      --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
-      --data-volume-size number   Size in GB for the database data volume (default: 100)
-      --db-password string        Optional database password. If empty, a random password is generated (default: "")
-      --instance-type string      EC2 instance type (default: "r6i.xlarge")
-      --os-volume-size number     Size in GB for the OS/root volume (default: 100)
-      --s3-archive-enabled        Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, SSM params, and VPC S3 endpoint. (default: true)
-      --volume-type string        EBS volume type for both OS and data volumes (default: "gp3")
+      --adminui-password string           Optional Admin UI password. If empty, a random password is generated (default: "")
+      --cluster-size number               Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
+      --data-volume-size number           Size in GB for the database data volume (default: 100)
+      --db-password string                Optional database password. If empty, a random password is generated (default: "")
+      --instance-type string              EC2 instance type (default: "r6i.xlarge")
+      --os-volume-size number             Size in GB for the OS/root volume (default: 100)
+      --s3-archive-enabled[=true|false]   Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, SSM params, and VPC S3 endpoint. (default: true)
+      --volume-type string                EBS volume type for both OS and data volumes (default: "gp3")
 
 Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
-      --no-db-version-check     Disable the daily database version check (C4). (default: false)
+      --exasol-version string              Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+      --no-db-version-check[=true|false]   Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol init azure` { data-toc-label="azure" }
 
 ```text
 Infrastructure variable flags of preset `azure`:
-      --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
-      --blob-archive-enabled      Enable remote archive/backup integration: creates Azure Blob Storage resources and registers a remote archive volume. (default: true)
-      --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
-      --data-volume-size number   Size in GB for the database data volume (default: 100)
-      --db-password string        Optional database password. If empty, a random password is generated (default: "")
-      --disk-sku string           Azure managed disk SKU for OS and data disks (default: "Premium_LRS")
-      --instance-type string      Azure virtual machine type (default: "Standard_E4s_v3")
-      --location string           Azure region for deployment (e.g., westeurope, eastus) (default: "")
-      --os-volume-size number     Size in GB for the OS disk (default: 100)
+      --adminui-password string             Optional Admin UI password. If empty, a random password is generated (default: "")
+      --blob-archive-enabled[=true|false]   Enable remote archive/backup integration: creates Azure Blob Storage resources and registers a remote archive volume. (default: true)
+      --cluster-size number                 Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
+      --data-volume-size number             Size in GB for the database data volume (default: 100)
+      --db-password string                  Optional database password. If empty, a random password is generated (default: "")
+      --disk-sku string                     Azure managed disk SKU for OS and data disks (default: "Premium_LRS")
+      --instance-type string                Azure virtual machine type (default: "Standard_E4s_v3")
+      --location string                     Azure region for deployment (e.g., westeurope, eastus) (default: "")
+      --os-volume-size number               Size in GB for the OS disk (default: 100)
 
 Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
-      --no-db-version-check     Disable the daily database version check (C4). (default: false)
+      --exasol-version string              Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+      --no-db-version-check[=true|false]   Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol init exoscale` { data-toc-label="exoscale" }
 
 ```text
 Infrastructure variable flags of preset `exoscale`:
-      --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
-      --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
-      --data-volume-size number   Size in GB for the database data volume (default: 100)
-      --db-password string        Optional database password. If empty, a random password is generated (default: "")
-      --instance-type string      Exoscale compute instance type (default: "standard.extra-large")
-      --os-volume-size number     Size in GB for the OS/root volume (default: 100)
-      --s3-archive-enabled        Enable remote archive/backup integration: creates SOS bucket, IAM API key, and registers the archive volume. (default: true)
-      --zone string               Exoscale zone to deploy into (e.g. ch-gva-2, de-fra-1, de-muc-1, at-vie-1, at-vie-2, bg-sof-1). Set via TF_VAR_zone environment variable. (default: "ch-gva-2")
+      --adminui-password string           Optional Admin UI password. If empty, a random password is generated (default: "")
+      --cluster-size number               Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
+      --data-volume-size number           Size in GB for the database data volume (default: 100)
+      --db-password string                Optional database password. If empty, a random password is generated (default: "")
+      --instance-type string              Exoscale compute instance type (default: "standard.extra-large")
+      --os-volume-size number             Size in GB for the OS/root volume (default: 100)
+      --s3-archive-enabled[=true|false]   Enable remote archive/backup integration: creates SOS bucket, IAM API key, and registers the archive volume. (default: true)
+      --zone string                       Exoscale zone to deploy into (e.g. ch-gva-2, de-fra-1, de-muc-1, at-vie-1, at-vie-2, bg-sof-1). Set via TF_VAR_zone environment variable. (default: "ch-gva-2")
 
 Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
-      --no-db-version-check     Disable the daily database version check (C4). (default: false)
+      --exasol-version string              Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+      --no-db-version-check[=true|false]   Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol init ionos` { data-toc-label="ionos" }
@@ -283,8 +283,8 @@ Infrastructure variable flags of preset `ionos`:
       --os-volume-size number     Size in GB for the OS/root volume (default: 100)
 
 Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
-      --no-db-version-check     Disable the daily database version check (C4). (default: false)
+      --exasol-version string              Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+      --no-db-version-check[=true|false]   Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol init local` { data-toc-label="local" }
@@ -307,12 +307,12 @@ Infrastructure variable flags of preset `stackit`:
       --os-volume-size number             Size in GB for the OS/root volume (default: 100)
       --project-id string                 UUID of the target project (default: "")
       --region string                     StackIT region to deploy into (e.g. eu01, eu02) (default: "eu01")
-      --s3-archive-enabled                Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, and S3 endpoint. (default: true)
+      --s3-archive-enabled[=true|false]   Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, and S3 endpoint. (default: true)
       --volume-performance-class string   Performance class for both OS and data volumes (default: "storage_premium_perf6")
 
 Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
-      --no-db-version-check     Disable the daily database version check (C4). (default: false)
+      --exasol-version string              Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+      --no-db-version-check[=true|false]   Disable the daily database version check (C4). (default: false)
 ```
 
 ### `exasol install` { data-toc-label="install" }
@@ -354,10 +354,10 @@ Usage:
 	exasol install <infra preset name-or-path> [install preset name-or-path] [flags]
 
 Flags:
-  -d, --deployment string           Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
-      --deployment-dir file-path    Override the deployment directory selected automatically
-      --no-launcher-version-check   Disable automatic version checking for new launcher releases
-  -v, --verbose                     Enable verbose output for deployment actions
+  -d, --deployment string                        Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path                 Override the deployment directory selected automatically
+      --no-launcher-version-check[=true|false]   Disable automatic version checking for new launcher releases
+  -v, --verbose[=true|false]                     Enable verbose output for deployment actions
 
 Examples:
   exasol install aws
@@ -370,55 +370,55 @@ Examples:
 
 ```text
 Infrastructure variable flags of preset `aws`:
-      --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
-      --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
-      --data-volume-size number   Size in GB for the database data volume (default: 100)
-      --db-password string        Optional database password. If empty, a random password is generated (default: "")
-      --instance-type string      EC2 instance type (default: "r6i.xlarge")
-      --os-volume-size number     Size in GB for the OS/root volume (default: 100)
-      --s3-archive-enabled        Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, SSM params, and VPC S3 endpoint. (default: true)
-      --volume-type string        EBS volume type for both OS and data volumes (default: "gp3")
+      --adminui-password string           Optional Admin UI password. If empty, a random password is generated (default: "")
+      --cluster-size number               Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
+      --data-volume-size number           Size in GB for the database data volume (default: 100)
+      --db-password string                Optional database password. If empty, a random password is generated (default: "")
+      --instance-type string              EC2 instance type (default: "r6i.xlarge")
+      --os-volume-size number             Size in GB for the OS/root volume (default: 100)
+      --s3-archive-enabled[=true|false]   Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, SSM params, and VPC S3 endpoint. (default: true)
+      --volume-type string                EBS volume type for both OS and data volumes (default: "gp3")
 
 Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
-      --no-db-version-check     Disable the daily database version check (C4). (default: false)
+      --exasol-version string              Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+      --no-db-version-check[=true|false]   Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol install azure` { data-toc-label="azure" }
 
 ```text
 Infrastructure variable flags of preset `azure`:
-      --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
-      --blob-archive-enabled      Enable remote archive/backup integration: creates Azure Blob Storage resources and registers a remote archive volume. (default: true)
-      --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
-      --data-volume-size number   Size in GB for the database data volume (default: 100)
-      --db-password string        Optional database password. If empty, a random password is generated (default: "")
-      --disk-sku string           Azure managed disk SKU for OS and data disks (default: "Premium_LRS")
-      --instance-type string      Azure virtual machine type (default: "Standard_E4s_v3")
-      --location string           Azure region for deployment (e.g., westeurope, eastus) (default: "")
-      --os-volume-size number     Size in GB for the OS disk (default: 100)
+      --adminui-password string             Optional Admin UI password. If empty, a random password is generated (default: "")
+      --blob-archive-enabled[=true|false]   Enable remote archive/backup integration: creates Azure Blob Storage resources and registers a remote archive volume. (default: true)
+      --cluster-size number                 Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
+      --data-volume-size number             Size in GB for the database data volume (default: 100)
+      --db-password string                  Optional database password. If empty, a random password is generated (default: "")
+      --disk-sku string                     Azure managed disk SKU for OS and data disks (default: "Premium_LRS")
+      --instance-type string                Azure virtual machine type (default: "Standard_E4s_v3")
+      --location string                     Azure region for deployment (e.g., westeurope, eastus) (default: "")
+      --os-volume-size number               Size in GB for the OS disk (default: 100)
 
 Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
-      --no-db-version-check     Disable the daily database version check (C4). (default: false)
+      --exasol-version string              Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+      --no-db-version-check[=true|false]   Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol install exoscale` { data-toc-label="exoscale" }
 
 ```text
 Infrastructure variable flags of preset `exoscale`:
-      --adminui-password string   Optional Admin UI password. If empty, a random password is generated (default: "")
-      --cluster-size number       Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
-      --data-volume-size number   Size in GB for the database data volume (default: 100)
-      --db-password string        Optional database password. If empty, a random password is generated (default: "")
-      --instance-type string      Exoscale compute instance type (default: "standard.extra-large")
-      --os-volume-size number     Size in GB for the OS/root volume (default: 100)
-      --s3-archive-enabled        Enable remote archive/backup integration: creates SOS bucket, IAM API key, and registers the archive volume. (default: true)
-      --zone string               Exoscale zone to deploy into (e.g. ch-gva-2, de-fra-1, de-muc-1, at-vie-1, at-vie-2, bg-sof-1). Set via TF_VAR_zone environment variable. (default: "ch-gva-2")
+      --adminui-password string           Optional Admin UI password. If empty, a random password is generated (default: "")
+      --cluster-size number               Number of nodes in the cluster (use 1 for single-node deployment) (default: 1)
+      --data-volume-size number           Size in GB for the database data volume (default: 100)
+      --db-password string                Optional database password. If empty, a random password is generated (default: "")
+      --instance-type string              Exoscale compute instance type (default: "standard.extra-large")
+      --os-volume-size number             Size in GB for the OS/root volume (default: 100)
+      --s3-archive-enabled[=true|false]   Enable remote archive/backup integration: creates SOS bucket, IAM API key, and registers the archive volume. (default: true)
+      --zone string                       Exoscale zone to deploy into (e.g. ch-gva-2, de-fra-1, de-muc-1, at-vie-1, at-vie-2, bg-sof-1). Set via TF_VAR_zone environment variable. (default: "ch-gva-2")
 
 Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
-      --no-db-version-check     Disable the daily database version check (C4). (default: false)
+      --exasol-version string              Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+      --no-db-version-check[=true|false]   Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol install ionos` { data-toc-label="ionos" }
@@ -437,8 +437,8 @@ Infrastructure variable flags of preset `ionos`:
       --os-volume-size number     Size in GB for the OS/root volume (default: 100)
 
 Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
-      --no-db-version-check     Disable the daily database version check (C4). (default: false)
+      --exasol-version string              Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+      --no-db-version-check[=true|false]   Disable the daily database version check (C4). (default: false)
 ```
 
 #### `exasol install local` { data-toc-label="local" }
@@ -461,12 +461,12 @@ Infrastructure variable flags of preset `stackit`:
       --os-volume-size number             Size in GB for the OS/root volume (default: 100)
       --project-id string                 UUID of the target project (default: "")
       --region string                     StackIT region to deploy into (e.g. eu01, eu02) (default: "eu01")
-      --s3-archive-enabled                Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, and S3 endpoint. (default: true)
+      --s3-archive-enabled[=true|false]   Enable remote archive/backup integration: creates S3 bucket, IAM user/access keys, and S3 endpoint. (default: true)
       --volume-performance-class string   Performance class for both OS and data volumes (default: "storage_premium_perf6")
 
 Installation variable flags of preset `ubuntu`:
-      --exasol-version string   Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
-      --no-db-version-check     Disable the daily database version check (C4). (default: false)
+      --exasol-version string              Exasol database version to install. Only change this if you are sure the release is compatible. (default: 2026.1.2)
+      --no-db-version-check[=true|false]   Disable the daily database version check (C4). (default: false)
 ```
 
 ## Lifecycle Commands
@@ -487,8 +487,8 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-      --remove                     Remove the local deployment directory after deployment resources are successfully destroyed
-  -v, --verbose                    Enable verbose output for deployment actions
+      --remove[=true|false]        Remove the local deployment directory after deployment resources are successfully destroyed
+  -v, --verbose[=true|false]       Enable verbose output for deployment actions
 ```
 
 ### `exasol remove` { data-toc-label="remove" }
@@ -527,8 +527,8 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
-  -v, --verbose                    Enable verbose output for deployment actions
+  -j, --json[=true|false]          Output in JSON format
+  -v, --verbose[=true|false]       Enable verbose output for deployment actions
       --wait-timeout-minutes int   Maximum minutes to wait for the database to become ready (default 30)
 ```
 
@@ -545,8 +545,8 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
-  -v, --verbose                    Enable verbose output for deployment actions
+  -j, --json[=true|false]          Output in JSON format
+  -v, --verbose[=true|false]       Enable verbose output for deployment actions
 ```
 
 ## Additional Commands
@@ -583,10 +583,10 @@ Usage:
 	exasol cache clean [flags]
 
 Flags:
-      --all          Remove all cached resources
-      --dry-run      Preview cleanup without removing files
-      --incomplete   Remove entries left behind by an interrupted operation
-      --invalid      Remove cached artifacts that fail integrity checks
+      --all[=true|false]          Remove all cached resources
+      --dry-run[=true|false]      Preview cleanup without removing files
+      --incomplete[=true|false]   Remove entries left behind by an interrupted operation
+      --invalid[=true|false]      Remove cached artifacts that fail integrity checks
 ```
 
 #### `exasol cache list` { data-toc-label="cache list" }
@@ -598,7 +598,7 @@ Usage:
 	exasol cache list [flags]
 
 Flags:
-  -j, --json   Output in JSON format
+  -j, --json[=true|false]   Output in JSON format
 ```
 
 #### `exasol cache unlock` { data-toc-label="cache unlock" }
@@ -657,7 +657,7 @@ Additional Commands:
     	exasol completion bash
 
     Flags:
-          --no-descriptions   disable completion descriptions
+          --no-descriptions[=true|false]   disable completion descriptions
     ```
 
 ??? note "`exasol completion fish`"
@@ -679,7 +679,7 @@ Additional Commands:
     	exasol completion fish [flags]
 
     Flags:
-          --no-descriptions   disable completion descriptions
+          --no-descriptions[=true|false]   disable completion descriptions
     ```
 
 ??? note "`exasol completion powershell`"
@@ -698,7 +698,7 @@ Additional Commands:
     	exasol completion powershell [flags]
 
     Flags:
-          --no-descriptions   disable completion descriptions
+          --no-descriptions[=true|false]   disable completion descriptions
     ```
 
 ??? note "`exasol completion zsh`"
@@ -732,7 +732,7 @@ Additional Commands:
     	exasol completion zsh [flags]
 
     Flags:
-          --no-descriptions   disable completion descriptions
+          --no-descriptions[=true|false]   disable completion descriptions
     ```
 
 ### `exasol connect` { data-toc-label="connect" }
@@ -751,17 +751,17 @@ Usage:
 	exasol connect [flags]
 
 Flags:
-  -c, --command string             Execute the given semicolon-separated SQL statement(s) and exit
-      --csv                        Output in CSV format
-  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
-      --deployment-dir file-path   Override the deployment directory selected automatically
-      --execute-on-semicolon       Execute SQL only after semicolon terminators are entered (default true)
-  -f, --file string                Execute the semicolon-separated SQL statements from the given file and exit
-  -k, --insecure                   Skip server certificate verification
-  -j, --json string[="pretty"]     Output in JSON format: pretty, compact (default "pretty")
-      --max-rows int               Maximum rows to display per query (0 = unlimited; default: 100 interactively, unlimited otherwise) (default -1)
-  -p, --password string            Database password
-  -u, --username string            Database username (default "sys")
+  -c, --command string                      Execute the given semicolon-separated SQL statement(s) and exit
+      --csv[=true|false]                    Output in CSV format
+  -d, --deployment string                   Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path            Override the deployment directory selected automatically
+      --execute-on-semicolon[=true|false]   Execute SQL only after semicolon terminators are entered (default true)
+  -f, --file string                         Execute the semicolon-separated SQL statements from the given file and exit
+  -k, --insecure[=true|false]               Skip server certificate verification
+  -j, --json string[="pretty"]              Output in JSON format: pretty, compact (default "pretty")
+      --max-rows int                        Maximum rows to display per query (0 = unlimited; default: 100 interactively, unlimited otherwise) (default -1)
+  -p, --password string                     Database password
+  -u, --username string                     Database username (default "sys")
 
 Examples:
   exasol connect
@@ -798,7 +798,7 @@ Usage:
 	exasol deployments list [flags]
 
 Flags:
-  -j, --json   Output in JSON format
+  -j, --json[=true|false]   Output in JSON format
 ```
 
 ### `exasol diag` { data-toc-label="diag" }
@@ -914,16 +914,16 @@ Usage:
 	exasol import <file> [flags]
 
 Flags:
-      --append                     Add the rows to the table if it exists, matching columns by position
-  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
-      --deployment-dir file-path   Override the deployment directory selected automatically
-  -k, --insecure                   Skip server certificate verification
-  -j, --json                       Output in JSON format
-  -p, --password string            Database password
-      --replace                    Replace the table if it exists
-  -t, --table string               Table to create, as <schema>.<table>
-      --upper-case-columns         Name columns in upper case, with _ for characters other than ASCII letters and digits
-  -u, --username string            Database username (default "sys")
+      --append[=true|false]               Add the rows to the table if it exists, matching columns by position
+  -d, --deployment string                 Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path          Override the deployment directory selected automatically
+  -k, --insecure[=true|false]             Skip server certificate verification
+  -j, --json[=true|false]                 Output in JSON format
+  -p, --password string                   Database password
+      --replace[=true|false]              Replace the table if it exists
+  -t, --table string                      Table to create, as <schema>.<table>
+      --upper-case-columns[=true|false]   Name columns in upper case, with _ for characters other than ASCII letters and digits
+  -u, --username string                   Database username (default "sys")
 
 Examples:
   exasol import sales.parquet --table DEMO.SALES
@@ -949,7 +949,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
 ```
 
 ### `exasol mcp` { data-toc-label="mcp" }
@@ -986,8 +986,8 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
-      --remove                     Also delete the saved definition
+  -j, --json[=true|false]          Output in JSON format
+      --remove[=true|false]        Also delete the saved definition
 ```
 
 #### `exasol mcp enable` { data-toc-label="mcp enable" }
@@ -1001,8 +1001,8 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
-      --no-wait                    Return without waiting for a starting sidecar to serve
+  -j, --json[=true|false]          Output in JSON format
+      --no-wait[=true|false]       Return without waiting for a starting sidecar to serve
       --ports string               Host ports to save, as comma-separated <port-name>:<host-port> entries, for example mcp:14896
 ```
 
@@ -1025,7 +1025,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
 ```
 
 #### `exasol mcp status` { data-toc-label="mcp status" }
@@ -1039,7 +1039,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
 ```
 
 ### `exasol presets` { data-toc-label="presets" }
@@ -1088,8 +1088,8 @@ Usage:
 	exasol presets list [flags]
 
 Flags:
-  -j, --json          Output in JSON format
-  -t, --type string   Filter by preset type: infrastructure, installation
+  -j, --json[=true|false]   Output in JSON format
+  -t, --type string         Filter by preset type: infrastructure, installation
 ```
 
 ### `exasol shell` { data-toc-label="shell" }
@@ -1182,7 +1182,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
 ```
 
 ##### `exasol sidecar config reset` { data-toc-label="sidecar config reset" }
@@ -1194,10 +1194,10 @@ Usage:
 	exasol sidecar config reset <name> (ports | --all) [flags]
 
 Flags:
-      --all                        Reset all options
+      --all[=true|false]           Reset all options
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
 ```
 
 ##### `exasol sidecar config set` { data-toc-label="sidecar config set" }
@@ -1211,7 +1211,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
       --ports string               Host ports to save, as comma-separated <port-name>:<host-port> entries, for example mcp:14896
 ```
 
@@ -1226,8 +1226,8 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
-      --remove                     Also delete the saved definition
+  -j, --json[=true|false]          Output in JSON format
+      --remove[=true|false]        Also delete the saved definition
 ```
 
 #### `exasol sidecar enable` { data-toc-label="sidecar enable" }
@@ -1241,8 +1241,8 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
-      --no-wait                    Return without waiting for a starting sidecar to serve
+  -j, --json[=true|false]          Output in JSON format
+      --no-wait[=true|false]       Return without waiting for a starting sidecar to serve
       --ports string               Host ports to save, as comma-separated <port-name>:<host-port> entries, for example mcp:14896
 ```
 
@@ -1257,7 +1257,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
 ```
 
 #### `exasol sidecar status` { data-toc-label="sidecar status" }
@@ -1271,7 +1271,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
 ```
 
 ### `exasol slc` { data-toc-label="slc" }
@@ -1318,11 +1318,11 @@ Flags:
       --alias string               Alias for the custom SLC (used in CREATE <alias> SCALAR SCRIPT)
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
       --language string            Language identifier provided by the custom SLC client (normalized to lowercase)
-      --no-restart                 Record the custom SLC without restarting; it activates on the next start
+      --no-restart[=true|false]    Record the custom SLC without restarting; it activates on the next start
       --source string              Container tarball to install: a local path or an HTTPS URL
-  -v, --verbose                    Enable verbose output for deployment actions
+  -v, --verbose[=true|false]       Enable verbose output for deployment actions
 ```
 
 ##### `exasol slc custom update` { data-toc-label="slc custom update" }
@@ -1337,11 +1337,11 @@ Flags:
       --alias string               Alias of the custom SLC to update
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
       --language string            Override the custom SLC language identifier (normalized to lowercase)
-      --no-restart                 Record the update without restarting; it applies on the next start
+      --no-restart[=true|false]    Record the update without restarting; it applies on the next start
       --source string              Container tarball to update to: a local path or an HTTPS URL
-  -v, --verbose                    Enable verbose output for deployment actions
+  -v, --verbose[=true|false]       Enable verbose output for deployment actions
 ```
 
 #### `exasol slc install` { data-toc-label="slc install" }
@@ -1363,9 +1363,9 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
-      --no-restart                 Record the SLC without restarting; it activates on the next start
-  -v, --verbose                    Enable verbose output for deployment actions
+  -j, --json[=true|false]          Output in JSON format
+      --no-restart[=true|false]    Record the SLC without restarting; it activates on the next start
+  -v, --verbose[=true|false]       Enable verbose output for deployment actions
 ```
 
 #### `exasol slc list` { data-toc-label="slc list" }
@@ -1379,7 +1379,7 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
 ```
 
 #### `exasol slc remove` { data-toc-label="slc remove" }
@@ -1395,9 +1395,9 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
-      --no-restart                 Record the removal without restarting; it applies on the next start
-  -v, --verbose                    Enable verbose output for deployment actions
+  -j, --json[=true|false]          Output in JSON format
+      --no-restart[=true|false]    Record the removal without restarting; it applies on the next start
+  -v, --verbose[=true|false]       Enable verbose output for deployment actions
 ```
 
 #### `exasol slc update` { data-toc-label="slc update" }
@@ -1419,9 +1419,9 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
-      --no-restart                 Record the update without restarting; it applies on the next start
-  -v, --verbose                    Enable verbose output for deployment actions
+  -j, --json[=true|false]          Output in JSON format
+      --no-restart[=true|false]    Record the update without restarting; it applies on the next start
+  -v, --verbose[=true|false]       Enable verbose output for deployment actions
 ```
 
 ### `exasol status` { data-toc-label="status" }
@@ -1449,9 +1449,9 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
-  -j, --json                       Output in JSON format
+  -j, --json[=true|false]          Output in JSON format
       --timeout int                Maximum number of seconds to wait for the complete status check (default 5)
-      --unsafe                     Try to read the deployment folder state even if it is locked. May fail.
+      --unsafe[=true|false]        Try to read the deployment folder state even if it is locked. May fail.
 ```
 
 ### `exasol version` { data-toc-label="version" }
@@ -1467,6 +1467,6 @@ Usage:
 	exasol version [flags]
 
 Flags:
-  -j, --json     Output in JSON format
-  -l, --latest   Get information about the latest available version
+  -j, --json[=true|false]     Output in JSON format
+  -l, --latest[=true|false]   Get information about the latest available version
 ```
