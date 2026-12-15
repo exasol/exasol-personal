@@ -384,9 +384,11 @@ func removeAllExcept(dir, keep string) error {
 // directories users stage files in are created as the launcher user before
 // Nano can create them as root.
 func prepareDockerDataDir(dataDir string) error {
+	//nolint:gosec // The UDF sandbox needs to traverse the data directory.
 	if err := os.MkdirAll(dataDir, dockerDataDirMode); err != nil {
 		return fmt.Errorf("failed to create Nano data directory %s: %w", dataDir, err)
 	}
+	//nolint:gosec // The UDF sandbox needs to traverse the data directory.
 	if err := os.Chmod(dataDir, dockerDataDirMode); err != nil {
 		return fmt.Errorf("failed to set permissions on Nano data directory %s: %w", dataDir, err)
 	}
@@ -406,6 +408,7 @@ func createUserStagingDir(dataDir, relativePath string) error {
 	path := dataDir
 	for component := range strings.SplitSeq(relativePath, string(filepath.Separator)) {
 		path = filepath.Join(path, component)
+		//nolint:gosec // The UDF sandbox needs to traverse the data directory.
 		err := os.Mkdir(path, dockerDataDirMode)
 		if errors.Is(err, os.ErrExist) {
 			continue
@@ -419,6 +422,7 @@ func createUserStagingDir(dataDir, relativePath string) error {
 		if err != nil {
 			return fmt.Errorf("failed to create staging directory %s: %w", path, err)
 		}
+		//nolint:gosec // The UDF sandbox needs to traverse the data directory.
 		if err := os.Chmod(path, dockerDataDirMode); err != nil {
 			return fmt.Errorf("failed to set permissions on staging directory %s: %w", path, err)
 		}

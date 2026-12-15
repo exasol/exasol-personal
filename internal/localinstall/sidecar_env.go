@@ -34,6 +34,7 @@ func prepareEnvDir(directory RuntimePath) error {
 	if err := os.MkdirAll(directory.HostPath, envDirMode); err != nil {
 		return fmt.Errorf("prepare environment directory: %w", err)
 	}
+	//nolint:gosec // Directories need traverse permission.
 	if err := os.Chmod(directory.HostPath, envDirMode); err != nil {
 		return fmt.Errorf("prepare environment directory: %w", err)
 	}

@@ -74,9 +74,11 @@ func (runtime *SidecarRuntime) writeVolumes(
 		}
 	}
 	for _, directory := range directories {
+		//nolint:gosec // Container users need to traverse the volume.
 		if err := os.MkdirAll(directory, volumeDirMode); err != nil {
 			return nil, fmt.Errorf("sidecar %s: prepare volumes: %w", name, err)
 		}
+		//nolint:gosec // Container users need to traverse the volume.
 		if err := os.Chmod(directory, volumeDirMode); err != nil {
 			return nil, fmt.Errorf("sidecar %s: prepare volumes: %w", name, err)
 		}

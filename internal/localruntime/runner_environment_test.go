@@ -194,6 +194,7 @@ shift
 exec "$@"
 `
 	const executableMode = 0o700
+	//nolint:gosec // The test fixture must be executable.
 	if err := os.WriteFile(runnerPath, []byte(script), executableMode); err != nil {
 		t.Fatalf("failed to write fake runner: %v", err)
 	}
