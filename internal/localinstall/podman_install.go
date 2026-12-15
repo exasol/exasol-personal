@@ -18,7 +18,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localports"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/sidecar"
 )
 
@@ -66,14 +66,14 @@ type NanoInstall struct {
 
 func NewPodmanInstall(
 	deployment config.DeploymentDir,
-	manager *runtimeartifacts.Manager,
+	resolver *resource.Resolver,
 	runtimeExec []string,
 	slcStagingDir string,
 	slcStatusPath string,
 ) *NanoInstall {
 	directEnvironment := NewDirectExecutionEnvironment(runtimeExec)
 	resolveImage := func(ctx context.Context) (RuntimePath, error) {
-		path, err := ResolveNanoImage(ctx, manager)
+		path, err := ResolveNanoImage(ctx, resolver)
 		if err != nil {
 			return RuntimePath{}, err
 		}
@@ -96,16 +96,16 @@ func NewPodmanInstall(
 // passing it back to NanoInstall.
 func ResolveNanoImage(
 	ctx context.Context,
-	manager *runtimeartifacts.Manager,
+	resolver *resource.Resolver,
 ) (string, error) {
 	if override := strings.TrimSpace(os.Getenv(nanoImageOverridePathEnv)); override != "" {
 		return override, nil
 	}
-	if manager == nil {
-		return "", errors.New("nano runtime artifact manager is required")
+	if resolver == nil {
+		return "", errors.New("nano resource resolver is required")
 	}
 
-	return manager.Request(ctx, exasolNanoImageResourceID)
+	return resolver.Resolve(ctx, exasolNanoImageResourceID)
 }
 
 // NewNanoInstall runs Nano through client, the deployment's container engine,
@@ -710,14 +710,14 @@ func (install *NanoInstall) inspectContainerStatus(
 
 func (install *NanoInstall) resolveImagePath(ctx context.Context) (RuntimePath, error) {
 	if install.resolveImage == nil {
-		return RuntimePath{}, errors.New("nano runtime artifact resolver is required")
+		return RuntimePath{}, errors.New("nano resource resolver is required")
 	}
 	path, err := install.resolveImage(ctx)
 	if err != nil {
 		return RuntimePath{}, err
 	}
 	if strings.TrimSpace(path.RuntimePath) == "" {
-		return RuntimePath{}, errors.New("nano runtime artifact path is required")
+		return RuntimePath{}, errors.New("nano resource path is required")
 	}
 
 	return path, nil

@@ -5,15 +5,14 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
-	"os"
+	"context"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/exasol/exasol-personal/internal/launcherpaths"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/spf13/cobra"
 )
 
@@ -45,7 +44,8 @@ func TestCacheCommandsDoNotUseDeploymentDirectoryConcerns(t *testing.T) {
 }
 
 //nolint:paralleltest // modifies process environment and global flag state.
-func TestCacheListCommandInitializesConfig(t *testing.T) {
+func TestCacheListCommandShowsEmptyCache(t *testing.T) {
+	// Given
 	home := t.TempDir()
 	cacheHome := t.TempDir()
 	setCacheCommandTestEnv(t, home, cacheHome)
@@ -56,40 +56,38 @@ func TestCacheListCommandInitializesConfig(t *testing.T) {
 	})
 
 	cmd := *cacheListCmd
+	cmd.SetContext(context.Background())
 	var buf bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.SetOut(&buf)
 	resetTerminalMessages()
 
+	// When
 	if err := cmd.RunE(&cmd, nil); err != nil {
 		t.Fatalf("expected cache list to succeed, got %v", err)
 	}
 	writeTerminalMessages(terminalConfig{stdout: &buf, stderr: &stderr, showCallsToAction: true})
+
+	// Then
 	if stderr.String() != "" {
 		t.Fatalf("expected no stderr output, got %q", stderr.String())
 	}
 
-	expectedConfig, err := launcherpaths.ResourceConfigFilePath()
-	if err != nil {
-		t.Fatalf("failed to resolve expected config path: %v", err)
-	}
-	if _, err := os.Stat(expectedConfig); err != nil {
-		t.Fatalf("expected cache config to be created, got %v", err)
-	}
 	expectedCacheRoot, err := launcherpaths.CacheRootPath()
 	if err != nil {
 		t.Fatalf("failed to resolve expected cache root: %v", err)
 	}
-	if !strings.Contains(buf.String(), "Runtime artifact cache: "+expectedCacheRoot) {
+	if !strings.Contains(buf.String(), "Cache root: "+expectedCacheRoot) {
 		t.Fatalf("expected cache root in output, got %q", buf.String())
 	}
-	if !strings.Contains(buf.String(), "No cached runtime artifacts.") {
+	if !strings.Contains(buf.String(), "No cached resources.") {
 		t.Fatalf("expected empty-cache message, got %q", buf.String())
 	}
 }
 
 //nolint:paralleltest // mutates shared terminal message queues and global env
 func TestCacheUnlockCommandReportsConfirmationOnStderr(t *testing.T) {
+	// Given
 	home := t.TempDir()
 	cacheHome := t.TempDir()
 	setCacheCommandTestEnv(t, home, cacheHome)
@@ -99,17 +97,19 @@ func TestCacheUnlockCommandReportsConfirmationOnStderr(t *testing.T) {
 	var stderr bytes.Buffer
 	resetTerminalMessages()
 
+	// When
 	if err := cmd.RunE(&cmd, nil); err != nil {
 		t.Fatalf("expected cache unlock to succeed, got %v", err)
 	}
 	writeTerminalMessages(terminalConfig{stdout: &stdout, stderr: &stderr, showCallsToAction: true})
 
+	// Then
 	// The unlock confirmation is an operational notice: it belongs on stderr and
 	// must not pollute stdout, which stays reserved for primary/JSON output.
-	if strings.Contains(stdout.String(), "Runtime artifact cache lock cleared.") {
+	if strings.Contains(stdout.String(), "Resource cache lock cleared.") {
 		t.Fatalf("confirmation must not appear on stdout, got %q", stdout.String())
 	}
-	if !strings.Contains(stderr.String(), "Runtime artifact cache lock cleared.") {
+	if !strings.Contains(stderr.String(), "Resource cache lock cleared.") {
 		t.Fatalf("expected confirmation on stderr, got %q", stderr.String())
 	}
 }
@@ -125,15 +125,21 @@ func TestCacheListCommandRegistersJSONFlag(t *testing.T) {
 func TestCacheCleanCommandRegistersCleanupFlags(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"invalid", "all", "partial-downloads", "dry-run"} {
-		if cacheCleanCmd.Flags().Lookup(name) == nil {
+	for _, name := range []string{"invalid", "all", "incomplete", "dry-run"} {
+		// When
+		flag := cacheCleanCmd.Flags().Lookup(name)
+
+		// Then
+		if flag == nil {
 			t.Fatalf("expected cache clean to register --%s", name)
 		}
 	}
-	for _, name := range []string{"invalid", "all", "partial-downloads"} {
+	for _, name := range []string{"invalid", "all", "incomplete"} {
+		// When
 		flag := cacheCleanCmd.Flags().Lookup(name)
 		annotations := flag.Annotations["cobra_annotation_mutually_exclusive"]
-		if len(annotations) != 1 || annotations[0] != "invalid all partial-downloads" {
+		// Then
+		if len(annotations) != 1 || annotations[0] != "invalid all incomplete" {
 			t.Fatalf(
 				"expected --%s mutually exclusive with cleanup selectors, got %+v",
 				name,
@@ -145,18 +151,21 @@ func TestCacheCleanCommandRegistersCleanupFlags(t *testing.T) {
 
 //nolint:paralleltest // modifies global clean option state.
 func TestCacheCleanRejectsMultipleCleanupSelectors(t *testing.T) {
+	// Given
 	oldOpts := cacheCleanOpts
 	cacheCleanOpts.Invalid = true
 	cacheCleanOpts.All = false
-	cacheCleanOpts.PartialDownloads = true
+	cacheCleanOpts.Incomplete = true
 	cacheCleanOpts.DryRun = true
 	t.Cleanup(func() {
 		cacheCleanOpts = oldOpts
 	})
 
+	// When
 	cmd := &cobra.Command{Use: "clean"}
 	err := cacheCleanCmd.RunE(cmd, nil)
 
+	// Then
 	if err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
 		t.Fatalf("expected mutually exclusive flag error, got %v", err)
 	}
@@ -180,46 +189,27 @@ func TestDiagCacheHelpDescribesReadOnlyBehavior(t *testing.T) {
 	}
 }
 
-func TestRenderCacheListJSON(t *testing.T) {
-	t.Parallel()
-
-	entries := []runtimeartifacts.CacheEntryInfo{cacheEntryInfoFixture()}
-	var buf bytes.Buffer
-
-	if err := renderCacheListJSON(&buf, entries); err != nil {
-		t.Fatalf("expected json render to succeed, got %v", err)
-	}
-
-	var decoded []runtimeartifacts.CacheEntryInfo
-	if err := json.Unmarshal(buf.Bytes(), &decoded); err != nil {
-		t.Fatalf("expected valid json, got %v: %s", err, buf.String())
-	}
-	if len(decoded) != 1 ||
-		decoded[0].ResourceID != "tofu" ||
-		decoded[0].ArtifactPath != "artifacts/tofu/download.tgz" ||
-		decoded[0].ResolvedPath != "artifacts/tofu" {
-		t.Fatalf("unexpected decoded entries: %+v", decoded)
-	}
-}
-
 func TestRenderCacheListTextIncludesLastUsedTimestamp(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	var buf bytes.Buffer
 
-	if err := renderCacheListText(&buf, "/cache", []runtimeartifacts.CacheEntryInfo{
+	// When
+	if err := renderCacheListText(&buf, "/cache", []resource.CacheEntryInfo{
 		cacheEntryInfoFixture(),
 	}); err != nil {
 		t.Fatalf("expected text render to succeed, got %v", err)
 	}
 
+	// Then
 	output := buf.String()
 	for _, expected := range []string{
-		"Runtime artifact cache: /cache",
-		"tofu linux/amd64",
+		"Cache root: /cache",
+		"tofu last_used=",
 		"last_used=2026-06-08T12:00:00Z",
 		"size=1.5 KB",
-		"path=artifacts/tofu",
+		"path=artifacts/identity",
 	} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("expected %q in output, got %q", expected, output)
@@ -230,9 +220,11 @@ func TestRenderCacheListTextIncludesLastUsedTimestamp(t *testing.T) {
 func TestRenderCacheCleanTextUsesDryRunAndInvalidWording(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	var buf bytes.Buffer
 
-	err := renderCacheCleanText(&buf, runtimeartifacts.CleanSummary{
+	// When
+	err := renderCacheCleanText(&buf, resource.CleanSummary{
 		Mode:           "invalid",
 		DryRun:         true,
 		RemovedEntries: 2,
@@ -243,9 +235,10 @@ func TestRenderCacheCleanTextUsesDryRunAndInvalidWording(t *testing.T) {
 		t.Fatalf("expected clean summary render to succeed, got %v", err)
 	}
 
+	// Then
 	output := buf.String()
 	for _, expected := range []string{
-		"Would remove 2 runtime artifact(s), 2 MB (mode: invalid).",
+		"Would remove 2 resource(s), 2 MB (mode: invalid).",
 		"Invalid artifacts: 2",
 	} {
 		if !strings.Contains(output, expected) {
@@ -257,22 +250,23 @@ func TestRenderCacheCleanTextUsesDryRunAndInvalidWording(t *testing.T) {
 func TestRenderCacheDiagnosticsTextIncludesCacheState(t *testing.T) {
 	t.Parallel()
 
+	// Given
 	var buf bytes.Buffer
-	report := runtimeartifacts.DiagnosticReport{
+	report := resource.DiagnosticReport{
 		CacheRoot:        "/cache",
-		ConfigPath:       "/config/runtime-artifacts.yaml",
+		ConfigPath:       "/config/resources.yaml",
 		ConfigExists:     true,
 		RetentionDays:    30,
 		IndexPath:        "/cache/index.json",
 		IndexExists:      true,
-		Lock:             runtimeartifacts.CacheLockStatus{Locked: true, Mode: "exclusive"},
+		Lock:             resource.CacheLockStatus{Locked: true, Mode: "exclusive"},
 		ArtifactCount:    1,
 		TotalBytes:       3 * 1024 * 1024 * 1024,
 		StaleCandidates:  1,
 		InvalidArtifacts: 1,
 		MissingFiles:     []string{"/cache/missing"},
 		UnexpectedPaths:  []string{"/cache/unexpected"},
-		Entries: []runtimeartifacts.DiagnosticEntry{
+		Entries: []resource.DiagnosticEntry{
 			{
 				CacheEntryInfo:  cacheEntryInfoFixture(),
 				Stale:           true,
@@ -281,21 +275,23 @@ func TestRenderCacheDiagnosticsTextIncludesCacheState(t *testing.T) {
 		},
 	}
 
+	// When
 	if err := renderCacheDiagnosticsText(&buf, report); err != nil {
 		t.Fatalf("expected diagnostics render to succeed, got %v", err)
 	}
 
+	// Then
 	output := buf.String()
 	for _, expected := range []string{
 		"Cache root: /cache",
-		"Config file: /config/runtime-artifacts.yaml",
+		"Config file: /config/resources.yaml",
 		"Index file: index.json",
 		"Config status: ok (retention_days=30)",
 		"Index status: ok",
 		"Lock status: locked (exclusive)",
 		"Total size: 3 GB",
 		"Invalid artifacts: 1",
-		"tofu linux/amd64 integrity=mismatch stale=true path=artifacts/tofu",
+		"tofu integrity=mismatch stale=true path=artifacts/identity",
 		"Missing: missing",
 		"Unexpected: unexpected",
 	} {
@@ -323,8 +319,8 @@ func TestFormatCachePathReturnsRelativePathsInsideCacheRoot(t *testing.T) {
 		{
 			name:      "outside root",
 			cacheRoot: "/cache",
-			pathValue: "/config/runtime-artifacts.yaml",
-			expected:  "/config/runtime-artifacts.yaml",
+			pathValue: "/config/resources.yaml",
+			expected:  "/config/resources.yaml",
 		},
 		{
 			name:      "already relative",
@@ -361,18 +357,16 @@ func TestFormatByteSizeUsesHumanFriendlyUnits(t *testing.T) {
 	}
 }
 
-func cacheEntryInfoFixture() runtimeartifacts.CacheEntryInfo {
-	return runtimeartifacts.CacheEntryInfo{
-		ID:           "identity",
-		ResourceID:   "tofu",
-		Platform:     "linux/amd64",
-		URL:          "https://example.com/tofu",
-		Sha256:       strings.Repeat("a", 64),
-		ArtifactPath: "artifacts/tofu/download.tgz",
-		ResolvedPath: "artifacts/tofu",
-		CreatedAt:    time.Date(2026, 6, 8, 11, 0, 0, 0, time.UTC),
-		LastUsedAt:   time.Date(2026, 6, 8, 12, 0, 0, 0, time.UTC),
-		SizeBytes:    1536,
+func cacheEntryInfoFixture() resource.CacheEntryInfo {
+	return resource.CacheEntryInfo{
+		ID:          "identity",
+		ResourceIDs: []string{"tofu"},
+		URL:         "https://example.com/tofu",
+		Identity:    "sha256:" + strings.Repeat("a", 64),
+		Path:        "artifacts/identity",
+		CreatedAt:   time.Date(2026, 6, 8, 11, 0, 0, 0, time.UTC),
+		LastUsedAt:  time.Date(2026, 6, 8, 12, 0, 0, 0, time.UTC),
+		SizeBytes:   1536,
 	}
 }
 

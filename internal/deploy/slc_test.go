@@ -10,7 +10,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/exasol/exasol-personal/assets/resources"
+	"github.com/exasol/exasol-personal/assets/resourcedata"
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/slc"
 )
@@ -158,7 +158,7 @@ func TestUpdateSLCFindsInstalledEntryAfterFlavorChange(t *testing.T) {
 	t.Parallel()
 
 	// Given: a stopped local deployment with the previous flavor of the current Python SLC.
-	catalog, err := slc.Load(resources.SLCCatalogYAML)
+	catalog, err := slc.Load(resourcedata.SLCCatalogYAML)
 	if err != nil {
 		t.Fatalf("load catalog: %v", err)
 	}

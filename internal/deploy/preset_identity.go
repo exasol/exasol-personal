@@ -7,18 +7,24 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	slashpath "path"
 	"path/filepath"
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/presets"
+	"github.com/exasol/exasol-personal/internal/resource"
 )
 
 // presetIdentityOf returns a stable selector for a preset reference, suitable
 // for persisting in launcher state and for equality comparisons.
 //
-// Format: "name:<embedded-preset-name>" or "path:<absolute-path>".
+// Format: "name:<embedded-preset-name>", "path:<absolute-path>[@ref][#subpath]",
+// or "uri:<url>[@ref][#subpath]".
 func presetIdentityOf(preset PresetRef) string {
+	if preset.Identity != "" {
+		return preset.Identity
+	}
 	if preset.IsPath() {
 		path := filepath.Clean(strings.TrimSpace(preset.Path))
 		if abs, err := filepath.Abs(path); err == nil {
@@ -31,10 +37,42 @@ func presetIdentityOf(preset PresetRef) string {
 	return "name:" + strings.TrimSpace(preset.Name)
 }
 
+// A local directory is used in place, so its resolved path is its location.
+func sourceIdentity(descriptor resource.Descriptor, resolvedPath string) string {
+	loc := descriptor.Locator
+	local := (resource.FileSource{}).Handles(loc)
+	if local && loc.Ref == "" && !descriptor.Extract {
+		return "path:" + resolvedPath
+	}
+
+	identity := "uri:" + loc.String()
+	if local {
+		location := resource.Locator{URL: canonicalLocalPath(loc.URL), Ref: loc.Ref}
+		identity = "path:" + location.String()
+	}
+	if descriptor.Subpath != "" {
+		identity += "#" + slashpath.Clean(descriptor.Subpath)
+	}
+
+	return identity
+}
+
+func canonicalLocalPath(location string) string {
+	localPath, err := filepath.Abs(strings.TrimPrefix(location, resource.FileURLScheme))
+	if err != nil {
+		return location
+	}
+	if resolved, err := filepath.EvalSymlinks(localPath); err == nil {
+		return resolved
+	}
+
+	return localPath
+}
+
 // presetIdentityDisplay strips the kind prefix from a stored identity for
 // human-readable error messages.
 func presetIdentityDisplay(identity string) string {
-	for _, prefix := range []string{"name:", "path:"} {
+	for _, prefix := range []string{"name:", "path:", "uri:"} {
 		if rest, ok := strings.CutPrefix(identity, prefix); ok {
 			return rest
 		}

@@ -213,6 +213,23 @@ func TestRunStartupMigration_DeletesLegacyCache(t *testing.T) {
 }
 
 //nolint:paralleltest // home-directory environment is process-global.
+func TestRunStartupMigration_DeletesACacheOfAnEarlierVersion(t *testing.T) {
+	// Given
+	setTestHome(t, t.TempDir())
+	cacheRoot, err := launcherpaths.CacheRootPath()
+	require.NoError(t, err)
+	seedFile(t, filepath.Join(cacheRoot, "index.json"), `{"version": 1}`)
+	seedFile(t, filepath.Join(cacheRoot, "artifacts", "nano.tar"), "image")
+
+	// When
+	out := runStartupMigrationForTest(t)
+
+	// Then
+	require.NoDirExists(t, filepath.Join(cacheRoot, "artifacts"))
+	require.Contains(t, out, "Deleted resource cache of an earlier version at "+cacheRoot)
+}
+
+//nolint:paralleltest // home-directory environment is process-global.
 func TestRunStartupMigration_RemovesEmptiedLegacyDirectories(t *testing.T) {
 	// Given
 	setTestHome(t, t.TempDir())

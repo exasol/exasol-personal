@@ -11,11 +11,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/exasol/exasol-personal/assets/resources"
+	"github.com/exasol/exasol-personal/assets/resourcedata/embedded"
 	"github.com/exasol/exasol-personal/internal/approval"
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/deploy"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/util"
 	"github.com/lmittmann/tint"
 	"github.com/spf13/cobra"
@@ -197,19 +197,23 @@ func addHelpFlag(cmd *cobra.Command) {
 }
 
 func Execute() error {
+	// Preset resolution before Cobra parses the arguments runs again afterwards,
+	// once logging honors the selected level and format.
+	slog.SetDefault(slog.New(slog.DiscardHandler))
 	resetTerminalMessages()
 	postSuccessVersionCheckCommand = nil
 	registerLogLevelFlag(rootCmd, commonFlags)
 	registerAutoApproveFlag(rootCmd, rootOpts)
 
-	// One resource manager for the whole process, attached to the root
-	// context so every command reaches it via cmd.Context() instead of each
-	// building (and caching against) its own.
-	manager, err := runtimeartifacts.NewResourceManagerWithSpec(resources.ResourcesYAML)
+	// Sharing one resolver keeps command caches coherent.
+	resolver, err := resource.New(resource.Options{
+		Spec:  embedded.ResolvedSpec(),
+		Blobs: embedded.Blobs(),
+	})
 	if err != nil {
 		return err
 	}
-	ctx := runtimeartifacts.NewContext(context.Background(), manager)
+	ctx := resource.NewContext(context.Background(), resolver)
 
 	// Flag pre-registration below reads an existing deployment's manifest, so
 	// migration has to finish first or the first run after upgrading resolves

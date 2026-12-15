@@ -138,7 +138,8 @@ install: []
 
 	// When
 	_ = runDeployBackend(
-		context.Background(), state, deployment, backend, io.Discard, DeployOptions{},
+		context.Background(), context.Background(), state, deployment, backend, io.Discard,
+		DeployOptions{},
 	)
 
 	// Then

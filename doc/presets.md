@@ -324,10 +324,11 @@ The launcher classifies a preset argument as external when it begins with a URI 
 | `http://host/repo.git` | Git repository |
 | `git://host/repo.git` | Git repository |
 | `git@host:path.git` | Git repository via SSH |
+| `git+https://host/repo`, `git+http://host/repo`, `git+ssh://user@host/repo`, `git+file:///path` | Git repository, with or without a `.git` suffix |
 | `https://host/archive.tar.gz` | Remote archive |
 | `http://host/archive.tar.gz` | Remote archive |
 
-Arguments that do not start with a URI scheme (no `://` or `git@`) are matched against embedded preset names first, then treated as filesystem paths.
+An argument without a URI scheme is a built-in preset name. A local directory is written as a path, such as `./my-preset` or `/home/user/my-preset`, so a bare name never refers to a directory.
 
 ### Git repositories
 
@@ -341,9 +342,9 @@ exasol install git@github.com:org/infra-preset.git@main
 
 **Ref resolution** — Before cloning, the launcher lists the remote references to resolve the ref to a commit hash. The commit hash is used as the cache identity: clones at the same commit are reused; a new commit triggers a fresh shallow clone.
 
-**SSH authentication** — `git@` URLs authenticate via the SSH agent (`SSH_AUTH_SOCK`). If the SSH agent is not available, the launcher returns an error; key files are not used as a fallback.
+**SSH authentication**: `git@` and `git+ssh://` URLs authenticate via the SSH agent (`SSH_AUTH_SOCK`). If the SSH agent is not available, the launcher returns an error; key files are not used as a fallback.
 
-**`@ref` syntax** — Refs can be branch names, tag names, or full commit SHAs, appended after the last `@`. For SCP-style `git@` URLs the ref follows the repository path (e.g. `git@github.com:org/repo.git@main`). The `@ref` suffix is only valid on git source URLs; using it on a plain archive URL returns an error.
+**`@ref` syntax**: Refs can be branch names, tag names, or full commit SHAs, appended after the last `@`. For SCP-style `git@` URLs the ref follows the repository path (e.g. `git@github.com:org/repo.git@main`). A ref is only meaningful on a git source; an `@` in any other URI stays part of the location, so `https://example.com/preset.tar.gz@v1` is fetched under that exact name.
 
 ### Selecting a preset from a subdirectory
 
@@ -370,7 +371,7 @@ The fragment is supported on:
 - Local archives (`file://`) ending in `.tar.gz`, `.tgz`, or `.zip`.
 - Local directories (`file://`). Pointing the URI at the subdirectory directly is usually clearer, but the fragment is accepted for symmetry.
 
-When a URI includes both `@ref` and `#subpath`, the ref must come first: `repo.git@v1#subpath`. Path traversal segments (`..`) in the subpath are rejected. Different subpaths on the same repository or archive are cached as distinct entries.
+When a URI includes both `@ref` and `#subpath`, the ref must come first: `repo.git@v1#subpath`. Path traversal segments (`..`) in the subpath are rejected. Subpaths are a view on the source rather than separate sources, so every subpath of one repository or archive shares a single cached copy.
 
 Quote URLs on the command line so the shell does not treat `#` as the start of a comment:
 
@@ -387,7 +388,7 @@ exasol install https://example.com/preset-v1.0.tar.gz
 exasol install https://example.com/preset.zip
 ```
 
-Because no checksum is supplied at the CLI level, the archive is re-downloaded on every run. The launcher logs a message explaining the re-fetch. To avoid repeated downloads, host the archive at a stable URL and consider pinning via a checksummed preset definition.
+No checksum is supplied at the CLI level, so the archive is cached as described in [Caching behavior](#caching-behavior): a server that sends a strong `ETag` lets the launcher reuse the cached copy until the entity tag changes.
 
 Supported archive formats: `.tar.gz`, `.tgz`, `.zip`.
 
@@ -397,20 +398,68 @@ Use `file://` to reference a local directory or archive with an explicit URI rat
 
 ```bash
 exasol install file:///home/user/my-preset-dir     # directory, used directly
-exasol install file:///home/user/preset.tar.gz     # archive, re-extracted every run
+exasol install file:///home/user/preset.tar.gz     # archive, re-extracted when it changes
 ```
 
 A `file://` URI pointing to a regular file that is not a supported archive format returns an error.
 
 ### Caching behavior
 
+Every source states what identifies its content before any transfer, and the cache reuses an entry while that identity is unchanged. Extraction and subpath selection are views on one cached copy, not identities of their own.
+
 | Source kind | Cache identity | Re-fetch policy |
 |---|---|---|
 | Git repository | Commit hash | Cached per commit; re-cloned on new commit |
+| Container image | Registry digest | Cached per digest |
 | Checksummed archive (static spec) | SHA-256 checksum | Cached; re-fetched only if checksum changes |
-| No-checksum archive (CLI) | N/A | Always re-fetched |
+| No-checksum archive with a strong `ETag` | Location and entity tag | Cached; re-fetched when the entity tag changes |
+| No-checksum archive without one | N/A | Always re-fetched |
 | `file://` directory | N/A | Always used directly (no copy) |
-| `file://` archive | N/A | Always re-extracted |
+| `file://` archive | Path, size, and modification time | Re-extracted when the file changes |
+
+### Preset-owned resources
+
+A preset can ship a `resources.yaml` beside its manifest to declare resources of
+its own, using the same format the launcher uses for its own resources:
+
+```yaml
+tofu:
+  extract: true
+  artifact:
+    linux/amd64:
+      url: https://example.com/tofu-linux-amd64.tar.gz
+      sha256: <checksum of that archive>
+      subpath: tofu
+exasol-nano-image:
+  artifact:
+    any:
+      url: ./images/nano.tar
+```
+
+The launcher resolves the resources it needs by name, so a declaration takes
+effect when its name matches one of them. Templates and scripts cannot refer to
+a declared resource by name. The launcher declares its resources in
+`assets/resourcedata/resources.yaml`, and each preset phase resolves these:
+
+| Phase | Launcher resources |
+|---|---|
+| Infrastructure | `tofu`, `exasol-nano-image`, `exasol-local-runner` |
+| Installation | None |
+
+What applies to these declarations:
+
+- An infrastructure preset's declarations apply to every command on its
+  deployment, an installation preset's to its install steps. One preset never
+  sees another's resources.
+- A relative local `url` resolves against the preset's own directory.
+- A `ref` selects a revision of a git repository, including a local one such as
+  `url: ./repo` with `ref: v1`. A container image names its tag or digest in
+  its reference instead.
+- `sha256` is optional. A local path, a git repository, and a container image
+  take none.
+- `embed` and `glob` are build-time directives and are ignored with a warning.
+- A `resources.yaml` that is not valid is ignored with a warning that names
+  the problem.
 
 ### Preset manifest verification
 
@@ -423,11 +472,12 @@ If the manifest is missing, the launcher reports an error before attempting any 
 
 ### Troubleshooting
 
-| Error | Cause | Fix |
+| Error or warning | Cause | Fix |
 |---|---|---|
 | `ref "X" not found` | Branch or tag does not exist in the remote | Check the ref name |
 | `no SSH credentials available for ... (SSH agent not running)` | SSH agent is not running | Start the SSH agent (`eval $(ssh-agent)` and `ssh-add`) |
 | `does not contain the expected ... manifest` | The resolved directory lacks the manifest file | Confirm the repository or archive root contains `infrastructure.yaml` / `installation.yaml` |
 | `resource path must be a directory or a supported archive file` | `file://` URI points to a plain file | Use a directory or `.tar.gz` / `.tgz` / `.zip` archive |
-| `@ref syntax ... is only valid on git source URLs` | `@suffix` appended to a non-git URL | Remove the `@ref` or use a `.git` URL |
-| `resource_path ... must stay within cache entry` | Fragment (or `resource_path`) contains `..` | Remove traversal segments; subpaths must stay inside the resolved source |
+| `resource "X" artifact "Y" must not define sha256 for a local source` | A `resources.yaml` entry declares a checksum for a local path | Remove the `sha256`; a local file is identified by its own state |
+| `field ... not found in type` | A `resources.yaml` entry uses a field the launcher does not define | Check the field name against the schema above |
+| `subpath ... must stay within cache entry` | Fragment (or `subpath`) contains `..` | Remove traversal segments; subpaths must stay inside the resolved source |

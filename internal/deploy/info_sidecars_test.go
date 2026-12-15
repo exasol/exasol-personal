@@ -15,7 +15,7 @@ func initLocalDeploymentForInfoTest(t *testing.T) config.DeploymentDir {
 	t.Helper()
 	deployment := config.NewDeploymentDir(t.TempDir())
 	require.NoError(t, InitDeployment(
-		testManagerContext(t),
+		testResolverContext(t),
 		deployment,
 		InitOptions{
 			InfrastructurePreset: PresetRef{Name: "local"},
@@ -65,7 +65,7 @@ sidecars:
         - containerPort: 9090
 `)
 	// When
-	report, err := GetDeploymentInfoReport(testManagerContext(t), deployment)
+	report, err := GetDeploymentInfoReport(testResolverContext(t), deployment)
 	// Then
 	require.NoError(t, err)
 	require.Equal(t, []SidecarSummary{
@@ -84,7 +84,7 @@ func TestInfoReportsNoSavedSidecarsAsEmpty(t *testing.T) {
 	// Given
 	deployment := initLocalDeploymentForInfoTest(t)
 	// When
-	report, err := GetDeploymentInfoReport(testManagerContext(t), deployment)
+	report, err := GetDeploymentInfoReport(testResolverContext(t), deployment)
 	// Then
 	require.NoError(t, err)
 	require.NotNil(t, report.Sidecars)
@@ -97,7 +97,7 @@ func TestInfoOmitsSidecarsForDeploymentsWithoutSidecarSupport(t *testing.T) {
 	deployment := config.NewDeploymentDir(t.TempDir())
 	initDeploymentForInfoTest(t, deployment)
 	// When
-	report, err := GetDeploymentInfoReport(testManagerContext(t), deployment)
+	report, err := GetDeploymentInfoReport(testResolverContext(t), deployment)
 	// Then
 	require.NoError(t, err)
 	require.Nil(t, report.Sidecars)

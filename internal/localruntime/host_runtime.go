@@ -19,7 +19,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 	"github.com/exasol/exasol-personal/internal/sidecar"
 )
 
@@ -100,7 +100,7 @@ func (linuxHostEnvironmentPreparer) NewExecutionEnvironment(
 type HostRuntime struct {
 	deployment  config.DeploymentDir
 	paths       runtimePaths
-	manager     *runtimeartifacts.Manager
+	resolver    *resource.Resolver
 	preparer    hostRuntimeEnvironmentPreparer
 	endpoint    *RuntimeEndpoint
 	runtimeExec []string
@@ -108,15 +108,14 @@ type HostRuntime struct {
 	engine      localinstall.ContainerEngine
 }
 
-// NewHostLinuxRuntime creates a Linux host runtime. The manager may be nil for operations
-// that never invoke the runner, such as destroying an unprepared deployment.
+// NewHostLinuxRuntime: a nil resolver is valid until an operation invokes the runner.
 func NewHostLinuxRuntime(
 	deployment config.DeploymentDir,
-	manager *runtimeartifacts.Manager,
+	resolver *resource.Resolver,
 	containerEngine localinstall.ContainerEngine,
 ) *HostRuntime {
 	return newHostRuntime(
-		deployment, manager,
+		deployment, resolver,
 		hostPreparerForEngine(HostPlatformLinux, containerEngine, linuxHostEnvironmentPreparer{}),
 		containerEngine,
 	)
@@ -138,14 +137,14 @@ func hostPreparerForEngine(
 
 func newHostRuntime(
 	deployment config.DeploymentDir,
-	manager *runtimeartifacts.Manager,
+	resolver *resource.Resolver,
 	preparer hostRuntimeEnvironmentPreparer,
 	containerEngine localinstall.ContainerEngine,
 ) *HostRuntime {
 	return &HostRuntime{
 		deployment: deployment,
 		paths:      newRuntimePaths(deployment),
-		manager:    manager,
+		resolver:   resolver,
 		preparer:   preparer,
 		engine:     containerEngine,
 	}
@@ -601,7 +600,7 @@ func (*HostRuntime) OpenedPorts(context.Context) ([]sidecar.PublishedPort, error
 
 func (runtime *HostRuntime) install() (*localinstall.NanoInstall, error) {
 	resolveImage := func(ctx context.Context) (localinstall.RuntimePath, error) {
-		path, err := localinstall.ResolveNanoImage(ctx, runtime.manager)
+		path, err := localinstall.ResolveNanoImage(ctx, runtime.resolver)
 		if err != nil {
 			return localinstall.RuntimePath{}, err
 		}

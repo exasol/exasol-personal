@@ -13,8 +13,19 @@ import "strings"
 type PresetRef struct {
 	Name string
 	Path string
+	// Identity is the canonical form of the location Path was resolved from,
+	// which stays the same when the content at that location changes.
+	Identity string
 }
 
 func (p PresetRef) IsPath() bool {
 	return strings.TrimSpace(p.Path) != ""
+}
+
+func (p PresetRef) Label() string {
+	if p.IsPath() {
+		return p.Path
+	}
+
+	return p.Name
 }

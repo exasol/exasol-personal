@@ -9,7 +9,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/presets"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
+	"github.com/exasol/exasol-personal/internal/resource"
 )
 
 // backendDescriptor declares one infrastructure backend. Everything in it is
@@ -25,7 +25,7 @@ type backendDescriptor struct {
 		ctx context.Context,
 		deployment config.DeploymentDir,
 		manifest *presets.InfrastructureManifest,
-		manager *runtimeartifacts.Manager,
+		resolver *resource.Resolver,
 	) (deploymentBackend, error)
 
 	presetConfigVariables func(

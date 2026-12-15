@@ -16,7 +16,7 @@ it:
 exasol diag cache
 ```
 
-List the downloaded runtime artifacts with `exasol cache list`. See the
+List the cached resources with `exasol cache list`. See the
 [CLI reference](cli-reference.md#exasol-cache) for the complete cache command surface.
 
 ## Clean a failed download
@@ -28,11 +28,11 @@ exasol cache clean --invalid --dry-run
 exasol cache clean --invalid
 ```
 
-For a download that was interrupted before completion, use:
+For entries left behind by an interrupted operation, use:
 
 ```bash
-exasol cache clean --partial-downloads --dry-run
-exasol cache clean --partial-downloads
+exasol cache clean --incomplete --dry-run
+exasol cache clean --incomplete
 ```
 
 The launcher downloads a removed artifact again when it is next required. Do not clear cache locks

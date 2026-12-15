@@ -12,7 +12,6 @@ import (
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
 	"github.com/exasol/exasol-personal/internal/localruntime"
-	"github.com/exasol/exasol-personal/internal/runtimeartifacts"
 )
 
 // LocalDiagnostics is a read-only snapshot of the local deployment preset's
@@ -37,9 +36,7 @@ func DiagnoseLocal(
 ) (*LocalDiagnostics, error) {
 	var diagnostics *LocalDiagnostics
 	err := withDeploymentSharedLock(ctx, deployment, func(deployment config.DeploymentDir) error {
-		manager := runtimeartifacts.FromContext(ctx)
-
-		selectedRuntime, err := newLocalRuntime(ctx, deployment, manager)
+		selectedRuntime, err := newLocalRuntime(ctx, deployment)
 		if err != nil {
 			return err
 		}

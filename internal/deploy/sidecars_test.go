@@ -448,7 +448,7 @@ func TestSidecarDisableAbsentNamePreservesOtherDefinitions(t *testing.T) {
 	))
 	materializeTestSidecar(t, deployment, sidecarTestCatalog(t))
 	// When
-	result, err := DisableSidecar(testManagerContext(t), deployment, "absent")
+	result, err := DisableSidecar(testResolverContext(t), deployment, "absent")
 	// Then
 	require.NoError(t, err)
 	require.True(t, result.NothingToRemove)
@@ -471,7 +471,7 @@ func TestSidecarStatusReportsEveryEnabledSidecar(t *testing.T) {
 	))
 	materializeTestSidecar(t, deployment, sidecarTestCatalog(t))
 	// When
-	results, err := GetAllSidecarStatus(testManagerContext(t), deployment)
+	results, err := GetAllSidecarStatus(testResolverContext(t), deployment)
 	// Then
 	require.NoError(t, err)
 	if len(results) != 1 || results[0].Name != "example" || !results[0].Enabled {
@@ -490,7 +490,7 @@ func TestSidecarStatusReportsNothingWhenNoneAreEnabled(t *testing.T) {
 		deployment.InfrastructureManifestPath(), []byte("backend: local\n"), 0o600,
 	))
 	// When
-	results, err := GetAllSidecarStatus(testManagerContext(t), deployment)
+	results, err := GetAllSidecarStatus(testResolverContext(t), deployment)
 	// Then
 	require.NoError(t, err)
 	if len(results) != 0 {
