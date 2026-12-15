@@ -12,45 +12,60 @@ env:
 
 jobs:
   cleanup:
-    name: cleanup (${{ matrix.awsRegion }})
+    name: cleanup (${{ matrix.target }})
     runs-on: ubuntu-latest
     environment:
       name: deployment-tests
     permissions:
-      id-token: write # AWS OIDC auth
+      id-token: write # AWS and Azure OIDC auth
       contents: read
     strategy:
-      # One region per job: a failing region must not hold back the others, and
-      # a deployment matching two regions at once is rejected by the tool (AWS
-      # reports global resources such as IAM roles in us-east-1 regardless).
+      # One provider target per job: a failing target must not hold back the
+      # others, and a deployment matching two AWS regions at once is rejected
+      # by the tool (AWS reports global resources such as IAM roles in
+      # us-east-1 regardless).
       fail-fast: false
       matrix:
-        # Previously used regions are swept too, since orphans outlive a region
-        # switch, but on a longer threshold. Add the outgoing region as a row
-        # whenever AWS_REGION changes.
+        # Previously used AWS regions are swept too, since orphans outlive a
+        # region switch, but on a longer threshold. Add the outgoing region as
+        # a row whenever AWS_REGION changes.
         include:
-          - providers: aws,azure,exoscale,ionos
+          - target: aws ${{ vars.AWS_REGION }}
+            provider: aws
             awsRegion: ${{ vars.AWS_REGION }}
             maxAgeHours: 24
-          - providers: aws
+          - target: aws eu-west-1
+            provider: aws
             awsRegion: eu-west-1
             maxAgeHours: 72
-          - providers: aws
+          - target: aws eu-central-1
+            provider: aws
             awsRegion: eu-central-1
             maxAgeHours: 72
-          - providers: aws
+          - target: aws us-east-1
+            provider: aws
             awsRegion: us-east-1
             maxAgeHours: 72
+          - target: azure
+            provider: azure
+            maxAgeHours: 24
+          - target: exoscale
+            provider: exoscale
+            maxAgeHours: 24
+          - target: ionos
+            provider: ionos
+            maxAgeHours: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-aws
+        if: ${{ matrix.provider == 'aws' }}
         with:
           aws-ci-role: ${{ vars.AWS_CI_ROLE_PLATFORM }}
           aws-region: ${{ matrix.awsRegion }}
 
       - name: Setup Azure credentials
-        if: ${{ contains(matrix.providers, 'azure') }}
+        if: ${{ matrix.provider == 'azure' }}
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -58,7 +73,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Setup Exoscale credentials
-        if: ${{ contains(matrix.providers, 'exoscale') }}
+        if: ${{ matrix.provider == 'exoscale' }}
         shell: bash
         env:
           SECRET_EXOSCALE_API_KEY: ${{ secrets.EXOSCALE_API_KEY }}
@@ -68,7 +83,7 @@ jobs:
           echo "EXOSCALE_API_SECRET=${SECRET_EXOSCALE_API_SECRET}" >> "$GITHUB_ENV"
 
       - name: Setup IONOS credentials
-        if: ${{ contains(matrix.providers, 'ionos') }}
+        if: ${{ matrix.provider == 'ionos' }}
         shell: bash
         env:
           SECRET_IONOS_TOKEN: ${{ secrets.IONOS_TOKEN }}
@@ -91,14 +106,13 @@ jobs:
         shell: bash
         env:
           AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          PROVIDERS: ${{ matrix.providers }}
+          PROVIDER: ${{ matrix.provider }}
           CLEANUP_AWS_REGION: ${{ matrix.awsRegion }}
           MAX_AGE_HOURS: ${{ matrix.maxAgeHours }}
         run: |
-          ./bin/exasol-cleanup run --all \
-            --provider="${PROVIDERS}" \
-            --aws-region="${CLEANUP_AWS_REGION}" \
-            --older-than="${MAX_AGE_HOURS}h" \
-            --owner=* \
-            --azure-subscription-id="${AZURE_SUBSCRIPTION_ID}" \
-            --execute
+          args=(--provider="${PROVIDER}" --older-than="${MAX_AGE_HOURS}h" "--owner=*")
+          case "${PROVIDER}" in
+            aws) args+=(--aws-region="${CLEANUP_AWS_REGION}") ;;
+            azure) args+=(--azure-subscription-id="${AZURE_SUBSCRIPTION_ID}") ;;
+          esac
+          ./bin/exasol-cleanup run --all "${args[@]}" --execute
