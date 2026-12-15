@@ -68,6 +68,7 @@ Additional Commands:
 	connect     Open an SQL connection to a running database
 	deployments Manage launcher-managed deployment directories
 	diag        Diagnostic tools for an active deployment
+	import      Import a local Parquet file into a table
 	info        Prints information about your Exasol deployment.
 	mcp         Connect AI agents to the database through the Exasol MCP server
 	presets     Manage embedded presets
@@ -879,6 +880,56 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
+```
+
+### `exasol import` { data-toc-label="import" }
+
+```text
+Import a local Parquet file into a table
+
+Create a new table from a Parquet file on this computer, with column names and
+types taken from the file, and import the file's rows into it, or add the rows
+to an existing table with --append. With --upper-case-columns, column names are
+upper-cased and characters other than ASCII letters and digits become _, so
+queries need no quotes except for reserved words such as ORDER. Nested (struct)
+columns are not supported.
+
+--table names the table as <schema>.<table>. Unquoted names are upper-cased;
+enclose a name in double quotes to keep its case. A quoted table name may also
+contain special characters such as spaces; a schema name may contain only
+letters, digits and _. The schema must already exist. Without --replace or
+--append, the command fails if the table exists. --append creates the table if
+it does not exist and cannot be combined with --replace; for an existing table,
+the file must have the same number of columns in the same order as the table.
+Column names are ignored there, so --upper-case-columns has no effect. Running
+the same append again adds the rows again. A failed import leaves an existing
+table unchanged.
+
+The file path may contain only ASCII letters, digits, spaces and the characters
+: < > / . _ - ~ (and \ on Windows). For other folder names, run the command from
+the file's folder and pass the file name only; for other file names, rename or
+copy the file.
+
+Usage:
+	exasol import <file> [flags]
+
+Flags:
+      --append                     Add the rows to the table if it exists, matching columns by position
+  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path   Override the deployment directory selected automatically
+  -k, --insecure                   Skip server certificate verification
+  -j, --json                       Output in JSON format
+  -p, --password string            Database password
+      --replace                    Replace the table if it exists
+  -t, --table string               Table to create, as <schema>.<table>
+      --upper-case-columns         Name columns in upper case, with _ for characters other than ASCII letters and digits
+  -u, --username string            Database username (default "sys")
+
+Examples:
+  exasol import sales.parquet --table DEMO.SALES
+  exasol import sales.parquet --table DEMO.SALES --replace
+  exasol import sales-2026-12-02.parquet --table DEMO.SALES --append
+  exasol import sales.parquet --table 'DEMO."Sales 2024"' --json
 ```
 
 ### `exasol info` { data-toc-label="info" }

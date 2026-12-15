@@ -63,25 +63,62 @@ func (db *Database) execLocalParquetTable(
 	ctx context.Context,
 	table *generaltypes.LocalParquetTable,
 ) (generaltypes.QueryResulter, error) {
-	session, ok := db.conn.(sessionConn)
-	if !ok {
-		return nil, errNoSessionConnection
-	}
-
-	if err := checkParquetPath(table.Path); err != nil {
+	pool, err := db.localParquetPool(table.Path)
+	if err != nil {
 		return nil, err
 	}
-
-	pool := sql.OpenDB(borrowedConnector{conn: session})
 	defer pool.Close()
-	pool.SetMaxOpenConns(1)
 
 	rows, err := db.createTableFromParquet(ctx, pool, table)
 
 	return statementOnlyQueryResult(generaltypes.StatementTypeCreate, rows), err
 }
 
-// Staged because the driver keeps its table on failure; the user's own CREATE finishes it.
+// CreateTableFromLocalParquet creates the table in an existing schema, or appends
+// to an existing table, and returns the number of imported rows.
+func (db *Database) CreateTableFromLocalParquet(
+	ctx context.Context,
+	table *generaltypes.LocalParquetTable,
+) (int64, error) {
+	pool, err := db.localParquetPool(table.Path)
+	if err != nil {
+		return 0, err
+	}
+	defer pool.Close()
+
+	exists, err := schemaExists(ctx, pool, table.Schema)
+	if err != nil {
+		return 0, err
+	}
+	if !exists {
+		schema := connection.QuoteIdentifier(table.Schema)
+
+		return 0, fmt.Errorf(
+			"schema %s does not exist; create it first with CREATE SCHEMA %s", schema, schema,
+		)
+	}
+
+	return db.createTableFromParquet(ctx, pool, table)
+}
+
+func (db *Database) localParquetPool(path string) (*sql.DB, error) {
+	session, ok := db.conn.(sessionConn)
+	if !ok {
+		return nil, errNoSessionConnection
+	}
+
+	if err := checkParquetPath(path); err != nil {
+		return nil, err
+	}
+
+	pool := sql.OpenDB(borrowedConnector{conn: session})
+	pool.SetMaxOpenConns(1)
+
+	return pool, nil
+}
+
+// Creating is staged because the driver keeps its table on failure; the user's own CREATE
+// finishes it.
 func (db *Database) createTableFromParquet(
 	ctx context.Context,
 	pool *sql.DB,
@@ -94,10 +131,11 @@ func (db *Database) createTableFromParquet(
 		if err != nil {
 			return 0, err
 		}
+		if exists && table.Append {
+			return appendFromParquet(ctx, pool, target, table.Path)
+		}
 		if exists {
-			return 0, fmt.Errorf(
-				"table %s already exists; use CREATE OR REPLACE TABLE to replace it", target,
-			)
+			return 0, &generaltypes.TableExistsError{Table: target}
 		}
 	}
 
@@ -107,13 +145,17 @@ func (db *Database) createTableFromParquet(
 	}
 	staging := qualifiedName(table.Schema, stagingTable)
 
+	columnNames := connection.RawParquetNames
+	if table.UpperCaseColumns {
+		columnNames = connection.UpperSnakeCase
+	}
 	rows, err := db.importParquet(
 		ctx,
 		pool,
 		table.Schema,
 		stagingTable,
 		table.Path,
-		connection.ParquetImportOptions{ColumnNames: connection.RawParquetNames},
+		connection.ParquetImportOptions{ColumnNames: columnNames},
 	)
 	if err != nil {
 		return 0, errors.Join(err, dropStagingTable(ctx, pool, staging))
@@ -134,6 +176,32 @@ func (db *Database) createTableFromParquet(
 	}
 
 	return rows, nil
+}
+
+// Columns match by position.
+func appendFromParquet(ctx context.Context, pool *sql.DB, target, path string) (int64, error) {
+	//nolint:gosec // quoted identifier; checkParquetPath admits no quotes in the path
+	result, err := pool.ExecContext(
+		ctx, "IMPORT INTO "+target+" FROM LOCAL PARQUET FILE '"+path+"'",
+	)
+	if err != nil {
+		return 0, appendError(target, err)
+	}
+
+	return result.RowsAffected()
+}
+
+func appendError(target string, err error) error {
+	structured := generaltypes.StructuredSQLErrorFromError(err)
+	if strings.HasPrefix(structured.ErrorCode, "ETL-") {
+		return fmt.Errorf(
+			"could not append to table %s; the file must have the same number of columns "+
+				"as the table, in the same order, with values that fit the column types: %s",
+			target, structured.Message,
+		)
+	}
+
+	return fmt.Errorf("could not append to table %s: %s", target, structured.Message)
 }
 
 func dropStagingTable(ctx context.Context, pool *sql.DB, staging string) error {
@@ -166,6 +234,17 @@ func tableExists(ctx context.Context, pool *sql.DB, schema, table string) (bool,
 		"SELECT COUNT(*) FROM SYS.EXA_ALL_TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
 		schema,
 		table,
+	).Scan(&count)
+
+	return count > 0, err
+}
+
+func schemaExists(ctx context.Context, pool *sql.DB, schema string) (bool, error) {
+	var count int
+	err := pool.QueryRowContext(
+		ctx,
+		"SELECT COUNT(*) FROM SYS.EXA_SCHEMAS WHERE SCHEMA_NAME = ?",
+		schema,
 	).Scan(&count)
 
 	return count > 0, err
