@@ -30,7 +30,8 @@ Without a name, `status` reports every saved sidecar, enabled or disabled, and
 its JSON output is an array of those same entries. `exasol info` also lists
 every saved sidecar with its enablement and endpoints, read from the saved
 definitions without inspecting containers; its JSON output carries them as a
-`sidecars` array of `name`, `enabled`, and `endpoints`.
+`sidecars` array of `name`, `enabled`, and `endpoints`, plus `error` for an
+invalid file.
 
 Sidecars use the deployment's [container engine](local-deployment.md#container-engine)
 on Linux and Windows, and the local VM on macOS. macOS publication requires a runner with live-forwarding support.
@@ -67,9 +68,9 @@ retry enable or start. A failed disable can be retried to finish cleanup.
 Failures identify the affected host and sidecar. Other hosts are still
 reconciled, and retries use the same deployment-wide saved definition.
 
-`exasol sidecar disable <name>` accepts user-added or renamed saved entries.
-It also retries cleanup when the name is absent from `sidecars.yaml` but an
-unresolved cleanup failure remains recorded.
+`exasol sidecar disable <name>` accepts user-added or renamed saved files.
+It also retries cleanup when the sidecar has no saved file but an unresolved
+cleanup failure remains recorded.
 `exasol start` retries removal of owned containers absent from desired state.
 Cleanup requires a reachable host and leaves the database deployment intact.
 
@@ -128,42 +129,56 @@ exasol sidecar config reset <name> ports
 
 ## Edit deployment configuration
 
-The launcher manages `<deployment-dir>/sidecars.yaml` and accepts user edits.
-The saved definitions are authoritative. Re-enabling a name preserves those
-edits, and catalog upgrades affect newly enabled entries.
+The launcher saves each sidecar in its own file,
+`<deployment-dir>/sidecars/<name>.yaml`, and accepts user edits. The saved
+definitions are authoritative. Re-enabling a name preserves those edits, and
+catalog upgrades affect newly enabled entries. This is
+`sidecars/example.yaml`:
 
 ```yaml
-version: 1
-sidecars:
-  example:
-    enabled: true
-    container:
-      image: registry.example.org/service:1
-      imagePullPolicy: IfNotPresent
-      restartPolicy: Always
-      ports:
-        - containerPort: 8080
-          hostPort: 18080
-          hostIP: 127.0.0.1
-      env:
-        - name: EXASOL_DB_HOST
-          valueFrom:
-            secretKeyRef:
-              name: exasol-database
-              key: host
-        - name: EXASOL_DB_PASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: exasol-database
-              key: password
+enabled: true
+container:
+  image: registry.example.org/service:1
+  imagePullPolicy: IfNotPresent
+  restartPolicy: Always
+  ports:
+    - containerPort: 8080
+      hostPort: 18080
+      hostIP: 127.0.0.1
+  env:
+    - name: EXASOL_DB_HOST
+      valueFrom:
+        secretKeyRef:
+          name: exasol-database
+          key: host
+    - name: EXASOL_DB_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: exasol-database
+          key: password
 ```
 
 The example illustrates the schema. Use the concrete image supplied by a
 catalog template for your service, then apply edits with `exasol start`.
 
-The key under `sidecars` names the sidecar and its container. A `name` inside
-`container` is accepted when it repeats that key, and reported as an error
-when it differs.
+The file name without `.yaml` names the sidecar and its container. It must be
+a DNS label other than `database`. A `name` inside `container` is accepted
+when it repeats the file name, and reported as an error when it differs.
+Files whose names begin with `.` and files without the `.yaml` extension are
+ignored.
+
+Each file is validated on its own. An invalid file fails commands that name its
+sidecar, with an error naming the file and field, for example
+`sidecars/example.yaml: container.restartPolicy`; `disable --remove` deletes the
+file instead. `status`, `exasol info`, and, for a catalog name, `list` report
+the sidecar as `invalid` with its error. Other sidecars keep working, and
+`exasol start` leaves the container of an invalid file as it is and reports the
+sidecar as failed until the file is fixed.
+
+Deployments created by earlier launcher versions keep their definitions in
+`sidecars.yaml`. The first command that changes the deployment or reports
+sidecar status moves each entry to its own file and deletes `sidecars.yaml`,
+leaving running sidecars in place.
 
 `enabled` beside `container` records whether the sidecar runs. Enable writes
 `enabled: true` and disable writes `enabled: false`. An entry without the field
@@ -173,7 +188,7 @@ Supported fields follow the Kubernetes Container shape:
 
 | Field | Supported values |
 | --- | --- |
-| `name` | The sidecar's key; a DNS label, with `database` reserved |
+| `name` | The sidecar's file name; a DNS label, with `database` reserved |
 | `image` | Concrete image reference |
 | `imagePullPolicy` | `Always`, `IfNotPresent`, `Never` |
 | `command`, `args` | Entrypoint and argument arrays |
@@ -331,22 +346,20 @@ diagnosis.
 ### Connection URLs
 
 A port that speaks an application protocol declares it in an `endpoints` list
-beside the sidecar's `container`, naming one of that container's ports:
+beside the sidecar's `container`, naming one of that container's ports. This
+is `sidecars/mcp.yaml`:
 
 ```yaml
-version: 1
-sidecars:
-  mcp:
-    container:
-      image: docker.io/exasol/mcp-server:2.2.0
-      ports:
-        - name: mcp
-          containerPort: 4896
-          hostPort: 4896
-    endpoints:
-      - port: mcp
-        scheme: http
-        path: /mcp
+container:
+  image: docker.io/exasol/mcp-server:2.2.0
+  ports:
+    - name: mcp
+      containerPort: 4896
+      hostPort: 4896
+endpoints:
+  - port: mcp
+    scheme: http
+    path: /mcp
 ```
 
 Status then reports the complete URL, built from the address the port is
