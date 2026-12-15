@@ -59,6 +59,10 @@ The project uses multiple layers of testing to ensure quality at different level
   - Validate idempotency and state management
   - Check file creation and configuration handling
 
+Tests of the test infrastructure itself, such as deployment ownership, command logging,
+and the scheduling that live runs rely on, live in `tests/framework/` and run with the
+launcher tests. They verify the harness, not product behavior.
+
 ### 3. Python End-to-End Tests
 
 Live tests live under `tests/live/` and are named for the launcher capability they
@@ -192,6 +196,18 @@ This covers every command regardless of how a test invokes it — the shared
 `run_command` helpers, the `framework` launcher, and tests that reach for
 `subprocess` directly — because the root `conftest.py` logs at the single point
 they all funnel through. Nothing needs to be passed to the helpers to opt in.
+
+## Troubleshooting
+
+### Live tests that should be serialized run concurrently
+
+If local live tests fail with `address already in use` or `port is already allocated`,
+or cloud runs exceed provider quotas, check the verbose run output: local live tests
+must all run on one worker, such as `gw0`, never on both. pytest-xdist schedules groups
+through pytest internals, so a pytest upgrade without a compatible pytest-xdist release
+can silently stop grouping. The framework test
+`test_xdist_loadgroup_runs_each_group_on_one_worker` detects this; when it fails after a
+dependency update, upgrade pytest-xdist or hold back pytest.
 
 ## Continuous Integration
 
