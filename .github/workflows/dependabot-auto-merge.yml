@@ -87,6 +87,6 @@ jobs:
               echo "Dependabot PR #${number} is already approved"
             fi
 
-            gh pr merge --repo "${GITHUB_REPOSITORY}" --auto --rebase "${url}" ||
+            gh pr merge --repo "${GITHUB_REPOSITORY}" --auto --merge "${url}" ||
               echo "Failed to enable auto-merge for PR #${number}"
           done <<<"${prs}"
