@@ -364,6 +364,9 @@ func silentVersionCheckWithLock(
 
 	var result version_check.SilentVersionCheckResult
 	err := locking.With(lockCtx, deployment.Root(), locking.Exclusive, func() error {
+		if err := config.MigrateSidecars(deployment); err != nil {
+			return err
+		}
 		var checkErr error
 		result, checkErr = silentVersionCheck(ctx, deployment, CurrentLauncherVersion)
 

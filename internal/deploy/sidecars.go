@@ -1225,7 +1225,8 @@ func cleanupStoppedSidecars(ctx context.Context, deployment config.DeploymentDir
 
 func sidecarsUntouched(deployment config.DeploymentDir) (bool, error) {
 	for _, path := range []string{
-		deployment.SidecarsPath(), deployment.SidecarStatePath(),
+		deployment.SidecarsPath(), deployment.LegacySidecarsPath(),
+		deployment.SidecarStatePath(),
 	} {
 		switch _, err := os.Stat(path); {
 		case err == nil:

@@ -31,6 +31,11 @@ func (d DeploymentDir) SidecarPath(name string) string {
 }
 
 func ReadSidecars(deployment DeploymentDir) (sidecar.Document, error) {
+	// Migration keeps an undecodable sidecars.yaml, whose sidecars must not
+	// read as removed.
+	if _, err := readLegacySidecars(deployment); err != nil {
+		return sidecar.Document{}, err
+	}
 	document := sidecar.Document{
 		Sidecars: map[string]sidecar.Definition{}, Invalid: map[string]error{},
 	}

@@ -395,6 +395,27 @@ def test_sidecar_status_lifecycle(service: SidecarDeployment) -> None:
     assert "State: stopped" in stopped_text
 
 
+def _write_legacy_sidecars(service: SidecarDeployment, entries: dict[str, Any]) -> None:
+    shutil.rmtree(service.directory / "sidecars")
+    (service.directory / "sidecars.yaml").write_text(
+        yaml.safe_dump({"version": 1, "sidecars": entries}), encoding="utf-8"
+    )
+
+
+def test_sidecar_migration_keeps_running_sidecars(service: SidecarDeployment) -> None:
+    # Given
+    service.sidecar("enable")
+    container = service.inspect()["Id"]
+    entry = service.saved_entry()
+    _write_legacy_sidecars(service, {service.sidecar_name: entry})
+    # When
+    service.deployment.start()
+    # Then
+    assert not (service.directory / "sidecars.yaml").exists()
+    assert service.saved_entry() == entry
+    assert service.inspect()["Id"] == container
+
+
 def test_sidecar_failure_preserves_database_status(service: SidecarDeployment) -> None:
     # Given
     service.sidecar("enable")

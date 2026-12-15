@@ -629,3 +629,34 @@ def test_sidecar_status_without_a_name_reports_an_invalid_file(
     assert "error" not in reported[2]
     failure = "Failure: sidecars/broken.yaml: container.restartPolicy"
     assert f"broken: invalid\n{failure}" in text
+
+
+def test_sidecar_interrupted_migration_completes_on_the_next_run(
+    exasol_path: str, sidecar_directory: Path
+) -> None:
+    # Given
+    legacy = sidecar_directory / "sidecars.yaml"
+    legacy.write_text(
+        "version: 1\nsidecars:\n"
+        "  first:\n    container:\n      image: caddy:2\n"
+        "  second:\n    container:\n      image: caddy:2\n",
+        encoding="utf-8",
+    )
+    migrated = _write_saved(
+        sidecar_directory, "second", "container:\n  image: caddy:3\n"
+    )
+    # When
+    run_command(
+        [
+            exasol_path,
+            "sidecar",
+            "status",
+            "--json",
+            "--deployment-dir",
+            str(sidecar_directory),
+        ]
+    )
+    # Then
+    assert not legacy.exists()
+    assert _saved(sidecar_directory, "first") == {"container": {"image": "caddy:2"}}
+    assert migrated.read_text(encoding="utf-8") == "container:\n  image: caddy:3\n"

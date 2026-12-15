@@ -166,6 +166,9 @@ func acquireDeploymentLock(cmd *cobra.Command, deployment config.DeploymentDir) 
 		return err
 	}
 	heldDeploymentLock = handle
+	if mode == locking.Exclusive {
+		return config.MigrateSidecars(deployment)
+	}
 
 	return nil
 }
