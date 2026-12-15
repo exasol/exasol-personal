@@ -19,8 +19,8 @@ General guidance is in [CI Security Best Practices](ci_security_best_practices.m
 - Only [`ci.yml`](../.github/workflows/ci.yml) runs on `pull_request`.
 - PR jobs are non-privileged and must not use secrets or OIDC cloud credentials.
 - PR jobs use explicit minimal permissions (`contents: read`).
-- `pull_request_target` is not used for contributor code execution.
-- [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) may use `pull_request_target` only for Dependabot-authored pull requests, only without checking out or executing pull request code, and only to inspect pull request metadata (branch name, creation time, review status), approve eligible pull requests, and enable auto-merge.
+- `pull_request_target` is not used.
+- [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) runs only on a schedule or manual dispatch. It inspects Dependabot pull request metadata, approves eligible pull requests, and enables auto-merge, without checking out or executing pull request code.
 
 ### Trusted Privileged Lane
 
