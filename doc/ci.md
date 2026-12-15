@@ -59,7 +59,8 @@ Deployments older than the configured age threshold are removed across AWS, Azur
 Deployments in the region CI currently deploys to (`AWS_REGION`) are removed once they are a day old, as are Azure, Exoscale, and IONOS deployments.
 IONOS is searched across every location of the contract that the `IONOS_TOKEN` secret belongs to.
 AWS resources outlive a change of deployment region, so the regions CI deployed to previously are swept as well, but on a longer grace period of three days, since nothing left there belongs to a recent test run.
-Each region runs as its own job with its own threshold, so add the outgoing region as a row whenever `AWS_REGION` changes, and drop a row once its region is known to be empty.
+Each AWS region and each other provider runs as its own job with its own threshold and credentials, so a failure in one does not stop the others. Add the outgoing region as a row whenever `AWS_REGION` changes, and drop a row once its region is known to be empty.
+`AWS_REGION` must be a repository variable rather than a `deployment-tests` environment variable, because the job matrix is evaluated before the environment is attached.
 Splitting by region also keeps a deployment from matching two search targets at once, which the cleanup tool rejects: AWS reports global resources such as IAM roles in `us-east-1` regardless of which region holds the deployment's instances.
 
 ## Manual Workflows
@@ -242,8 +243,7 @@ Confirm the selected provider's job passes authentication, provisioning, tests, 
 inspect the cloud console for leftovers after a failed or cancelled run.
 
 The [nightly cleanup workflow](../.github/workflows/cleanup-orphaned-deployments.yml) shares these
-credentials and environment protections. Its primary job authenticates to AWS before the other
-clouds, so an AWS login failure also prevents that job from reaching Azure, Exoscale, and IONOS.
+credentials and environment protections.
 Required environment reviews also apply to scheduled cleanup: check for waiting jobs, not just
 failed jobs. Follow the [cleanup tool guide](../tools/cleanup/README.md) to discover and preview
 resources before manual deletion. Cleanup uses `--owner=*` and can remove matching older developer
