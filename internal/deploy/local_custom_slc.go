@@ -79,6 +79,7 @@ func discardStaleCustomSLCDownloads(dir string) {
 
 // Renamed into place so a start racing an interrupted stage cannot import a partial package.
 func promoteCustomSLCPackage(deployment config.DeploymentDir, tempPath, name string) error {
+	//nolint:gosec // Staged packages are group-readable.
 	if err := os.Chmod(tempPath, slcStagingFileMode); err != nil {
 		return fmt.Errorf("failed to stage the custom SLC container: %w", err)
 	}

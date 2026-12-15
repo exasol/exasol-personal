@@ -76,6 +76,7 @@ func newTestResolverForRunner(t *testing.T, scriptContent []byte) *resource.Reso
 
 func writeExecutableTestFile(t *testing.T, path string, content []byte) {
 	t.Helper()
+	//nolint:gosec // The test fixture must be executable.
 	if err := os.WriteFile(path, content, executableFileMode); err != nil {
 		t.Fatalf("failed to write executable fixture: %v", err)
 	}

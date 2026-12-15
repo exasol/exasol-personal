@@ -1056,6 +1056,7 @@ func newPodmanInstallFixture(t *testing.T) (*NanoInstall, StartConfig, podmanIns
 		t.Fatalf("failed to create fake Podman scenario: %v", err)
 	}
 	scriptPath := filepath.Join(root, "fake-podman.sh")
+	//nolint:gosec // The test fixture must be executable.
 	if err := os.WriteFile(
 		scriptPath,
 		[]byte(fakePodmanScript),
