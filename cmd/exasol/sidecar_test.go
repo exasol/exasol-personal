@@ -240,14 +240,13 @@ func TestSidecarEnableCommandUsesSavedDefinition(t *testing.T) {
 	t.Cleanup(resetTerminalMessages)
 	directory := writeInitializedDeployment(t, "backend: local\nlocal: {}\n")
 	deployment := config.NewDeploymentDir(directory)
-	if err := config.WriteSidecars(deployment, sidecar.Document{
-		Version: 1,
-		Sidecars: map[string]sidecar.Definition{"saved": {Container: sidecar.Container{
+	if err := config.WriteSidecar(deployment, "saved", sidecar.Definition{
+		Container: sidecar.Container{
 			Image: "caddy:2",
 			Env: []sidecar.EnvVar{{Name: "PASSWORD", ValueFrom: &sidecar.EnvSource{
 				SecretKeyRef: &sidecar.SecretKeyRef{Name: sidecar.DatabaseSecret, Key: "password"},
 			}}},
-		}}},
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}

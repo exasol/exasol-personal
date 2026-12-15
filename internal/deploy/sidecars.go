@@ -52,6 +52,8 @@ type SidecarResult struct {
 	Error              string            `json:"error,omitempty"`
 	LastOperationError string            `json:"lastOperationError,omitempty"`
 	Endpoints          []SidecarEndpoint `json:"endpoints"`
+	// Invalid marks a saved file that failed validation; Error says why.
+	Invalid bool `json:"invalid,omitempty"`
 }
 
 type SidecarAvailability struct {
@@ -65,6 +67,8 @@ type SidecarAvailability struct {
 	Ports string `json:"ports,omitempty"`
 	// Unsupported says why, so a listing explains itself.
 	Unsupported string `json:"unsupported,omitempty"`
+	// Error carries the saved file's error when that file is invalid.
+	Error string `json:"error,omitempty"`
 }
 
 type deploymentSidecars struct {
@@ -144,6 +148,8 @@ func catalogAvailability(
 		ports := entry.Container.Ports
 		if saved, ok := document.Sidecars[name]; ok {
 			ports = saved.Container.Ports
+		} else if document.Invalid[name] != nil {
+			ports = nil
 		}
 		result = append(result, SidecarAvailability{
 			Name:          name,
@@ -152,6 +158,7 @@ func catalogAvailability(
 			Supported:     slices.Contains(entry.Architectures, architecture),
 			Enabled:       enabledSidecar(document, name),
 			Ports:         hostPortEntries(ports),
+			Error:         errorText(document.Invalid[name]),
 		})
 	}
 
@@ -244,9 +251,16 @@ func GetAllSidecarStatus(
 	if err != nil {
 		return nil, err
 	}
-	names := document.Names()
+	names := document.AllNames()
 	results := make([]SidecarResult, 0, len(names))
 	for _, name := range names {
+		if invalid := document.Invalid[name]; invalid != nil {
+			results = append(results, SidecarResult{
+				Name: name, Invalid: true, Error: invalid.Error(),
+			})
+
+			continue
+		}
 		result, err := operations.status(ctx, name)
 		if err != nil {
 			return nil, err
@@ -359,7 +373,7 @@ func (sidecars *deploymentSidecars) enable(
 			return SidecarResult{}, fmt.Errorf("cannot enable sidecar %q: %w", name, err)
 		}
 	}
-	document, err := config.ReadSidecars(sidecars.deployment)
+	document, err := sidecars.read(name)
 	if err != nil {
 		return SidecarResult{}, err
 	}
@@ -381,8 +395,7 @@ func (sidecars *deploymentSidecars) enable(
 	}
 	if definition.Enabled == nil || !*definition.Enabled || ports != "" {
 		definition.Enabled = new(true)
-		document.Sidecars[name] = definition
-		if err := sidecars.save(ctx, document); err != nil {
+		if err := sidecars.save(ctx, name, &definition); err != nil {
 			return SidecarResult{}, err
 		}
 	}
@@ -414,8 +427,13 @@ func (sidecars *deploymentSidecars) disable(
 	if err != nil {
 		return SidecarResult{}, err
 	}
+	// Removing deletes an invalid file, so the user need not fix it first.
+	invalid := document.Invalid[name]
+	if invalid != nil && !remove {
+		return SidecarResult{}, invalid
+	}
 	definition, saved := document.Sidecars[name]
-	if !saved || (!remove && !definition.IsEnabled()) {
+	if (!saved && invalid == nil) || (!remove && !definition.IsEnabled()) {
 		failures, err := config.ReadSidecarState(sidecars.deployment)
 		if err != nil {
 			return SidecarResult{}, err
@@ -428,12 +446,12 @@ func (sidecars *deploymentSidecars) disable(
 		}
 	}
 	if remove {
-		delete(document.Sidecars, name)
+		err = sidecars.save(ctx, name, nil)
 	} else if saved {
 		definition.Enabled = new(false)
-		document.Sidecars[name] = definition
+		err = sidecars.save(ctx, name, &definition)
 	}
-	if err := sidecars.save(ctx, document); err != nil {
+	if err != nil {
 		return SidecarResult{}, err
 	}
 
@@ -467,7 +485,7 @@ func (sidecars *deploymentSidecars) applyAndReport(
 		document, readErr := config.ReadSidecars(sidecars.deployment)
 		failures = append(failures, readErr)
 		if readErr == nil {
-			failures = append(failures, sidecars.apply(ctx, document.Desired()))
+			failures = append(failures, sidecars.apply(ctx, document))
 		}
 	}
 	result, err := sidecars.status(ctx, name)
@@ -475,18 +493,21 @@ func (sidecars *deploymentSidecars) applyAndReport(
 	return result, errors.Join(append(failures, err)...)
 }
 
-func (sidecars *deploymentSidecars) apply(ctx context.Context, desired []sidecar.Definition) error {
-	result, applyErr := sidecars.applySidecars(ctx, desired)
+func (sidecars *deploymentSidecars) apply(ctx context.Context, document sidecar.Document) error {
+	result, applyErr := sidecars.applySidecars(ctx, document.Desired(), document.Invalid)
 	if errors.Is(applyErr, ErrSidecarRestartRequired) {
 		applyErr = nil
 	}
 	if !result.Applied {
 		return applyErr
 	}
+	// An invalid file fails only its own sidecar, not this operation.
+	recorded := maps.Clone(result.Failures)
+	maps.Copy(recorded, document.Invalid)
 
 	return errors.Join(
 		applyErr,
-		sidecars.recordFailures(result.Failures),
+		sidecars.recordFailures(recorded),
 		joinSidecarFailures(result.Failures),
 	)
 }
@@ -494,7 +515,7 @@ func (sidecars *deploymentSidecars) apply(ctx context.Context, desired []sidecar
 // knownName rejects a name the deployment has not saved and the catalog does
 // not offer, so a typo does not read as a disabled sidecar.
 func (sidecars *deploymentSidecars) knownName(name string) error {
-	document, err := config.ReadSidecars(sidecars.deployment)
+	document, err := sidecars.read(name)
 	if err != nil {
 		return err
 	}
@@ -663,11 +684,30 @@ func (sidecars *deploymentSidecars) deploymentInitialized() (bool, error) {
 	return initialized, nil
 }
 
-// save keeps the saved connection instructions, which name sidecar endpoints,
-// in step with the definitions. A deployment that is not running gets them
-// rewritten by its next start.
-func (sidecars *deploymentSidecars) save(ctx context.Context, document sidecar.Document) error {
-	if err := config.WriteSidecars(sidecars.deployment, document); err != nil {
+// read fails an operation on a sidecar whose saved file is invalid.
+func (sidecars *deploymentSidecars) read(name string) (sidecar.Document, error) {
+	document, err := config.ReadSidecars(sidecars.deployment)
+	if err != nil {
+		return sidecar.Document{}, err
+	}
+
+	return document, document.Invalid[name]
+}
+
+// save deletes the saved file when definition is nil. It keeps the saved
+// connection instructions, which name sidecar endpoints, in step with the
+// definitions. A deployment that is not running gets them rewritten by its
+// next start.
+func (sidecars *deploymentSidecars) save(
+	ctx context.Context, name string, definition *sidecar.Definition,
+) error {
+	var err error
+	if definition == nil {
+		err = config.RemoveSidecar(sidecars.deployment, name)
+	} else {
+		err = config.WriteSidecar(sidecars.deployment, name, *definition)
+	}
+	if err != nil {
 		return err
 	}
 	deferred, err := sidecars.mutationDeferred()
@@ -712,6 +752,14 @@ func (sidecars *deploymentSidecars) recordFailures(perSidecar map[string]error) 
 	}
 
 	return config.WriteSidecarState(sidecars.deployment, failures)
+}
+
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	return err.Error()
 }
 
 func containsSidecar(document sidecar.Document, name string) bool {
@@ -771,7 +819,7 @@ type sidecarRuntime interface {
 }
 
 func (sidecars *deploymentSidecars) applySidecars(
-	ctx context.Context, desired []sidecar.Definition,
+	ctx context.Context, desired []sidecar.Definition, invalid map[string]error,
 ) (SidecarApplyResult, error) {
 	running, err := sidecars.runtime.SidecarHostRunning(ctx)
 	if err != nil || !running {
@@ -811,11 +859,13 @@ func (sidecars *deploymentSidecars) applySidecars(
 			result.Failures[name] = err
 		}
 	}
-	if err := removeUndesired(ctx, manager, desired, result.Failures); err != nil {
+	if err := removeUndesired(ctx, manager, desired, invalid, result.Failures); err != nil {
 		return result, err
 	}
 
-	unattributed := attributePortConflicts(sidecars.publish(ctx, manager, desired), result.Failures)
+	unattributed := attributePortConflicts(
+		sidecars.publish(ctx, manager, desired, invalid), result.Failures,
+	)
 
 	return result, unattributed
 }
@@ -933,13 +983,14 @@ func removeUndesired(
 	ctx context.Context,
 	manager *localinstall.SidecarRuntime,
 	desired []sidecar.Definition,
-	failures map[string]error,
+	invalid, failures map[string]error,
 ) error {
 	containers, err := manager.List(ctx)
 	if err != nil {
 		return err
 	}
-	kept := make([]string, 0, len(desired))
+	// An invalid file's sidecar is left as it is until the file is fixed.
+	kept := slices.Collect(maps.Keys(invalid))
 	for _, definition := range desired {
 		kept = append(kept, definition.Container.Name)
 	}
@@ -958,7 +1009,8 @@ func removeUndesired(
 }
 
 func (sidecars *deploymentSidecars) publish(
-	ctx context.Context, manager *localinstall.SidecarRuntime, desired []sidecar.Definition,
+	ctx context.Context, manager *localinstall.SidecarRuntime,
+	desired []sidecar.Definition, invalid map[string]error,
 ) error {
 	// A runtime whose containers bind on the user's machine opens nothing.
 	containers, err := manager.List(ctx)
@@ -966,7 +1018,17 @@ func (sidecars *deploymentSidecars) publish(
 		return err
 	}
 	bound := boundContainerPorts(containers)
+	// Opening replaces the whole set, so an invalid file's sidecar keeps its ports.
+	opened, err := sidecars.runtime.OpenedPorts(ctx)
+	if err != nil {
+		return err
+	}
 	ports := []sidecar.PublishedPort{}
+	for _, port := range opened {
+		if invalid[port.Sidecar] != nil {
+			ports = append(ports, port)
+		}
+	}
 	for _, definition := range desired {
 		container := definition.Container
 		for index, port := range container.Defaults().Ports {
@@ -1189,15 +1251,16 @@ func (sidecars *deploymentSidecars) reconcile(
 	}
 	desired := document.Desired()
 	if cleanup {
-		desired = nil
+		desired, document.Invalid = nil, nil
 	}
-	result, applyErr := sidecars.applySidecars(ctx, desired)
+	result, applyErr := sidecars.applySidecars(ctx, desired, document.Invalid)
 	if applyErr != nil {
 		return sidecars.recordDefinitionFailures(document, applyErr)
 	}
 	if !result.Applied {
 		return map[string]error{}, nil
 	}
+	maps.Copy(result.Failures, document.Invalid)
 
 	return result.Failures, sidecars.recordFailures(result.Failures)
 }

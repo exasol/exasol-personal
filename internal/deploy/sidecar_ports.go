@@ -71,7 +71,7 @@ func ConfigureSidecarPorts(
 func (sidecars *deploymentSidecars) saved(
 	name string,
 ) (sidecar.Document, sidecar.Definition, error) {
-	document, err := config.ReadSidecars(sidecars.deployment)
+	document, err := sidecars.read(name)
 	if err != nil {
 		return sidecar.Document{}, sidecar.Definition{}, err
 	}
@@ -105,8 +105,7 @@ func (sidecars *deploymentSidecars) configurePorts(
 	if err != nil {
 		return SidecarConfiguration{}, err
 	}
-	document.Sidecars[name] = definition
-	if err := sidecars.save(ctx, document); err != nil {
+	if err := sidecars.save(ctx, name, &definition); err != nil {
 		return SidecarConfiguration{}, err
 	}
 	result := newSidecarConfiguration(name, definition)

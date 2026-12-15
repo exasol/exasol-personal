@@ -33,6 +33,9 @@ func MCPServerURL(deployment config.DeploymentDir) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if invalid := document.Invalid[MCPSidecarName]; invalid != nil {
+		return "", invalid
+	}
 	definition, found := document.Sidecars[MCPSidecarName]
 	if !found || !definition.IsEnabled() {
 		return "", ErrMCPServerNotEnabled
@@ -54,5 +57,6 @@ func SuggestMCPServer(deployment config.DeploymentDir) bool {
 	}
 	document, err := config.ReadSidecars(deployment)
 
-	return err == nil && !enabledSidecar(document, MCPSidecarName)
+	return err == nil && document.Invalid[MCPSidecarName] == nil &&
+		!enabledSidecar(document, MCPSidecarName)
 }

@@ -67,30 +67,41 @@ class SidecarDeployment:
             json.loads(self.podman("inspect", name or self.container, node=node))[0]
         )
 
+    def saved_path(self, name: str | None = None) -> Path:
+        return saved_sidecar_path(self.directory, name or self.sidecar_name)
+
+    def saved_entry(self) -> dict[str, Any]:
+        return dict(yaml.safe_load(self.saved_path().read_text(encoding="utf-8")))
+
     def definition(self) -> dict[str, Any]:
-        return dict(
-            yaml.safe_load(
-                (self.directory / "sidecars.yaml").read_text(encoding="utf-8")
-            )["sidecars"][self.sidecar_name]["container"]
-        )
+        return dict(self.saved_entry()["container"])
 
     def save(self, *containers: dict[str, Any]) -> None:
-        """Replace the saved sidecars, keeping the declarations they still need."""
-        path = self.directory / "sidecars.yaml"
-        saved = (
-            yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else None
-        )
-        declared = (saved or {}).get("sidecars") or {}
-        sidecars: dict[str, Any] = {
-            container["name"]: {
-                **(declared.get(container["name"]) or {}),
-                "container": container,
-            }
+        """Replace the saved sidecars, keeping the declarations they still need.
+
+        A container's name names its file; without one it is this sidecar's.
+        """
+        directory = self.directory / "sidecars"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        named = {
+            container.get("name", self.sidecar_name): container
             for container in containers
         }
-        path.write_text(
-            yaml.safe_dump({"version": 1, "sidecars": sidecars}), encoding="utf-8"
-        )
+        for path in directory.glob("*.yaml"):
+            if path.stem not in named:
+                path.unlink()
+        for name, container in named.items():
+            path = self.saved_path(name)
+            declared = (
+                yaml.safe_load(path.read_text(encoding="utf-8"))
+                if path.exists()
+                else None
+            )
+            body = {key: value for key, value in container.items() if key != "name"}
+            path.write_text(
+                yaml.safe_dump({**(declared or {}), "container": body}),
+                encoding="utf-8",
+            )
 
     def _state_path(self) -> Path:
         return self.directory / "sidecars-state.json"
@@ -174,11 +185,15 @@ class SidecarDeployment:
         )
 
 
+def saved_sidecar_path(directory: Path, name: str) -> Path:
+    return directory / "sidecars" / f"{name}.yaml"
+
+
 FIXTURE_CATALOG: Final = Path(__file__).parents[1] / "fixtures/sidecars/catalog.yaml"
 
 
 def fixture_definition(name: str = "caddy") -> dict[str, Any]:
-    """Return the fixture container definition, named for a saved document."""
+    """Return the fixture container definition, named for its saved file."""
     catalog = yaml.safe_load(FIXTURE_CATALOG.read_text(encoding="utf-8"))
     definition = dict(catalog["sidecars"][name]["container"])
     definition["name"] = name

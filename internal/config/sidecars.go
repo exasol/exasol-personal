@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/exasol/exasol-personal/internal/sidecar"
 	"go.yaml.in/yaml/v3"
@@ -14,40 +16,76 @@ import (
 
 // Saved definitions carry no secrets, but they decide what runs beside the
 // database, so only their owner may edit them.
-const sidecarsFileMode = 0o600
+const (
+	sidecarsFileMode      = 0o600
+	sidecarsDirectoryMode = 0o750
+	sidecarFileExtension  = ".yaml"
+)
 
 func (d DeploymentDir) SidecarsPath() string {
-	return d.Resolve("sidecars.yaml")
+	return d.Resolve("sidecars")
+}
+
+func (d DeploymentDir) SidecarPath(name string) string {
+	return filepath.Join(d.SidecarsPath(), name+sidecarFileExtension)
 }
 
 func ReadSidecars(deployment DeploymentDir) (sidecar.Document, error) {
-	data, err := os.ReadFile(deployment.SidecarsPath())
+	document := sidecar.Document{
+		Sidecars: map[string]sidecar.Definition{}, Invalid: map[string]error{},
+	}
+	entries, err := os.ReadDir(deployment.SidecarsPath())
 	if errors.Is(err, os.ErrNotExist) {
-		return sidecar.Document{Version: 1, Sidecars: map[string]sidecar.Definition{}}, nil
+		return document, nil
 	}
 	if err != nil {
 		return sidecar.Document{}, err
 	}
-	document, err := sidecar.Parse(data)
-	if err != nil {
-		return sidecar.Document{}, fmt.Errorf("sidecars.yaml: %w", err)
+	for _, entry := range entries {
+		name, isDefinition := strings.CutSuffix(entry.Name(), sidecarFileExtension)
+		// Editors and macOS leave hidden files beside the ones users edit.
+		if !isDefinition || entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		var definition sidecar.Definition
+		data, err := os.ReadFile(deployment.SidecarPath(name))
+		if err == nil {
+			definition, err = sidecar.ParseDefinition(name, data)
+		}
+		if err != nil {
+			// Reported relative to the deployment, as users edit it.
+			document.Invalid[name] = fmt.Errorf("sidecars/%s: %w", entry.Name(), err)
+
+			continue
+		}
+		document.Sidecars[name] = definition
 	}
 
 	return document, nil
 }
 
-// WriteSidecars requires the deployment lock across read, mutation, and replacement.
-func WriteSidecars(deployment DeploymentDir, document sidecar.Document) error {
-	if document.Sidecars == nil {
-		document.Sidecars = map[string]sidecar.Definition{}
-	}
-	data, err := yaml.Marshal(document)
+// WriteSidecar requires the deployment lock across read, mutation, and replacement.
+func WriteSidecar(deployment DeploymentDir, name string, definition sidecar.Definition) error {
+	definition.Container.Name = ""
+	data, err := yaml.Marshal(definition)
 	if err != nil {
 		return err
 	}
-	if _, err := sidecar.Parse(data); err != nil {
+	if _, err := sidecar.ParseDefinition(name, data); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(deployment.SidecarsPath(), sidecarsDirectoryMode); err != nil {
 		return err
 	}
 
-	return WriteFileAtomically(deployment.SidecarsPath(), data, sidecarsFileMode)
+	return WriteFileAtomically(deployment.SidecarPath(name), data, sidecarsFileMode)
+}
+
+func RemoveSidecar(deployment DeploymentDir, name string) error {
+	err := os.Remove(deployment.SidecarPath(name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	return err
 }

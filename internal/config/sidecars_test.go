@@ -5,6 +5,7 @@ package config_test
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 
@@ -13,70 +14,128 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSidecarsMissingAndExplicitEmpty(t *testing.T) {
-	t.Parallel()
-	// Given
-	deployment := config.NewDeploymentDir(t.TempDir())
-	// When
-	missing, err := config.ReadSidecars(deployment)
-	// Then
-	if err != nil || len(missing.Sidecars) != 0 {
-		t.Fatalf("missing: %+v, %v", missing, err)
-	}
-	// When
-	err = config.WriteSidecars(deployment, missing)
-	// Then
-	require.NoError(t, err)
-	empty, err := config.ReadSidecars(deployment)
-	if err != nil || len(empty.Sidecars) != 0 {
-		t.Fatalf("empty: %+v, %v", empty, err)
-	}
+var exampleSidecar = sidecar.Definition{Container: sidecar.Container{Image: "caddy:2"}}
+
+func writeSidecarFile(t *testing.T, deployment config.DeploymentDir, file, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(deployment.SidecarsPath(), 0o700))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(deployment.SidecarsPath(), file), []byte(content), 0o600,
+	))
 }
 
-func TestSidecarsInvalidWritePreservesSavedFile(t *testing.T) {
+func TestSidecarsMissingDirectoryIsEmpty(t *testing.T) {
 	t.Parallel()
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
-	require.NoError(t, config.WriteSidecars(deployment, sidecar.Document{Version: 1}))
-	before, err := os.ReadFile(deployment.SidecarsPath())
-	require.NoError(t, err)
 	// When
-	writeErr := config.WriteSidecars(deployment, sidecar.Document{Version: 42})
+	document, err := config.ReadSidecars(deployment)
 	// Then
-	after, err := os.ReadFile(deployment.SidecarsPath())
 	require.NoError(t, err)
-	if writeErr == nil || string(before) != string(after) {
-		t.Fatal("invalid write changed saved definition")
-	}
+	require.Empty(t, document.Sidecars)
+	require.Empty(t, document.Invalid)
 }
 
-func TestSidecarsTruncatedFileIsInvalid(t *testing.T) {
+func TestSidecarIsSavedInItsOwnFile(t *testing.T) {
 	t.Parallel()
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
-	require.NoError(t, os.WriteFile(deployment.SidecarsPath(), nil, 0o600))
 	// When
-	_, err := config.ReadSidecars(deployment)
+	require.NoError(t, config.WriteSidecar(deployment, "example", exampleSidecar))
 	// Then
-	require.Error(t, err, "expected malformed document error")
+	data, err := os.ReadFile(filepath.Join(deployment.SidecarsPath(), "example.yaml"))
+	require.NoError(t, err)
+	require.Equal(t, "container:\n    image: caddy:2\n", string(data))
+	document, err := config.ReadSidecars(deployment)
+	require.NoError(t, err)
+	require.Equal(t, "example", document.Sidecars["example"].Container.Name)
+}
+
+func TestSidecarInvalidWritePreservesSavedFile(t *testing.T) {
+	t.Parallel()
+	// Given
+	deployment := config.NewDeploymentDir(t.TempDir())
+	require.NoError(t, config.WriteSidecar(deployment, "example", exampleSidecar))
+	before, err := os.ReadFile(deployment.SidecarPath("example"))
+	require.NoError(t, err)
+	// When
+	writeErr := config.WriteSidecar(deployment, "example", sidecar.Definition{})
+	// Then
+	require.Error(t, writeErr)
+	after, err := os.ReadFile(deployment.SidecarPath("example"))
+	require.NoError(t, err)
+	require.Equal(t, string(before), string(after))
+}
+
+func TestSidecarInvalidFileAffectsOnlyItsOwnSidecar(t *testing.T) {
+	t.Parallel()
+	// Given
+	deployment := config.NewDeploymentDir(t.TempDir())
+	require.NoError(t, config.WriteSidecar(deployment, "example", exampleSidecar))
+	writeSidecarFile(t, deployment, "broken.yaml",
+		"container:\n  image: caddy:2\n  restartPolicy: Sometimes\n")
+	// When
+	document, err := config.ReadSidecars(deployment)
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, []string{"example"}, document.Names())
+	require.ErrorContains(t, document.Invalid["broken"],
+		"sidecars/broken.yaml: container.restartPolicy")
+}
+
+func TestSidecarTruncatedFileIsInvalid(t *testing.T) {
+	t.Parallel()
+	// Given
+	deployment := config.NewDeploymentDir(t.TempDir())
+	writeSidecarFile(t, deployment, "example.yaml", "")
+	// When
+	document, err := config.ReadSidecars(deployment)
+	// Then
+	require.NoError(t, err)
+	require.ErrorContains(t, document.Invalid["example"], "sidecars/example.yaml")
+}
+
+func TestSidecarFilesThatAreHiddenOrNotYAMLAreIgnored(t *testing.T) {
+	t.Parallel()
+	// Given
+	deployment := config.NewDeploymentDir(t.TempDir())
+	writeSidecarFile(t, deployment, "example.yaml~", "invalid")
+	writeSidecarFile(t, deployment, "example.yml", "invalid")
+	writeSidecarFile(t, deployment, "._example.yaml", "invalid")
+	// When
+	document, err := config.ReadSidecars(deployment)
+	// Then
+	require.NoError(t, err)
+	require.Empty(t, document.Sidecars)
+	require.Empty(t, document.Invalid)
+}
+
+func TestSidecarRemovalDeletesItsFile(t *testing.T) {
+	t.Parallel()
+	// Given
+	deployment := config.NewDeploymentDir(t.TempDir())
+	require.NoError(t, config.WriteSidecar(deployment, "example", exampleSidecar))
+	// When
+	require.NoError(t, config.RemoveSidecar(deployment, "example"))
+	// Then
+	require.NoFileExists(t, deployment.SidecarPath("example"))
+	require.NoError(t, config.RemoveSidecar(deployment, "example"))
 }
 
 func TestSidecarsAreOwnerReadableOnly(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not report POSIX permissions")
+	}
 	// Given
 	deployment := config.NewDeploymentDir(t.TempDir())
+	writeSidecarFile(t, deployment, "example.yaml", "")
 	//nolint:gosec // The loose mode is the precondition this test tightens.
-	require.NoError(t, os.WriteFile(deployment.SidecarsPath(), nil, 0o644))
+	require.NoError(t, os.Chmod(deployment.SidecarPath("example"), 0o644))
 	// When
-	require.NoError(t, config.WriteSidecars(deployment, sidecar.Document{
-		Version: 1, Sidecars: map[string]sidecar.Definition{
-			"example": {Container: sidecar.Container{Image: "caddy:2"}},
-		},
-	}))
+	require.NoError(t, config.WriteSidecar(deployment, "example", exampleSidecar))
 	// Then
-	info, err := os.Stat(deployment.SidecarsPath())
+	file, err := os.Stat(deployment.SidecarPath("example"))
 	require.NoError(t, err)
-	if runtime.GOOS != "windows" {
-		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	}
+	require.Equal(t, os.FileMode(0o600), file.Mode().Perm())
 }

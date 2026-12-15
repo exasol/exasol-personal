@@ -4,33 +4,29 @@
 package deploy
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/stretchr/testify/require"
 )
 
-const mcpTestDefinition = `version: 1
-sidecars:
-  mcp:
-    container:
-      image: example.org/mcp:1
-      ports:
-        - name: mcp
-          containerPort: 4896
-          hostPort: 14896
-    endpoints:
-      - port: mcp
-        scheme: http
-        path: /mcp
+const mcpTestDefinition = `container:
+  image: example.org/mcp:1
+  ports:
+    - name: mcp
+      containerPort: 4896
+      hostPort: 14896
+endpoints:
+  - port: mcp
+    scheme: http
+    path: /mcp
 `
 
 func TestMCPServerURLUsesTheSavedDefinition(t *testing.T) {
 	t.Parallel()
 	// Given
 	deployment := initLocalDeploymentForInfoTest(t)
-	writeSidecarsForInfoTest(t, deployment, mcpTestDefinition)
+	writeSidecarForInfoTest(t, deployment, MCPSidecarName, mcpTestDefinition)
 	// When
 	endpoint, err := MCPServerURL(deployment)
 	// Then
@@ -41,16 +37,16 @@ func TestMCPServerURLUsesTheSavedDefinition(t *testing.T) {
 func TestMCPServerURLRequiresAnEnabledServer(t *testing.T) {
 	t.Parallel()
 	for name, definition := range map[string]string{
-		"missing": "version: 1\nsidecars: {}\n",
-		"disabled": strings.Replace(
-			mcpTestDefinition, "  mcp:\n", "  mcp:\n    enabled: false\n", 1,
-		),
+		"missing":  "",
+		"disabled": "enabled: false\n" + mcpTestDefinition,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// Given
 			deployment := initLocalDeploymentForInfoTest(t)
-			writeSidecarsForInfoTest(t, deployment, definition)
+			if definition != "" {
+				writeSidecarForInfoTest(t, deployment, MCPSidecarName, definition)
+			}
 			// When
 			_, err := MCPServerURL(deployment)
 			// Then
@@ -59,12 +55,24 @@ func TestMCPServerURLRequiresAnEnabledServer(t *testing.T) {
 	}
 }
 
+func TestMCPServerURLReportsAnInvalidDefinition(t *testing.T) {
+	t.Parallel()
+	// Given
+	deployment := initLocalDeploymentForInfoTest(t)
+	writeSidecarForInfoTest(t, deployment, MCPSidecarName, "container: {}\n")
+	// When
+	_, err := MCPServerURL(deployment)
+	// Then
+	require.ErrorContains(t, err, "sidecars/mcp.yaml")
+	require.False(t, SuggestMCPServer(deployment))
+}
+
 func TestMCPServerURLRequiresAPublishedEndpoint(t *testing.T) {
 	t.Parallel()
 	// Given
 	deployment := initLocalDeploymentForInfoTest(t)
-	writeSidecarsForInfoTest(t, deployment,
-		"version: 1\nsidecars:\n  mcp:\n    container:\n      image: example.org/mcp:1\n")
+	writeSidecarForInfoTest(t, deployment, MCPSidecarName,
+		"container:\n  image: example.org/mcp:1\n")
 	// When
 	_, err := MCPServerURL(deployment)
 	// Then
@@ -91,10 +99,8 @@ func TestSuggestMCPServerUntilItIsEnabled(t *testing.T) {
 	// When / Then
 	require.Equal(t, CatalogSupports(MCPSidecarName), SuggestMCPServer(deployment))
 	require.False(t, SuggestMCPServer(cloud))
-	writeSidecarsForInfoTest(t, deployment, mcpTestDefinition)
+	writeSidecarForInfoTest(t, deployment, MCPSidecarName, mcpTestDefinition)
 	require.False(t, SuggestMCPServer(deployment))
-	writeSidecarsForInfoTest(t, deployment, strings.Replace(
-		mcpTestDefinition, "  mcp:\n", "  mcp:\n    enabled: false\n", 1,
-	))
+	writeSidecarForInfoTest(t, deployment, MCPSidecarName, "enabled: false\n"+mcpTestDefinition)
 	require.Equal(t, CatalogSupports(MCPSidecarName), SuggestMCPServer(deployment))
 }

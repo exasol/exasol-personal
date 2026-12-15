@@ -64,7 +64,7 @@ def test_sidecar_environment_values(service: SidecarDeployment) -> None:
             "TEST_MARKER": "initial-marker",
         }.items()
     )
-    assert password not in (service.directory / "sidecars.yaml").read_text()
+    assert password not in service.saved_path().read_text(encoding="utf-8")
 
 
 def test_sidecar_edited_definition_drops_password(service: SidecarDeployment) -> None:
@@ -100,9 +100,8 @@ def test_sidecar_secret_volume_delivers_password_as_file(
         {"name": "database", "mountPath": "/run/exasol-database", "readOnly": True}
     ]
     service.save(definition)
-    path = service.directory / "sidecars.yaml"
-    document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    document["sidecars"][service.sidecar_name]["volumes"] = [
+    document = service.saved_entry()
+    document["volumes"] = [
         {
             "name": "database",
             "secret": {
@@ -111,7 +110,7 @@ def test_sidecar_secret_volume_delivers_password_as_file(
             },
         }
     ]
-    path.write_text(yaml.safe_dump(document), encoding="utf-8")
+    service.saved_path().write_text(yaml.safe_dump(document), encoding="utf-8")
     password = service.randomize_password()
     # When
     service.deployment.start()
@@ -315,11 +314,6 @@ def _owned_containers(service: SidecarDeployment) -> list[str]:
     ).split()
 
 
-def _saved_entry(service: SidecarDeployment) -> dict[str, object]:
-    path = service.directory / "sidecars.yaml"
-    return dict(yaml.safe_load(path.read_text(encoding="utf-8"))["sidecars"]["caddy"])
-
-
 def test_sidecar_reenable_restores_edited_definition(
     service: SidecarDeployment,
 ) -> None:
@@ -334,13 +328,13 @@ def test_sidecar_reenable_restores_edited_definition(
     # When
     disabled = service.sidecar("disable")
     remaining = _owned_containers(service)
-    saved = _saved_entry(service)
+    saved = service.saved_entry()
     enabled = service.sidecar("enable")
     # Then
     assert not disabled["running"]
     assert remaining == []
     assert saved["enabled"] is False
-    assert saved["container"]["ports"][0]["hostPort"] == edited_port  # type: ignore[index]
+    assert saved["container"]["ports"][0]["hostPort"] == edited_port
     assert enabled["endpoints"] == [{"ip": "127.0.0.1", "port": edited_port}]
     assert service.response().endswith("|initial-marker")
 
@@ -348,10 +342,9 @@ def test_sidecar_reenable_restores_edited_definition(
 def test_sidecar_start_removes_disabled_definition(service: SidecarDeployment) -> None:
     # Given
     service.sidecar("enable")
-    path = service.directory / "sidecars.yaml"
-    document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    document["sidecars"]["caddy"]["enabled"] = False
-    path.write_text(yaml.safe_dump(document), encoding="utf-8")
+    document = service.saved_entry()
+    document["enabled"] = False
+    service.saved_path().write_text(yaml.safe_dump(document), encoding="utf-8")
     # When
     service.deployment.start()
     status = service.sidecar("status")
@@ -360,7 +353,7 @@ def test_sidecar_start_removes_disabled_definition(service: SidecarDeployment) -
     assert not status["running"]
     assert status["reconciliation"] == "complete"
     assert _owned_containers(service) == []
-    assert "container" in _saved_entry(service)
+    assert "container" in service.saved_entry()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 18080))
 
@@ -444,7 +437,7 @@ def test_sidecar_config_set_to_held_port_offers_recovery(
     assert f"sidecar caddy cannot bind host port {held_port} of port http" in stderr
     assert "exasol sidecar config set caddy --ports http:<available-port>" in stderr
     assert "exasol sidecar config reset caddy ports" in stderr
-    assert _saved_entry(service)["container"]["ports"][0]["hostPort"] == held_port  # type: ignore[index]
+    assert service.saved_entry()["container"]["ports"][0]["hostPort"] == held_port
 
 
 @pytest.mark.parametrize(
@@ -838,7 +831,7 @@ def test_sidecar_interrupted_enable_recovery(
 ) -> None:
     # Given
     service.sidecar("enable")
-    saved = (service.directory / "sidecars.yaml").read_bytes()
+    saved = service.saved_path().read_bytes()
     if interruption == "before-create":
         service.podman("rm", "--force", service.container)
     else:
@@ -846,7 +839,7 @@ def test_sidecar_interrupted_enable_recovery(
     # When
     service.deployment.start()
     # Then
-    assert (service.directory / "sidecars.yaml").read_bytes() == saved
+    assert service.saved_path().read_bytes() == saved
     assert service.sidecar("status")["running"]
     assert service.response().endswith("|initial-marker")
     assert "42" in service.sql()

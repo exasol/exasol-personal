@@ -5,7 +5,6 @@ package sidecar
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -37,9 +36,11 @@ type Secret map[string]SecretValue
 
 type Secrets map[string]Secret
 
+// Document holds a deployment's saved definitions. Invalid keeps the error of
+// each unusable file by its name, so the file affects only its own sidecar.
 type Document struct {
-	Version  int                   `yaml:"version"`
-	Sidecars map[string]Definition `yaml:"sidecars"`
+	Sidecars map[string]Definition
+	Invalid  map[string]error
 }
 
 type Catalog struct {
@@ -102,7 +103,7 @@ type Endpoint struct {
 }
 
 type Container struct {
-	Name            string        `yaml:"name"`
+	Name            string        `yaml:"name,omitempty"`
 	Image           string        `yaml:"image"`
 	ImagePullPolicy string        `yaml:"imagePullPolicy,omitempty"`
 	Command         []string      `yaml:"command,omitempty"`
@@ -162,31 +163,38 @@ func decode(data []byte, target any) error {
 	return nil
 }
 
-func Parse(data []byte) (Document, error) {
-	var document Document
-	if err := decode(data, &document); err != nil {
-		return Document{}, err
+// ParseDefinition reads one saved file, whose name names the sidecar.
+func ParseDefinition(name string, data []byte) (Definition, error) {
+	if !validName(name) {
+		return Definition{}, fmt.Errorf(
+			"%q is not a valid sidecar name: expected a DNS label other than database", name,
+		)
 	}
-	if document.Version != 1 || document.Sidecars == nil {
-		return Document{}, errors.New("document: version must be 1 and sidecars must be present")
+	var definition Definition
+	if err := decode(data, &definition); err != nil {
+		return Definition{}, err
 	}
-	for _, name := range document.Names() {
-		definition, err := document.Sidecars[name].named(name)
-		if err != nil {
-			return Document{}, err
-		}
-		if err := definition.validate(name); err != nil {
-			return Document{}, err
-		}
-		document.Sidecars[name] = definition
+	definition, err := definition.named(name, "")
+	if err != nil {
+		return Definition{}, err
+	}
+	if err := definition.validate(""); err != nil {
+		return Definition{}, err
 	}
 
-	return document, nil
+	return definition, nil
 }
 
 // Names orders the saved sidecars, because the map holding them does not.
 func (document Document) Names() []string {
 	return slices.Sorted(maps.Keys(document.Sidecars))
+}
+
+// AllNames orders every saved file's sidecar, valid or not.
+func (document Document) AllNames() []string {
+	names := slices.Collect(maps.Keys(document.Invalid))
+
+	return slices.Sorted(slices.Values(append(names, document.Names()...)))
 }
 
 // Desired lists the enabled sidecars, which are the ones that should run.
