@@ -4,11 +4,17 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 
+	"github.com/exasol/exasol-personal/internal/approval"
 	"github.com/exasol/exasol-personal/internal/bucketfs"
 	"github.com/exasol/exasol-personal/internal/deploy"
 	"github.com/spf13/cobra"
@@ -17,8 +23,8 @@ import (
 const (
 	bucketFlagName = "bucket"
 
-	filesystemCmdShortDesc = "Manage files in BucketFS"
-	filesystemCmdLongDesc  = filesystemCmdShortDesc + `
+	filesCmdShortDesc = "Manage files in BucketFS"
+	filesCmdLongDesc  = filesCmdShortDesc + `
 
 List, upload, download, and delete files in a BucketFS bucket of the deployment.
 Paths are relative to the bucket selected with --bucket, which defaults to
@@ -31,33 +37,33 @@ deployments are accessed through the BucketFS HTTPS service with the
 credentials stored in secrets.json, which cover bfsdefault/default.`
 )
 
-type filesystemOptions struct {
+type filesOptions struct {
 	Bucket string
 	All    bool
 }
 
-var filesystemOpts = filesystemOptions{}
+var filesOpts = filesOptions{}
 
-var filesystemCmd = &cobra.Command{
-	Use:     "filesystem",
+var filesCmd = &cobra.Command{
+	Use:     "files",
 	Aliases: []string{"fs"},
-	Short:   filesystemCmdShortDesc,
-	Long:    filesystemCmdLongDesc,
+	Short:   filesCmdShortDesc,
+	Long:    filesCmdLongDesc,
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return cmd.Help()
 	},
 }
 
-var filesystemListCmd = &cobra.Command{
+var filesListCmd = &cobra.Command{
 	Use:   "ls [<path>]",
 	Short: "List files in a bucket",
 	Long: "List the files in a bucket, or the files at or below <path>.\n\n" +
 		"Files the database installs below EXASolution-<version>/ are hidden\n" +
 		"unless --all is given.",
-	Example: `  exasol filesystem ls
-  exasol filesystem ls vs
-  exasol filesystem ls --json /buckets/bfsdefault/default`,
+	Example: `  exasol files ls
+  exasol files ls vs
+  exasol files ls --json /buckets/bfsdefault/default`,
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -71,10 +77,10 @@ var filesystemListCmd = &cobra.Command{
 		}
 
 		var paths []string
-		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket,
+		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket, nil,
 			func(backend bucketfs.Backend) error {
 				all, err := backend.List(cmd.Context())
-				paths = filterListing(all, prefix, filesystemOpts.All)
+				paths = filterListing(all, prefix, filesOpts.All)
 
 				return err
 			})
@@ -86,15 +92,15 @@ var filesystemListCmd = &cobra.Command{
 	},
 }
 
-var filesystemUploadCmd = &cobra.Command{
+var filesUploadCmd = &cobra.Command{
 	Use:   "upload <local-file> [<path>]",
 	Short: "Upload a file to a bucket",
 	Long: "Upload a local file to <path> in a bucket, replacing an existing file.\n\n" +
 		"Without <path>, or with a <path> ending in '/', the file keeps its name.\n" +
 		"The command prints the path under which SQL and UDFs read the file.",
-	Example: `  exasol filesystem upload ./adapter.jar
-  exasol filesystem upload ./adapter.jar vs/
-  exasol filesystem upload ./driver.jar jdbc/driver.jar --bucket bfsdefault/libs`,
+	Example: `  exasol files upload ./adapter.jar
+  exasol files upload ./adapter.jar vs/
+  exasol files upload ./driver.jar jdbc/driver.jar --bucket bfsdefault/libs`,
 	Args:         cobra.RangeArgs(1, 2), //nolint:mnd
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -116,6 +122,7 @@ var filesystemUploadCmd = &cobra.Command{
 		}
 
 		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket,
+			confirmArchiveDirectory(cmd, bucket, "Replacing"),
 			func(backend bucketfs.Backend) error {
 				return bucketfs.UploadFile(cmd.Context(), backend, source, path)
 			})
@@ -129,14 +136,14 @@ var filesystemUploadCmd = &cobra.Command{
 	},
 }
 
-var filesystemDownloadCmd = &cobra.Command{
+var filesDownloadCmd = &cobra.Command{
 	Use:   "download <path> [<local-file>]",
 	Short: "Download a file from a bucket",
 	Long: "Download the file at <path> in a bucket to <local-file>, replacing an existing\n" +
 		"file once the download completes. Without <local-file>, or when it is a\n" +
 		"directory, the file keeps its name.",
-	Example: `  exasol filesystem download vs/adapter.jar
-  exasol filesystem download /buckets/bfsdefault/default/vs/adapter.jar ./backup.jar`,
+	Example: `  exasol files download vs/adapter.jar
+  exasol files download /buckets/bfsdefault/default/vs/adapter.jar ./backup.jar`,
 	Args:         cobra.RangeArgs(1, 2), //nolint:mnd
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -151,7 +158,7 @@ var filesystemDownloadCmd = &cobra.Command{
 		}
 
 		var written string
-		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket,
+		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket, nil,
 			func(backend bucketfs.Backend) error {
 				var downloadErr error
 				written, downloadErr = bucketfs.DownloadFile(cmd.Context(), backend, path, target)
@@ -168,11 +175,11 @@ var filesystemDownloadCmd = &cobra.Command{
 	},
 }
 
-var filesystemRemoveCmd = &cobra.Command{
+var filesRemoveCmd = &cobra.Command{
 	Use:          "rm <path>",
 	Short:        "Delete a file from a bucket",
 	Long:         "Delete the file at <path> in a bucket.",
-	Example:      `  exasol filesystem rm vs/adapter.jar`,
+	Example:      `  exasol files rm vs/adapter.jar`,
 	Args:         cobra.ExactArgs(1),
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -185,6 +192,7 @@ var filesystemRemoveCmd = &cobra.Command{
 		}
 
 		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket,
+			confirmArchiveDirectory(cmd, bucket, "Removing"),
 			func(backend bucketfs.Backend) error {
 				return backend.Delete(cmd.Context(), path)
 			})
@@ -198,16 +206,76 @@ var filesystemRemoveCmd = &cobra.Command{
 	},
 }
 
-type filesystemResolver func(
+func confirmArchiveDirectory(
+	cmd *cobra.Command,
+	bucket bucketfs.Bucket,
+	action string,
+) bucketfs.ConfirmDirectoryChange {
+	return func(path string) error {
+		directory := bucket.InDatabasePath(path) + "/"
+		mode := rootOpts.ApprovalMode()
+		switch mode {
+		case approval.ModeApprove:
+			return nil
+		case approval.ModePrompt:
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(),
+				"%s %q will delete all files currently in it. Continue? [y/N]: ",
+				action, directory)
+			answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+			if err != nil && !errors.Is(err, io.EOF) {
+				return fmt.Errorf("failed to read approval: %w", err)
+			}
+			if confirmYes(answer) {
+				return nil
+			}
+
+			return fmt.Errorf("change canceled for %q", directory)
+		case approval.ModeNonInteractive:
+			return fmt.Errorf(
+				"%s %q requires approval because it will delete all files currently in it. "+
+					"To proceed, run:\n  %s",
+				action, directory, bucketfsRetryCommand(os.Args[1:]),
+			)
+		default:
+			return fmt.Errorf("unrecognised approval mode %q", mode)
+		}
+	}
+}
+
+func bucketfsRetryCommand(args []string) string {
+	insertAt := slices.Index(args, "--")
+	if insertAt < 0 {
+		insertAt = len(args)
+	}
+	args = slices.Insert(slices.Clone(args), insertAt, "--auto-approve")
+	const bareShellCharacters = "abcdefghijklmnopqrstuvwxyz" +
+		"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/.:=%"
+	for index, arg := range args {
+		if arg != "" && !strings.ContainsFunc(arg, func(r rune) bool {
+			return !strings.ContainsRune(bareShellCharacters, r)
+		}) {
+			continue
+		}
+		if runtime.GOOS == "windows" {
+			args[index] = "'" + strings.ReplaceAll(arg, "'", "''") + "'"
+		} else {
+			args[index] = "'" + strings.ReplaceAll(arg, "'", "'\\''") + "'"
+		}
+	}
+
+	return "exasol " + strings.Join(args, " ")
+}
+
+type filesResolver func(
 	selected bucketfs.Bucket, explicit bool, arg string,
 ) (bucketfs.Bucket, string, error)
 
 func resolveBucketfsArg(
 	cmd *cobra.Command,
 	arg string,
-	resolve filesystemResolver,
+	resolve filesResolver,
 ) (bucketfs.Bucket, string, error) {
-	selected, err := bucketfs.ParseBucket(filesystemOpts.Bucket)
+	selected, err := bucketfs.ParseBucket(filesOpts.Bucket)
 	if err != nil {
 		return bucketfs.Bucket{}, "", err
 	}
@@ -246,15 +314,15 @@ func filterListing(paths []string, prefix string, includeSystem bool) []string {
 	return filtered
 }
 
-type filesystemListJSONItem struct {
+type filesListJSONItem struct {
 	Path string `json:"path"`
 }
 
 func renderBucketfsListing(paths []string) error {
 	if commonFlags.OutputJson {
-		items := make([]filesystemListJSONItem, 0, len(paths))
+		items := make([]filesListJSONItem, 0, len(paths))
 		for _, path := range paths {
-			items = append(items, filesystemListJSONItem{Path: path})
+			items = append(items, filesListJSONItem{Path: path})
 		}
 
 		return addJSONTerminalOutput(items)
@@ -267,7 +335,7 @@ func renderBucketfsListing(paths []string) error {
 
 func registerBucketFlag(cmd *cobra.Command) {
 	cmd.Flags().StringVar(
-		&filesystemOpts.Bucket,
+		&filesOpts.Bucket,
 		bucketFlagName,
 		bucketfs.DefaultBucketID().String(),
 		"Bucket to use, as <service>/<bucket>",
@@ -277,19 +345,19 @@ func registerBucketFlag(cmd *cobra.Command) {
 // nolint: gochecknoinits
 func init() {
 	for _, cmd := range []*cobra.Command{
-		filesystemListCmd, filesystemUploadCmd, filesystemDownloadCmd, filesystemRemoveCmd,
+		filesListCmd, filesUploadCmd, filesDownloadCmd, filesRemoveCmd,
 	} {
 		requireDefaultDeploymentCompatibility(cmd)
 		requireInitializedDeploymentDir(cmd)
 		registerDeploymentDirFlag(cmd, commonFlags)
 		registerBucketFlag(cmd)
-		filesystemCmd.AddCommand(cmd)
+		filesCmd.AddCommand(cmd)
 	}
-	registerOutputFlags(filesystemListCmd, commonFlags)
-	filesystemListCmd.Flags().BoolVar(
-		&filesystemOpts.All, "all", false,
+	registerOutputFlags(filesListCmd, commonFlags)
+	filesListCmd.Flags().BoolVar(
+		&filesOpts.All, "all", false,
 		"Include files the database installs below EXASolution-<version>/",
 	)
 
-	rootCmd.AddCommand(filesystemCmd)
+	rootCmd.AddCommand(filesCmd)
 }

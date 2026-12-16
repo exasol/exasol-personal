@@ -13,7 +13,7 @@ deployments only.
   place. JDBC adapters need a Java SLC and staged adapter and driver files. See
   [Virtual schemas](virtual-schemas.md).
 - **BucketFS HTTP service:** The local deployment does not publish the BucketFS HTTP service.
-  Manage its files with `exasol filesystem`; see
+  Manage its files with `exasol files`; see
   [Connect to the database](connect.md#manage-bucketfs-files).
 
 ## Not available

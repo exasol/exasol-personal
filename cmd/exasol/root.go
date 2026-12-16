@@ -109,7 +109,8 @@ func registerAutoApproveFlag(root *cobra.Command, state *RootFlags) {
 		"auto-approve",
 		false,
 		"Approve confirmation prompts, which a run with no terminal also does "+
-			"automatically except for local runtime host preparation. Input "+
+			"automatically except for local runtime host preparation and changes to "+
+			"local BucketFS archive directories. Input "+
 			"validation and other safety checks still apply",
 	)
 }

@@ -124,15 +124,15 @@ func TestHTTPBackendRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	// When files are uploaded
-	put(t, backend, "vs/a b.jar", "jar")
+	put(t, backend, "vs/a b 100%.jar", "jar")
 	put(t, backend, "c.txt", "c")
 
 	// Then they are listed sorted and downloadable
 	paths, err := backend.List(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"c.txt", "vs/a b.jar"}, paths)
+	assert.Equal(t, []string{"c.txt", "vs/a b 100%.jar"}, paths)
 	var content bytes.Buffer
-	require.NoError(t, backend.Get(ctx, "vs/a b.jar", &content))
+	require.NoError(t, backend.Get(ctx, "vs/a b 100%.jar", &content))
 	assert.Equal(t, "jar", content.String())
 
 	// When a file is deleted
@@ -141,8 +141,8 @@ func TestHTTPBackendRoundTrip(t *testing.T) {
 	// Then it is gone
 	paths, err = backend.List(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"vs/a b.jar"}, paths)
-	assert.Contains(t, fake.requests, "PUT /default/vs/a%20b.jar")
+	assert.Equal(t, []string{"vs/a b 100%.jar"}, paths)
+	assert.Contains(t, fake.requests, "PUT /default/vs/a%20b%20100%25.jar")
 }
 
 func TestHTTPBackendUsesTheReadCredentialForReadsAndWriteCredentialForChanges(
