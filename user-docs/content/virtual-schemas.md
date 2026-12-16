@@ -31,7 +31,7 @@ Two locations below `EXA_DATA` matter for a JDBC virtual schema:
 | Driver JAR and `settings.cfg` | `$EXA_DATA/jdbc/<DRIVERNAME>/` | the ETL layer, for `IMPORT` and `EXPORT` |
 
 `$EXA_DATA/bucketfs` is the deployment's [BucketFS](connect.md#manage-bucketfs-files), and
-SQL addresses its contents under `/buckets`. `exasol filesystem upload ./example.jar vs/` writes
+SQL addresses its contents under `/buckets`. `exasol files upload ./example.jar vs/` writes
 `$EXA_DATA/bucketfs/bfsdefault/default/vs/example.jar`, which an adapter script references as
 `/buckets/bfsdefault/default/vs/example.jar`.
 
@@ -80,8 +80,8 @@ curl -L -o "$ADAPTER_JAR" \
 curl -L -o "$DRIVER_JAR" \
   "https://repo.maven.apache.org/maven2/org/postgresql/postgresql/42.7.13/$DRIVER_JAR"
 
-exasol filesystem upload "$ADAPTER_JAR" vs/ --deployment-dir "$DEPLOY_DIR"
-exasol filesystem upload "$DRIVER_JAR" vs/ --deployment-dir "$DEPLOY_DIR"
+exasol files upload "$ADAPTER_JAR" vs/ --deployment-dir "$DEPLOY_DIR"
+exasol files upload "$DRIVER_JAR" vs/ --deployment-dir "$DEPLOY_DIR"
 cp "$DRIVER_JAR" "$JDBC_DIR/"
 ```
 
@@ -163,7 +163,7 @@ JAR and `settings.cfg`, that the configuration ends with an empty line, and that
 deployment.
 
 **The adapter script cannot find its class**: Check that every `%jar` path resolves below `/buckets`
-and that `exasol filesystem ls vs` lists the files.
+and that `exasol files ls vs` lists the files.
 
 **Adapter execution or `IMPORT` reports no runtime**: Run `exasol slc list` and confirm that the
 adapter's SLC is installed. JDBC adapters require the Java SLC.

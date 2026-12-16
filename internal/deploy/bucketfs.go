@@ -30,11 +30,12 @@ func WithBucket(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 	bucket bucketfs.Bucket,
+	confirm bucketfs.ConfirmDirectoryChange,
 	function func(backend bucketfs.Backend) error,
 ) error {
-	return withDeploymentSharedLock(ctx, deployment,
+	return withDeploymentExclusiveLock(ctx, deployment,
 		func(deployment config.DeploymentDir) error {
-			backend, err := openBucket(deployment, bucket)
+			backend, err := openBucket(deployment, bucket, confirm)
 			if err != nil {
 				return err
 			}
@@ -43,14 +44,18 @@ func WithBucket(
 		})
 }
 
-func openBucket(deployment config.DeploymentDir, bucket bucketfs.Bucket) (bucketfs.Backend, error) {
+func openBucket(
+	deployment config.DeploymentDir,
+	bucket bucketfs.Bucket,
+	confirm bucketfs.ConfirmDirectoryChange,
+) (bucketfs.Backend, error) {
 	local := isLocalDeployment(deployment)
 	if err := bucketFSStatePermitsAccess(deployment, local); err != nil {
 		return nil, err
 	}
 
 	if local {
-		return bucketfs.NewLocalBackend(localruntime.DataDir(deployment), bucket), nil
+		return bucketfs.NewLocalBackend(localruntime.DataDir(deployment), bucket, confirm), nil
 	}
 
 	return openCloudBucket(deployment, bucket)

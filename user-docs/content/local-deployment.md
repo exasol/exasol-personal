@@ -41,7 +41,7 @@ password and stores it in the deployment's `secrets.json`. `exasol connect` uses
 Other SQL clients can connect as `sys` with the password from that file. Local deployments created
 by earlier launcher versions keep the credential they were created with.
 
-Manage BucketFS files with `exasol filesystem`, as described in
+Manage BucketFS files with `exasol files`, as described in
 [Connect to the database](connect.md#manage-bucketfs-files). Local deployments keep them in the
 deployment directory, so the command also works while the database is stopped. The BucketFS HTTP
 service is not available for local deployments.

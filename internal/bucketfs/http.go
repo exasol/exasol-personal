@@ -180,10 +180,8 @@ func (backend *HTTPBackend) do(
 	body io.Reader,
 	size int64,
 ) (*http.Response, error) {
-	target := backend.baseURL.JoinPath(strings.Split(path, "/")...)
-	if path == "" {
-		target = backend.baseURL
-	}
+	target := *backend.baseURL
+	target.Path += path
 
 	request, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -64,6 +65,7 @@ func extractArchive(
 	if err != nil {
 		return "", err
 	}
+	//nolint:gosec // The UDF user must traverse the published extraction directory.
 	if err := os.Chmod(staging, localDirMode); err != nil {
 		_ = os.RemoveAll(staging)
 
@@ -266,28 +268,63 @@ func mkdirAllTraversable(root *os.Root, dir string) error {
 	return nil
 }
 
-// replaceDir moves staging to target, removing a previous target directory.
-func replaceDir(staging, target string) error {
-	previous := ""
-	if info, err := os.Lstat(target); err == nil {
-		if !info.IsDir() {
-			return fmt.Errorf("cannot extract into %s: a file with that name exists", target)
-		}
-		previous = staging + ".previous"
-		if err := os.Rename(target, previous); err != nil {
-			return err
-		}
-	}
+type archiveEntry struct {
+	target string
+	staged string
+	exists bool
+}
 
-	if err := os.Rename(staging, target); err != nil {
-		if previous != "" {
-			_ = os.Rename(previous, target)
-		}
+type archiveMove struct {
+	from string
+	to   string
+}
 
+// Keep the old archive and extracted directory together until both changes succeed.
+func updateArchive(archive, directory archiveEntry) error {
+	backup, err := os.MkdirTemp(filepath.Dir(archive.target), tempFilePrefix+"*")
+	if err != nil {
 		return err
 	}
-	if previous != "" {
-		return os.RemoveAll(previous)
+
+	moves := []archiveMove{}
+	for _, entry := range []archiveEntry{archive, directory} {
+		if entry.exists {
+			saved := filepath.Join(backup, filepath.Base(entry.target))
+			moves = append(moves, archiveMove{entry.target, saved})
+		}
+	}
+	for _, entry := range []archiveEntry{archive, directory} {
+		if entry.staged != "" {
+			moves = append(moves, archiveMove{entry.staged, entry.target})
+		}
+	}
+
+	for i, move := range moves {
+		if err := os.Rename(move.from, move.to); err != nil {
+			if restoreErr := restoreArchive(moves[:i]); restoreErr != nil {
+				return errors.Join(err, fmt.Errorf(
+					"archive recovery failed; check %s: %w", backup, restoreErr,
+				))
+			}
+
+			return errors.Join(err, os.Remove(backup))
+		}
+	}
+
+	if err := os.RemoveAll(backup); err != nil {
+		return fmt.Errorf(
+			"archive change completed but could not remove backup %s: %w", backup, err,
+		)
+	}
+
+	return nil
+}
+
+func restoreArchive(moves []archiveMove) error {
+	for _, move := range slices.Backward(moves) {
+		if err := os.Rename(move.to, move.from); err != nil {
+			return err
+		}
 	}
 
 	return nil

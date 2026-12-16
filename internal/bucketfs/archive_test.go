@@ -253,3 +253,32 @@ func TestLocalBackendRefusesToExtractOverAFile(t *testing.T) {
 	require.NoError(t, listErr)
 	assert.Equal(t, []string{"lib"}, paths)
 }
+
+func TestUpdateArchiveRestoresBothEntriesIfPublishingFails(t *testing.T) {
+	t.Parallel()
+
+	// Given an existing archive and extraction, with the replacement extraction missing
+	parent := t.TempDir()
+	archive := filepath.Join(parent, "lib.zip")
+	directory := filepath.Join(parent, "lib")
+	replacement := filepath.Join(parent, "staged.zip")
+	require.NoError(t, os.WriteFile(archive, []byte("old archive"), 0o600))
+	require.NoError(t, os.Mkdir(directory, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(directory, "old.txt"), []byte("old"), 0o600))
+	require.NoError(t, os.WriteFile(replacement, []byte("new archive"), 0o600))
+
+	// When publishing the second entry fails
+	err := updateArchive(
+		archiveEntry{target: archive, staged: replacement, exists: true},
+		archiveEntry{target: directory, staged: filepath.Join(parent, "missing"), exists: true},
+	)
+
+	// Then the original archive and extraction are restored
+	require.Error(t, err)
+	content, err := os.ReadFile(archive)
+	require.NoError(t, err)
+	assert.Equal(t, "old archive", string(content))
+	content, err = os.ReadFile(filepath.Join(directory, "old.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "old", string(content))
+}

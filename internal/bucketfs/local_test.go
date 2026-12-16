@@ -22,7 +22,7 @@ func newTestLocalBackend(t *testing.T, bucket Bucket) (*LocalBackend, string) {
 	dataDir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dataDir, "bucketfs", "bfsdefault"), 0o750))
 
-	return NewLocalBackend(dataDir, bucket), dataDir
+	return NewLocalBackend(dataDir, bucket, func(string) error { return nil }), dataDir
 }
 
 func put(t *testing.T, backend Backend, path, content string) {

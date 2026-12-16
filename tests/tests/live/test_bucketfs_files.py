@@ -46,7 +46,7 @@ def local_bucketfs_deployment(
 
 def _bucketfs(deployment: Deployment, *args: str) -> CompletedProcess[str]:
     return deployment.launcher.run_command(
-        "filesystem", deployment.deployment_dir.name, *args, capture_output=True
+        "files", deployment.deployment_dir.name, *args, capture_output=True
     )
 
 
@@ -176,7 +176,7 @@ def test_local_archive_members_are_readable_by_udfs(
     assert listing.stdout.splitlines() == ["archives/lib.tar.gz"]
 
     # When the archive is deleted
-    _bucketfs(local_bucketfs_deployment, "rm", "archives/lib.tar.gz")
+    _bucketfs(local_bucketfs_deployment, "rm", "archives/lib.tar.gz", "--auto-approve")
 
     # Then UDFs no longer find the member
     _wait_until_udf_reads(local_bucketfs_deployment, member, MISSING)
