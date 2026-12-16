@@ -42,7 +42,7 @@ Verified on a local deployment (macOS, Podman) and a single-node AWS deployment 
 
 ### D1. One command group, two backends
 
-`exasol filesystem` resolves the deployment like other commands and picks a backend from the
+`exasol files` resolves the deployment like other commands and picks a backend from the
 deployment type: a filesystem backend for local deployments and an HTTPS backend for cloud
 deployments. Each backend implements list, put, get, and delete for bucket-relative paths. The
 command layer owns argument parsing, path validation, system-file filtering, and output, so both
@@ -104,9 +104,11 @@ extension, replacing an earlier extraction. Deleting the archive removes `<name>
 archive and not the extracted files, matching the cloud listing. UDF paths such as
 `/buckets/bfsdefault/default/<name>/<member>` therefore work on both deployment types.
 
-Extraction runs into a temporary directory that is renamed into place, so a failed extraction leaves
-the previous state. Entries that would land outside `<name>/`, links, and device files are rejected
-and fail the upload without storing the archive.
+Extraction is staged before the command replaces the archive and its directory. The launcher holds
+an exclusive deployment lock for file operations and retains the old archive and directory until
+both changes succeed. Replacement or removal of an existing local directory requires confirmation
+or `--auto-approve`. Entries that would land outside the extraction directory, links, and device
+files fail the upload before it stores the archive.
 
 The local bucket additionally exposes the archive file to UDFs, which cloud BucketFS hides. This
 difference is harmless and not worth a second storage layout.
@@ -134,5 +136,5 @@ file. Uploads and downloads replace existing files without prompting, like Bucke
   protects bucket contents.
 - Under rootful Docker, files below `local/runtime/exa` other than the staging directories belong to
   root. Writes to a new bucket directory must still succeed, or fail with a clear message.
-- A local upload of a file named `<name>.tar.gz` and a separate file or directory named `<name>`
-  collide. Cloud BucketFS has the same ambiguity; the command does not resolve it.
+- A pre-existing local directory can contain individually uploaded files. Approval covers replacing
+  or removing the entire directory, including those files.
