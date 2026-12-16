@@ -151,6 +151,10 @@ name can be used. Cloud deployments must be running and are accessed through the
 service, using the credentials stored in `secrets.json` and the certificate recorded at
 installation.
 
+On local deployments, `exasol files ls vs/lib` lists the files in the extracted directory, including
+archive members and files uploaded there separately. Cloud listings show archives as reported by
+the BucketFS service.
+
 On a local deployment, replacing or deleting an archive's directory removes every file in that
 directory. The launcher asks for confirmation if the directory already exists. In scripts, pass
 `--auto-approve` to allow the change, for example

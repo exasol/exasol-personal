@@ -171,9 +171,12 @@ def test_local_archive_members_are_readable_by_udfs(
     member = "/buckets/bfsdefault/default/archives/lib/inner/a.txt"
     _wait_until_udf_reads(local_bucketfs_deployment, member, marker)
 
-    # And the listing shows only the archive
+    # And the listing shows both the archive and the extracted member
     listing = _bucketfs(local_bucketfs_deployment, "ls", "archives")
-    assert listing.stdout.splitlines() == ["archives/lib.tar.gz"]
+    assert listing.stdout.splitlines() == [
+        "archives/lib.tar.gz",
+        "archives/lib/inner/a.txt",
+    ]
 
     # When the archive is deleted
     _bucketfs(local_bucketfs_deployment, "rm", "archives/lib.tar.gz", "--auto-approve")
