@@ -100,9 +100,10 @@ never appear in output or launcher logs.
 
 Uploading a `.tar.gz`, `.tgz`, `.tar`, or `.zip` file to a local bucket stores the archive and
 extracts it into `<name>/` next to it, where `<name>` is the file name without the archive
-extension, replacing an earlier extraction. Deleting the archive removes `<name>/`. `ls` lists the
-archive and not the extracted files, matching the cloud listing. UDF paths such as
-`/buckets/bfsdefault/default/<name>/<member>` therefore work on both deployment types.
+extension, replacing an earlier extraction. Deleting the archive removes `<name>/`. Local `ls`
+lists the archive and every file in its extracted directory. Cloud `ls` uses the listing returned by
+the BucketFS service. UDF paths such as `/buckets/bfsdefault/default/<name>/<member>` work on both
+deployment types.
 
 Extraction is staged before the command replaces the archive and its directory. The launcher holds
 an exclusive deployment lock for file operations and retains the old archive and directory until

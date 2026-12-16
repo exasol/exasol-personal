@@ -9,7 +9,7 @@
 
 ## 3. Local archive extraction
 
-- [x] 3.1 Extract `.tar.gz`, `.tgz`, `.tar`, and `.zip` uploads into `<name>/` in the local backend, replace earlier extractions, remove them with the archive, reject unsafe members, and hide extracted members from `ls`, with unit tests and a local live test reading a member from a UDF.
+- [x] 3.1 Extract `.tar.gz`, `.tgz`, `.tar`, and `.zip` uploads into `<name>/` in the local backend, replace earlier extractions, remove them with the archive, reject unsafe members, and list files inside extracted directories, with unit tests and a local live test reading a member from a UDF.
 
 ## 4. Cloud backend
 
