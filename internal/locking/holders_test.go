@@ -21,15 +21,21 @@ const (
 	helperProcessEnv = "LOCKING_HELPER_LOCKS_ROOT"
 )
 
-func withDeadProcess(sys *system) {
-	start := sys.processStart
-	sys.processStart = func(pid int) (processStart, error) {
-		if pid == deadPID {
-			return processStart{}, errProcessNotRunning
-		}
+// deadProcess reports deadPID as ended.
+type deadProcess struct {
+	platform
+}
 
-		return start(pid)
+func (d deadProcess) processStart(pid int) (processStart, error) {
+	if pid == deadPID {
+		return processStart{}, errProcessNotRunning
 	}
+
+	return d.platform.processStart(pid)
+}
+
+func withDeadProcess(sys *system) {
+	sys.platform = deadProcess{platform: sys.platform}
 }
 
 func writeRecords(t *testing.T, lockPath string, records ...holderRecord) {
@@ -95,19 +101,30 @@ func TestLock_PrunesRecordsOfEndedHolders(t *testing.T) {
 	require.Len(t, holderFiles(t, locksRoot(t, sys)), 2)
 }
 
-// helperSystem uses root as the locks root and puts every existing path on a
+// localRoot uses root as the locks root and puts every existing path on a
 // known local file system.
+type localRoot struct {
+	platform
+
+	root string
+}
+
+func (l localRoot) locksRoot() (string, error) {
+	return l.root, nil
+}
+
+func (localRoot) filesystemOf(path string) (filesystem, error) {
+	if _, err := os.Stat(path); err != nil {
+		return filesystem{}, err
+	}
+
+	return localFilesystem, nil
+}
+
 func helperSystem(root string) *system {
 	sys := osSystem()
 	sys.locksDirSetting = ""
-	sys.locksRoot = func() (string, error) { return root, nil }
-	sys.filesystemOf = func(path string) (filesystem, error) {
-		if _, err := os.Stat(path); err != nil {
-			return filesystem{}, err
-		}
-
-		return localFilesystem, nil
-	}
+	sys.platform = localRoot{platform: sys.platform, root: root}
 
 	return sys
 }

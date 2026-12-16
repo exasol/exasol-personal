@@ -1,20 +1,21 @@
-# Locking
+# Launcher locking
 
 ## Overview
 
-This package coordinates launcher processes that use the same directory, such as a deployment directory or the resource cache. It takes shared or exclusive operating system file locks on a lock file outside the locked directory. The operating system releases a lock when its holder exits, also after a crash or kill, so no lock outlives its process.
+The locking package, `internal/locking`, coordinates launcher processes that use the same directory, such as a deployment directory or the resource cache. It takes shared or exclusive operating system file locks on a lock file outside the locked directory. The operating system releases a lock when its holder exits, also after a crash or kill, so no lock outlives its process.
 
 A `Locker` is selected once per process and attached to the context; `With` runs a function while holding a lock. The operating system locker locks; the disabled locker never waits and never locks.
 
 ## Locks folder
 
-Lock files live in a launcher-owned folder, chosen from the file system of the launcher's durable root so that every launcher of a user on one machine chooses the same one:
+Lock files live in a launcher-owned folder, chosen so that every launcher of a user on one machine chooses the same one:
 
-- on a known local file system (ext4, XFS, Btrfs, ZFS, tmpfs, F2FS, vfat, exFAT, ntfs3, APFS, HFS+, NTFS or ReFS on a local drive): `locks` below the durable root
-- otherwise on Linux: `exasol/launcher/locks` below `/run/user/<uid>`, only if that directory is owned by the user, has mode `0700`, and is on tmpfs; the user ID comes from the process, not from `XDG_RUNTIME_DIR`, and files there get the sticky bit, which exempts them from periodic clean-up of the runtime directory
+- if `EXASOL_LAUNCHER_LOCKS_DIR` is set on Linux or macOS: the folder it names, only if the path is absolute and names an existing folder that is owned by the user, not writable by other users, and on a known local file system; the launcher never creates it, and an unusable value fails with `LocksDirError`, as does any value on Windows
+- if the launcher folder, `~/.exasol/launcher` or `%LOCALAPPDATA%\exasol\launcher` on Windows, is on a known local file system (ext4, XFS, Btrfs, ZFS, tmpfs, overlayfs, F2FS, vfat, exFAT, ntfs3, APFS, HFS+, NTFS or ReFS on a local drive): `locks` below it
+- otherwise on Linux: `exasol/launcher/locks` below `/run/user/<uid>`, only if that directory is owned by the user, not writable by other users, and on tmpfs; the user ID comes from the process, not from `XDG_RUNTIME_DIR`, which is missing under `cron` and still names the original user's directory under `sudo`, and files there get the sticky bit, which exempts them from periodic clean-up of the runtime directory
 - otherwise: no folder, and locking fails with `NoLockSupportError`
 
-While the durable root does not exist yet, its nearest existing parent decides.
+While the launcher folder does not exist yet, its nearest existing parent decides.
 
 ## Lock file names
 
@@ -56,5 +57,6 @@ Every error carries a complete user message:
 
 - `InUseError`: the path and the running holders, with the advice to wait for them or stop them
 - `OlderVersionError`: the path, the marker path, and the unlock command
-- `NoLockSupportError`: the path, why no local folder with file lock support was found or that the file system refused the lock, and `--no-lock` as the workaround when no other launcher command uses the path
+- `NoLockSupportError`: the path, why no local folder with file lock support was found or that the file system refused the lock, `EXASOL_LAUNCHER_LOCKS_DIR` except on Windows, `--no-lock` and `EXASOL_LAUNCHER_NO_LOCK` as the workaround when no other launcher command uses the path, and a link to the troubleshooting section
+- `LocksDirError`: the value of `EXASOL_LAUNCHER_LOCKS_DIR` and why it is unusable, or on Windows that it is not supported
 - `MissingDirectoryError`: the path; it matches `fs.ErrNotExist`

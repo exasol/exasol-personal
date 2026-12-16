@@ -39,7 +39,7 @@ func OpenCOSShell(ctx context.Context, deployment config.DeploymentDir) error {
 	return backend.OpenCOSShell(ctx)
 }
 
-func sshRemoteForNodeUnsafe(
+func sshRemoteForNode(
 	deployment config.DeploymentDir,
 	selectedNode string,
 ) (*remote.SSHRemote, error) {

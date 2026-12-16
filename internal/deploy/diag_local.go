@@ -39,13 +39,13 @@ func DiagnoseLocal(
 		return nil, err
 	}
 
-	return diagnoseLocalUnsafe(ctx, selectedRuntime), nil
+	return diagnoseLocalRuntime(ctx, selectedRuntime), nil
 }
 
-// diagnoseLocalUnsafe never fails on its own: each check populates whatever
+// diagnoseLocalRuntime never fails on its own: each check populates whatever
 // it can and stops at the first one that doesn't apply, so a diagnostic
 // command doesn't itself become another thing that can error out.
-func diagnoseLocalUnsafe(
+func diagnoseLocalRuntime(
 	ctx context.Context,
 	localRuntime localruntime.Runtime,
 ) *LocalDiagnostics {

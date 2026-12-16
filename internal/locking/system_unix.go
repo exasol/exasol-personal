@@ -11,9 +11,6 @@ import (
 	"os"
 	"runtime"
 	"syscall"
-
-	"github.com/exasol/exasol-personal/internal/filelock"
-	"github.com/exasol/exasol-personal/internal/launcherpaths"
 )
 
 func osSystem() *system {
@@ -23,15 +20,32 @@ func osSystem() *system {
 		uid:             os.Getuid(),
 		pid:             os.Getpid(),
 		runtimeBase:     "/run/user",
-		locksRoot:       launcherpaths.LocksRootPath,
-		filesystemOf:    filesystemOf,
-		identity:        directoryIdentity,
-		fileOwner:       fileOwner,
-		openLockFile:    openLockFile,
-		tryLock:         filelock.TryLock,
-		processStart:    processStartOf,
-		isTransient:     func(error) bool { return false },
+		platform:        osPlatform{},
 	}
+}
+
+func (osPlatform) filesystemOf(path string) (filesystem, error) {
+	return filesystemOf(path)
+}
+
+func (osPlatform) identity(path string) (string, error) {
+	return directoryIdentity(path)
+}
+
+func (osPlatform) fileOwner(info fs.FileInfo) (int, bool) {
+	return fileOwner(info)
+}
+
+func (osPlatform) openLockFile(path string) (*os.File, error) {
+	return openLockFile(path)
+}
+
+func (osPlatform) processStart(pid int) (processStart, error) {
+	return processStartOf(pid)
+}
+
+func (osPlatform) isTransient(error) bool {
+	return false
 }
 
 // directoryIdentity identifies path by device and inode, which survive a

@@ -376,9 +376,7 @@ func (l *osLocker) openAndLock(
 			return nil, "", errors.Join(err, file.Close())
 		}
 	}
-	if l.sys.beforeLock != nil {
-		l.sys.beforeLock(lockPath)
-	}
+	l.sys.beforeLock(lockPath)
 
 	if err := l.sys.tryLock(file, mode == Exclusive); err != nil {
 		_ = file.Close()

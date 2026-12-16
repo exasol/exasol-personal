@@ -483,10 +483,10 @@ func TestRunStartupMigration_WaitsForAnotherLauncherToFinishMigrating(t *testing
 	// Given another launcher migrates
 	setTestHome(t, t.TempDir())
 	legacyPath := seedLegacyDeployment(t, "default")
-	durableRoot, err := launcherpaths.DurableRootPath()
+	launcherDir, err := launcherpaths.LauncherDirPath()
 	require.NoError(t, err)
-	require.NoError(t, os.MkdirAll(durableRoot, 0o700))
-	other, err := locking.NewOSLocker().Lock(t.Context(), durableRoot, locking.Exclusive)
+	require.NoError(t, os.MkdirAll(launcherDir, 0o700))
+	other, err := locking.NewOSLocker().Lock(t.Context(), launcherDir, locking.Exclusive)
 	require.NoError(t, err)
 
 	// When this launcher starts
@@ -519,9 +519,9 @@ func TestRunStartupMigration_ChecksKeptItemsAlongsideOtherLaunchers(t *testing.T
 	history, err := launcherpaths.HistoryFilePath()
 	require.NoError(t, err)
 	seedFile(t, history, "new")
-	durableRoot, err := launcherpaths.DurableRootPath()
+	launcherDir, err := launcherpaths.LauncherDirPath()
 	require.NoError(t, err)
-	holdFromOtherLauncher(t, durableRoot, locking.Shared)
+	holdFromOtherLauncher(t, launcherDir, locking.Shared)
 	ctx, cancel := context.WithTimeout(withTestLocker(t.Context()), 2*time.Second)
 	defer cancel()
 

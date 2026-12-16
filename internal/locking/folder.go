@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/exasol/exasol-personal/internal/filelock"
 	"github.com/exasol/exasol-personal/internal/launcherpaths"
 )
 
@@ -37,26 +38,46 @@ type filesystem struct {
 	local bool
 }
 
+// platform holds the operating system calls of the locker. Tests replace
+// single calls by embedding the operating system's platform.
+type platform interface {
+	locksRoot() (string, error)
+	filesystemOf(path string) (filesystem, error)
+	identity(path string) (string, error)
+	fileOwner(info fs.FileInfo) (int, bool)
+	openLockFile(path string) (*os.File, error)
+	tryLock(file *os.File, exclusive bool) error
+	processStart(pid int) (processStart, error)
+	isTransient(err error) bool
+	// beforeLock runs between opening and locking a lock file.
+	beforeLock(lockPath string)
+}
+
 // system holds everything that depends on the operating system, so tests can
 // replace it.
 type system struct {
+	platform
+
 	// locksDirSetting is the value of LocksDirEnvVar, or empty if unset.
 	locksDirSetting string
 	goos            string
 	uid             int
 	pid             int
 	runtimeBase     string
-	locksRoot       func() (string, error)
-	filesystemOf    func(path string) (filesystem, error)
-	identity        func(path string) (string, error)
-	fileOwner       func(info fs.FileInfo) (int, bool)
-	openLockFile    func(path string) (*os.File, error)
-	tryLock         func(file *os.File, exclusive bool) error
-	processStart    func(pid int) (processStart, error)
-	isTransient     func(err error) bool
-	// beforeLock runs between opening and locking a lock file.
-	beforeLock func(lockPath string)
 }
+
+// osPlatform is the platform of the operating system the launcher runs on.
+type osPlatform struct{}
+
+func (osPlatform) locksRoot() (string, error) {
+	return launcherpaths.LocksRootPath()
+}
+
+func (osPlatform) tryLock(file *os.File, exclusive bool) error {
+	return filelock.TryLock(file, exclusive)
+}
+
+func (osPlatform) beforeLock(string) {}
 
 type locksFolder struct {
 	path string
@@ -74,7 +95,7 @@ func (e *noLocalFolderError) Error() string {
 }
 
 // selectFolder picks the folder that LocksDirEnvVar sets or, without it, the
-// locks folder from the file system of the durable root, so that every
+// locks folder from the file system of the launcher folder, so that every
 // launcher of a user on one machine picks the same one.
 func (s *system) selectFolder() (locksFolder, error) {
 	if s.locksDirSetting != "" {

@@ -16,7 +16,7 @@ import (
 )
 
 //nolint:paralleltest // Fake runner resource resolution is process-sensitive.
-func TestDiagnoseLocalUnsafe_NonLocalDeployment(t *testing.T) {
+func TestDiagnoseLocalRuntime_NonLocalDeployment(t *testing.T) {
 	deployment := config.NewDeploymentDir(t.TempDir())
 	if err := os.MkdirAll(deployment.InfrastructureDir(), 0o700); err != nil {
 		t.Fatalf("create infrastructure dir failed: %v", err)
@@ -27,7 +27,7 @@ description: test infrastructure
 backend: tofu
 `)
 
-	diagnostics := diagnoseLocalUnsafe(
+	diagnostics := diagnoseLocalRuntime(
 		resourcetest.UnlockedContext(),
 		localruntime.NewMacVMRuntime(deployment, nil),
 	)
@@ -41,14 +41,14 @@ backend: tofu
 }
 
 //nolint:paralleltest // Fake runner resource resolution is process-sensitive.
-func TestDiagnoseLocalUnsafe_VMNotRunning(t *testing.T) {
+func TestDiagnoseLocalRuntime_VMNotRunning(t *testing.T) {
 	skipOnWindows(t)
 
 	deployment := newLocalTestDeployment(t)
 	ensureLocalRuntimeWorkDir(t, deployment)
 	resolver := writeFakeCombinedRunner(t, `{"running":false}`, "")
 
-	diagnostics := diagnoseLocalUnsafe(
+	diagnostics := diagnoseLocalRuntime(
 		resourcetest.UnlockedContext(), localruntime.NewMacVMRuntime(deployment, resolver),
 	)
 
@@ -65,7 +65,7 @@ func TestDiagnoseLocalUnsafe_VMNotRunning(t *testing.T) {
 }
 
 //nolint:paralleltest // Fake runner resource resolution is process-sensitive.
-func TestDiagnoseLocalUnsafe_VMRunningReportsPortsAndHealth(t *testing.T) {
+func TestDiagnoseLocalRuntime_VMRunningReportsPortsAndHealth(t *testing.T) {
 	skipOnWindows(t)
 
 	deployment := newLocalTestDeployment(t)
@@ -76,7 +76,7 @@ func TestDiagnoseLocalUnsafe_VMRunningReportsPortsAndHealth(t *testing.T) {
 	ctx, cancel := context.WithTimeout(resourcetest.UnlockedContext(), 250*time.Millisecond)
 	defer cancel()
 
-	diagnostics := diagnoseLocalUnsafe(
+	diagnostics := diagnoseLocalRuntime(
 		ctx, localruntime.NewMacVMRuntime(deployment, resolver),
 	)
 
@@ -95,7 +95,7 @@ func TestDiagnoseLocalUnsafe_VMRunningReportsPortsAndHealth(t *testing.T) {
 }
 
 //nolint:paralleltest // Fake runner resource resolution is process-sensitive.
-func TestDiagnoseLocalUnsafe_VMRunningMatchesRunningState_NoWarning(t *testing.T) {
+func TestDiagnoseLocalRuntime_VMRunningMatchesRunningState_NoWarning(t *testing.T) {
 	skipOnWindows(t)
 
 	deployment := newLocalTestDeployment(t)
@@ -105,7 +105,7 @@ func TestDiagnoseLocalUnsafe_VMRunningMatchesRunningState_NoWarning(t *testing.T
 	ctx, cancel := context.WithTimeout(resourcetest.UnlockedContext(), 250*time.Millisecond)
 	defer cancel()
 
-	diagnostics := diagnoseLocalUnsafe(
+	diagnostics := diagnoseLocalRuntime(
 		ctx,
 		localruntime.NewMacVMRuntime(deployment, resolver),
 	)
@@ -117,7 +117,7 @@ func TestDiagnoseLocalUnsafe_VMRunningMatchesRunningState_NoWarning(t *testing.T
 }
 
 //nolint:paralleltest // Fake runner resource resolution is process-sensitive.
-func TestDiagnoseLocalUnsafe_VMRunningButStateNotRunning_Warning(t *testing.T) {
+func TestDiagnoseLocalRuntime_VMRunningButStateNotRunning_Warning(t *testing.T) {
 	skipOnWindows(t)
 
 	deployment := newLocalTestDeployment(t)
@@ -130,7 +130,7 @@ func TestDiagnoseLocalUnsafe_VMRunningButStateNotRunning_Warning(t *testing.T) {
 	ctx, cancel := context.WithTimeout(resourcetest.UnlockedContext(), 250*time.Millisecond)
 	defer cancel()
 
-	diagnostics := diagnoseLocalUnsafe(
+	diagnostics := diagnoseLocalRuntime(
 		ctx,
 		localruntime.NewMacVMRuntime(deployment, resolver),
 	)
@@ -142,7 +142,7 @@ func TestDiagnoseLocalUnsafe_VMRunningButStateNotRunning_Warning(t *testing.T) {
 
 // writeFakeWorkflowState persists the given workflow state (one of the
 // config.WorkflowState* structs) to the deployment's launcher state file, so
-// diagnoseLocalUnsafe's orphaned-VM check has something concrete to compare
+// diagnoseLocalRuntime's orphaned-VM check has something concrete to compare
 // the fake runner's reported VM status against.
 func writeFakeWorkflowState(t *testing.T, deployment config.DeploymentDir, state any) {
 	t.Helper()

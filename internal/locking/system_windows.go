@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/exasol/exasol-personal/internal/filelock"
-	"github.com/exasol/exasol-personal/internal/launcherpaths"
 	"golang.org/x/sys/windows"
 )
 
@@ -25,15 +23,32 @@ func osSystem() *system {
 		goos:            runtime.GOOS,
 		uid:             os.Getuid(),
 		pid:             os.Getpid(),
-		locksRoot:       launcherpaths.LocksRootPath,
-		filesystemOf:    filesystemOf,
-		identity:        directoryIdentity,
-		fileOwner:       func(fs.FileInfo) (int, bool) { return 0, false },
-		openLockFile:    openLockFile,
-		tryLock:         filelock.TryLock,
-		processStart:    processStartOf,
-		isTransient:     isTransientFileError,
+		platform:        osPlatform{},
 	}
+}
+
+func (osPlatform) filesystemOf(path string) (filesystem, error) {
+	return filesystemOf(path)
+}
+
+func (osPlatform) identity(path string) (string, error) {
+	return directoryIdentity(path)
+}
+
+func (osPlatform) fileOwner(fs.FileInfo) (int, bool) {
+	return 0, false
+}
+
+func (osPlatform) openLockFile(path string) (*os.File, error) {
+	return openLockFile(path)
+}
+
+func (osPlatform) processStart(pid int) (processStart, error) {
+	return processStartOf(pid)
+}
+
+func (osPlatform) isTransient(err error) bool {
+	return isTransientFileError(err)
 }
 
 // Windows refuses to open, create, rename, or delete a file while another
