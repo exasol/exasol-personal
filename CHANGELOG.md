@@ -8,8 +8,9 @@ Notable user-facing changes to Exasol Personal are documented here.
 
 - `exasol files`, or `exasol fs` for short, lists, uploads, downloads, and deletes BucketFS
   files on local and cloud deployments, for example `exasol files upload ./adapter.jar vs/`.
-  Uploaded archives are extracted for UDFs on both. Local deployments can be managed while stopped;
-  cloud deployments use the BucketFS credentials stored in `secrets.json`.
+  Uploaded archives are extracted for UDFs on both. Local listings include extracted files, and
+  local deployments can be managed while stopped. Cloud deployments use the BucketFS credentials
+  stored in `secrets.json`.
 
 - Version checks carry a machine ID, a random hashed value that the launcher stores in a
   `machine-id` file in its directory and shares between all deployments of the OS user. The

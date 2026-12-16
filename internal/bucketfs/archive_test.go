@@ -145,10 +145,14 @@ func TestLocalBackendExtractsUploadedArchives(t *testing.T) {
 				assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
 			}
 
-			// And the listing shows only the archive
+			// And the listing shows the archive and each extracted file
 			paths, err := backend.List(context.Background())
 			require.NoError(t, err)
-			assert.Equal(t, []string{"vs/" + name}, paths)
+			assert.Equal(t, []string{
+				"vs/" + name,
+				"vs/lib/inner/a.txt",
+				"vs/lib/inner/run.sh",
+			}, paths)
 		})
 	}
 }
