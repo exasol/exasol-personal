@@ -59,13 +59,14 @@ func (runner *scriptedRunner) called(prefix string) bool {
 
 func nanoLikeSpec() ContainerSpec {
 	return ContainerSpec{
-		Name:            "exasol-db-test",
-		Image:           "exasol/nano:test",
-		Replace:         true,
-		NestedSandbox:   true,
-		SecurityOptions: []string{"label=disable"},
-		Entrypoint:      []string{"/bin/server", "--verbose"},
-		Args:            []string{"init"},
+		Name:                "exasol-db-test",
+		Image:               "exasol/nano:test",
+		Replace:             true,
+		NestedSandbox:       true,
+		HostCgroupNamespace: true,
+		SecurityOptions:     []string{"label=disable"},
+		Entrypoint:          []string{"/bin/server", "--verbose"},
+		Args:                []string{"init"},
 		Mounts: []Mount{
 			{Kind: MountImage, Source: "slc:1", Target: "/exa/slc/python", Writable: true},
 		},
@@ -101,6 +102,7 @@ func TestDockerCreate_SpellsSpecForDocker(t *testing.T) {
 		"--security-opt seccomp=unconfined --security-opt apparmor=unconfined "+
 			"--security-opt systempaths=unconfined --security-opt label=disable",
 	)
+	require.Contains(t, run, "--cgroupns=host ")
 	require.Contains(t, run, "--mount type=image,source=slc:1,destination=/exa/slc/python ")
 	require.True(t, strings.HasSuffix(run,
 		"--entrypoint /bin/server exasol/nano:test --verbose init"), run)

@@ -79,6 +79,8 @@ type ContainerSpec struct {
 	// The database image depends on both.
 	SharedMemorySize string
 	ProcessLimit     string
+	// HostCgroupNamespace shows the container its full cgroup hierarchy.
+	HostCgroupNamespace bool
 	// NestedSandbox lets processes in the container create the nested
 	// namespaces the UDF sandbox runs in.
 	NestedSandbox   bool

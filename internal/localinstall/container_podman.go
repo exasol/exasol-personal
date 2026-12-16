@@ -467,6 +467,9 @@ func podmanResourceArgs(args []string, spec ContainerSpec, dialect cliDialect) [
 	if spec.ProcessLimit != "" && goruntime.GOOS != "windows" {
 		args = append(args, "--pids-limit="+spec.ProcessLimit)
 	}
+	if spec.HostCgroupNamespace {
+		args = append(args, "--cgroupns=host")
+	}
 	for _, capability := range spec.Capabilities {
 		args = append(args, "--cap-add", capability)
 	}
