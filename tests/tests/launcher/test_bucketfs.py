@@ -5,6 +5,7 @@
 
 import json
 import subprocess
+import zipfile
 from pathlib import Path
 from typing import Final
 
@@ -45,7 +46,7 @@ def _bucketfs(
     exasol_path: str, deployment: Path, *args: str
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [exasol_path, "filesystem", *args, "--deployment-dir", str(deployment)],
+        [exasol_path, "files", *args, "--deployment-dir", str(deployment)],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -120,6 +121,59 @@ def test_upload_replaces_an_existing_file(
     # Then the bucket holds the new content
     assert result.returncode == 0, result.stderr
     assert (_data_dir(saved_local) / DEFAULT_BUCKET / "a.txt").read_text() == "new"
+
+
+def test_archive_directory_changes_require_approval(
+    exasol_path: str, saved_local: Path, tmp_path: Path
+) -> None:
+    # Given unrelated files in the local archive's extraction directory
+    bucket = "bfsdefault/libs"
+    directory = _data_dir(saved_local) / "bucketfs" / bucket / "lib files"
+    directory.mkdir(parents=True)
+    (directory / "previous.txt").write_text("keep")
+    source = tmp_path / "lib files.zip"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("new.txt", "new")
+
+    # When a non-interactive upload would replace that directory
+    args = ("upload", str(source), "--bucket", bucket)
+    rejected = _bucketfs(exasol_path, saved_local, *args)
+
+    # Then the CLI gives a retry command and leaves both paths alone
+    assert rejected.returncode != 0
+    assert f"/buckets/{bucket}/lib files/" in rejected.stderr
+    assert "exasol files upload" in rejected.stderr
+    assert "--auto-approve" in rejected.stderr
+    assert f"--bucket {bucket}" in rejected.stderr
+    assert "--deployment-dir" in rejected.stderr
+    assert str(saved_local) in rejected.stderr
+    assert (directory / "previous.txt").read_text() == "keep"
+    assert not (directory.parent / source.name).exists()
+
+    # When the user explicitly approves the replacement
+    uploaded = _bucketfs(exasol_path, saved_local, *args, "--auto-approve")
+
+    # Then the new extraction replaces the old directory
+    assert uploaded.returncode == 0, uploaded.stderr
+    assert (directory / "new.txt").read_text() == "new"
+    assert not (directory / "previous.txt").exists()
+
+    # When the user removes the archive without approval
+    args = ("rm", source.name, "--bucket", bucket)
+    rejected = _bucketfs(exasol_path, saved_local, *args)
+
+    # Then the archive and extracted directory stay in place
+    assert rejected.returncode != 0
+    assert (directory.parent / source.name).is_file()
+    assert (directory / "new.txt").read_text() == "new"
+
+    # When the user approves removal
+    removed = _bucketfs(exasol_path, saved_local, *args, "--auto-approve")
+
+    # Then both are gone
+    assert removed.returncode == 0, removed.stderr
+    assert not directory.exists()
+    assert not (directory.parent / source.name).exists()
 
 
 def test_upload_to_another_local_bucket(
@@ -376,7 +430,7 @@ def test_stopped_cloud_deployment_is_refused(
     assert "run `exasol start` first" in result.stderr
 
 
-def test_fs_alias_runs_the_filesystem_command(
+def test_fs_alias_runs_the_files_command(
     exasol_path: str, saved_local: Path, tmp_path: Path
 ) -> None:
     # Given a local file

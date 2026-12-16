@@ -6,8 +6,8 @@ Notable user-facing changes to Exasol Personal are documented here.
 
 ### Added
 
-- `exasol filesystem`, or `exasol fs` for short, lists, uploads, downloads, and deletes BucketFS
-  files on local and cloud deployments, for example `exasol filesystem upload ./adapter.jar vs/`.
+- `exasol files`, or `exasol fs` for short, lists, uploads, downloads, and deletes BucketFS
+  files on local and cloud deployments, for example `exasol files upload ./adapter.jar vs/`.
   Uploaded archives are extracted for UDFs on both. Local deployments can be managed while stopped;
   cloud deployments use the BucketFS credentials stored in `secrets.json`.
 

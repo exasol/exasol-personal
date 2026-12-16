@@ -25,20 +25,24 @@ const (
 	tempFilePrefix = ".bucketfs-"
 )
 
+type ConfirmDirectoryChange func(path string) error
+
 // LocalBackend stores a bucket in a directory of a local deployment's data directory.
 type LocalBackend struct {
 	dataDir string
 	dir     string
+	confirm ConfirmDirectoryChange
 }
 
 var _ Backend = (*LocalBackend)(nil)
 
 // NewLocalBackend returns the backend for bucket below a local deployment's data
 // directory, where the database finds it as /buckets/<service>/<bucket>.
-func NewLocalBackend(dataDir string, bucket Bucket) *LocalBackend {
+func NewLocalBackend(dataDir string, bucket Bucket, confirm ConfirmDirectoryChange) *LocalBackend {
 	return &LocalBackend{
 		dataDir: dataDir,
 		dir:     filepath.Join(dataDir, "bucketfs", bucket.Service, bucket.Name),
+		confirm: confirm,
 	}
 }
 
@@ -111,14 +115,21 @@ func (backend *LocalBackend) Put(
 	_ int64,
 ) error {
 	target := backend.filePath(path)
-	if info, err := os.Stat(target); err == nil && info.IsDir() {
+	info, err := os.Lstat(target)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if info != nil && info.IsDir() {
 		return fmt.Errorf("cannot replace directory %s with a file", path)
 	}
-	extractTo := ""
-	if dir, ok := extractionDir(path); ok {
-		extractTo = backend.filePath(dir)
-		if info, err := os.Stat(extractTo); err == nil && !info.IsDir() {
-			return fmt.Errorf("cannot extract %s: a file named %s exists", path, dir)
+
+	dir, archive := extractionDir(path)
+	var extractTo string
+	var oldExtraction bool
+	if archive {
+		extractTo, oldExtraction, err = backend.checkExtractionDirectory(dir, true)
+		if err != nil {
+			return err
 		}
 	}
 	if err := backend.ensureDir(filepath.Dir(target)); err != nil {
@@ -142,11 +153,14 @@ func (backend *LocalBackend) Put(
 	}
 	defer os.RemoveAll(staging)
 
-	if err := os.Rename(tempPath, target); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	return replaceDir(staging, extractTo)
+	return updateArchive(
+		archiveEntry{target: target, staged: tempPath, exists: info != nil},
+		archiveEntry{target: extractTo, staged: staging, exists: oldExtraction},
+	)
 }
 
 func (backend *LocalBackend) Get(_ context.Context, path string, dest io.Writer) error {
@@ -178,18 +192,54 @@ func (backend *LocalBackend) Delete(_ context.Context, path string) error {
 	if info.IsDir() {
 		return fmt.Errorf("%w: %s", ErrNotFound, path)
 	}
-	if err := os.Remove(target); err != nil {
-		return err
-	}
-
 	if dir, ok := extractionDir(path); ok {
-		extracted := backend.filePath(dir)
-		if info, err := os.Lstat(extracted); err == nil && info.IsDir() {
-			return os.RemoveAll(extracted)
+		extracted, exists, err := backend.checkExtractionDirectory(dir, false)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return updateArchive(
+				archiveEntry{target: target, exists: true},
+				archiveEntry{target: extracted, exists: true},
+			)
 		}
 	}
 
-	return nil
+	return os.Remove(target)
+}
+
+func (backend *LocalBackend) checkExtractionDirectory(
+	path string, replacing bool,
+) (string, bool, error) {
+	if _, err := CleanPath(path); err != nil {
+		return "", false, err
+	}
+	if IsSystemPath(path) {
+		return "", false, fmt.Errorf("cannot change %s: %w", path, ErrSystemPath)
+	}
+
+	target := backend.filePath(path)
+	info, err := os.Lstat(target)
+	if errors.Is(err, fs.ErrNotExist) {
+		return target, false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if !info.IsDir() {
+		if !replacing {
+			return target, false, nil
+		}
+
+		return "", false, fmt.Errorf(
+			"cannot use archive directory %s: a file with that name exists", path,
+		)
+	}
+	if backend.confirm == nil {
+		return "", false, fmt.Errorf("changing archive directory %s requires approval", path)
+	}
+
+	return target, true, backend.confirm(path)
 }
 
 func (backend *LocalBackend) filePath(path string) string {
@@ -207,6 +257,7 @@ func (backend *LocalBackend) ensureDir(dir string) error {
 	current := backend.dataDir
 	for component := range strings.SplitSeq(relative, string(filepath.Separator)) {
 		current = filepath.Join(current, component)
+		//nolint:gosec // The UDF user must traverse this directory.
 		err := os.Mkdir(current, localDirMode)
 		if errors.Is(err, fs.ErrExist) {
 			continue
@@ -214,6 +265,7 @@ func (backend *LocalBackend) ensureDir(dir string) error {
 		if err != nil {
 			return fmt.Errorf("failed to create bucket directory %s: %w", current, err)
 		}
+		//nolint:gosec // The UDF user must traverse this directory despite the launcher umask.
 		if err := os.Chmod(current, localDirMode); err != nil {
 			return err
 		}
