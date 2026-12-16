@@ -24,6 +24,9 @@ type StartConfig struct {
 	// engine. It runs once the directory's final location is settled, after any
 	// recovery or migration has replaced it, and before the container is created.
 	PrepareDataDir func(ctx context.Context, dataDir string) error
+	// AlreadyRunning, when set, is called when Start leaves a container running
+	// that was up before, whether or not Start then succeeds.
+	AlreadyRunning func()
 }
 
 type VersionCheckConfig struct {
@@ -51,5 +54,7 @@ type LocalInstall interface {
 	Start(ctx context.Context, out, outErr io.Writer, config StartConfig) error
 	Stop(ctx context.Context, out, outErr io.Writer) error
 	Status(ctx context.Context, out, outErr io.Writer) (*InstallStatus, error)
+	// Report describes the database container's fate while it still exists.
+	Report(ctx context.Context) (*ContainerReport, error)
 	Destroy(ctx context.Context, out, outErr io.Writer) error
 }

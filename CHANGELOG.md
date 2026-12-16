@@ -39,6 +39,19 @@ Notable user-facing changes to Exasol Personal are documented here.
 
 ### Fixed
 
+- When the database of a local deployment fails to start, `exasol start` and `exasol install` now
+  report why, with the last lines of the database's own output, instead of only a connection
+  timeout such as `context deadline exceeded`.
+
+- On macOS, a failed start no longer leaves the local virtual machine running while the deployment
+  is recorded as stopped. `exasol stop` shuts down a virtual machine left running by an earlier
+  version or a killed command, and one that does not respond. Until then, `exasol start`,
+  `exasol deploy`, and `exasol install` ask for `exasol stop` instead of failing with
+  `VM is already running`.
+
+- On macOS, running `exasol deploy` or `exasol install` again on a running local deployment
+  succeeds and keeps its connections open, instead of marking the deployment as failed.
+
 - On macOS, a sidecar whose host port is already in use no longer leaves the other sidecars
   without host endpoints. Only that sidecar fails, with the port conflict and the
   `exasol sidecar config` commands that select another port.

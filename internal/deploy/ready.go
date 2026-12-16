@@ -107,7 +107,7 @@ func WaitForLocalDatabaseStarted(ctx context.Context, runtime localruntime.Runti
 		diagnosisCtx, cancel := context.WithTimeout(ctx, localReadinessDiagnosisWindow)
 		defer cancel()
 
-		return diagnoseLocalFailure(diagnosisCtx, runtime, err)
+		return explainLocalDatabaseNotReady(diagnosisCtx, runtime, err)
 	}
 
 	return nil

@@ -166,28 +166,6 @@ func TestMacVMRuntimePrepareKeepsGuestOfRecordedRunner(t *testing.T) {
 }
 
 //nolint:paralleltest // test runner scripts fork executable fixtures.
-func TestMacVMRuntimePrepareStopsRunningVMBeforeReplacingGuest(t *testing.T) {
-	requirePOSIXRunnerTest(t)
-
-	// Given a running VM whose guest came from a different runner
-	eventsPath := filepath.Join(t.TempDir(), "events")
-	runtime := newPreparedGuestRuntime(t, eventsPath, "2.0.0-dev", "1.1.0")
-	if err := os.WriteFile(
-		filepath.Join(runtime.paths.WorkDir, "running"), nil, markerFileMode,
-	); err != nil {
-		t.Fatalf("failed to mark the VM as running: %v", err)
-	}
-
-	// When
-	if err := runtime.Prepare(context.Background(), nil, nil, PrepareOptions{}); err != nil {
-		t.Fatalf("failed to prepare runtime: %v", err)
-	}
-
-	// Then the VM stops before its guest disk is rewritten
-	assertRunnerEvents(t, eventsPath, "runner-stop", "runner-init")
-}
-
-//nolint:paralleltest // test runner scripts fork executable fixtures.
 func TestMacVMRuntimePrepareKeepsRecordedVersionWhenReplacementFails(t *testing.T) {
 	requirePOSIXRunnerTest(t)
 

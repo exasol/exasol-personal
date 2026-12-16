@@ -9,11 +9,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localports"
+	"github.com/exasol/exasol-personal/internal/localruntime"
 	"github.com/exasol/exasol-personal/internal/resource"
 )
 
@@ -401,6 +405,27 @@ func TestWorkflowStatePermitsStop_RequiresStopForRunningDeployment(t *testing.T)
 	}
 }
 
+// The caller holds the deployment lock, so a recorded operation is a leftover of
+// a launcher that was killed.
+func TestWorkflowStatePermitsStop_RunsForAbandonedStart(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	_, state := deploymentInState(
+		t, &config.WorkflowStateOperationInProgress{Operation: config.StartOperation},
+	)
+
+	// When
+	decision, err := workflowStatePermitsStop(state)
+	// Then
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if !decision.shouldRun {
+		t.Fatalf("expected stop to run, got guidance %q", decision.guidance)
+	}
+}
+
 func TestWorkflowStatePermitsStop_GuidesForAlreadyStoppedDeployment(t *testing.T) {
 	t.Parallel()
 
@@ -509,6 +534,189 @@ func TestRecordLifecycleFailureRestoresPriorStateWhenRuntimeStopped(t *testing.T
 	if _, stopped := workflowState.(*config.WorkflowStateStopped); !stopped {
 		t.Fatalf("expected stopped state, got %T", workflowState)
 	}
+}
+
+// newStrandedVMDeployment returns a deployment in the given state whose VM runs
+// while its database container is between two restarts.
+func newStrandedVMDeployment(
+	t *testing.T, workflowState any,
+) (context.Context, config.DeploymentDir, *config.ExasolPersonalState) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("only the macOS runtime has a virtual machine")
+	}
+
+	script := `#!/bin/sh
+case "$1" in
+  status) if [ -f vm-down ]; then echo '{"running":false}'; else echo '{"running":true}'; fi ;;
+  stop) touch vm-down ;;
+  run)
+    case "$*" in
+      *"podman ps"*) echo '[{"Names":["exasol-db-local-test"],"State":"exited"}]' ;;
+    esac ;;
+  *) exit 1 ;;
+esac
+`
+	deployment := newLocalTestDeployment(t)
+	ensureLocalRuntimeWorkDir(t, deployment)
+	if err := os.MkdirAll(
+		filepath.Join(newLocalRuntimeTestPaths(deployment).WorkDir, "vm"), 0o700,
+	); err != nil {
+		t.Fatalf("create VM dir failed: %v", err)
+	}
+	if err := os.MkdirAll(deployment.InstallationDir(), 0o700); err != nil {
+		t.Fatalf("create installation dir failed: %v", err)
+	}
+	if err := writeLocalDeploymentArtifacts(deployment, &localruntime.VMRuntimeEndpoint{
+		DBPort: 28563,
+	}); err != nil {
+		t.Fatalf("write deployment artifacts failed: %v", err)
+	}
+	state, err := config.ReadExasolPersonalState(deployment)
+	if err != nil {
+		t.Fatalf("read state failed: %v", err)
+	}
+	if err := state.SetWorkflowStateAndWrite(workflowState, deployment); err != nil {
+		t.Fatalf("write workflow state failed: %v", err)
+	}
+	ctx := resource.NewContext(
+		context.Background(), newTestResolverForRunner(t, []byte(script)),
+	)
+
+	return ctx, deployment, state
+}
+
+func assertVMAndState(
+	t *testing.T, deployment config.DeploymentDir, wantRunning bool, wantState any,
+) {
+	t.Helper()
+
+	marker := filepath.Join(newLocalRuntimeTestPaths(deployment).WorkDir, "vm-down")
+	if _, err := os.Stat(marker); os.IsNotExist(err) != wantRunning {
+		t.Fatalf("expected VM running = %t, got marker error %v", wantRunning, err)
+	}
+	persisted, err := config.ReadExasolPersonalState(deployment)
+	if err != nil {
+		t.Fatalf("read state failed: %v", err)
+	}
+	if workflowState := mustWorkflowState(t, persisted); !reflect.DeepEqual(
+		workflowState, wantState,
+	) {
+		t.Fatalf("expected state %#v, got %#v", wantState, workflowState)
+	}
+}
+
+func TestStopShutsDownVMWithoutDatabase(t *testing.T) {
+	t.Parallel()
+
+	failed := &config.WorkflowStateDeploymentFailed{Error: "boom"}
+	interrupted := &config.WorkflowStateInterrupted{
+		InterruptedDuringOperation: config.DeployOperation,
+	}
+	abandoned := &config.WorkflowStateOperationInProgress{Operation: config.DeployOperation}
+	for name, test := range map[string]struct{ recorded, want any }{
+		"recorded as stopped": {&config.WorkflowStateStopped{}, &config.WorkflowStateStopped{}},
+		"recorded as running": {&config.WorkflowStateRunning{}, &config.WorkflowStateStopped{}},
+		// These states keep `exasol deploy` available.
+		"failed deployment":           {failed, failed},
+		"interrupted deploy":          {interrupted, interrupted},
+		"deploy of a killed launcher": {abandoned, abandoned},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given
+			ctx, deployment, _ := newStrandedVMDeployment(t, test.recorded)
+
+			// When
+			err := Stop(ctx, deployment, false)
+			// Then
+			if err != nil {
+				t.Fatalf("expected stop to succeed, got %v", err)
+			}
+			assertVMAndState(t, deployment, false, test.want)
+		})
+	}
+}
+
+func TestStartAndDeployRefuseLeftoverVM(t *testing.T) {
+	t.Parallel()
+
+	start := func(ctx context.Context, deployment config.DeploymentDir) error {
+		return Start(ctx, deployment, false, StartOptions{})
+	}
+	deploy := func(ctx context.Context, deployment config.DeploymentDir) error {
+		return Deploy(ctx, deployment, false, DeployOptions{})
+	}
+	for name, test := range map[string]struct {
+		run      func(context.Context, config.DeploymentDir) error
+		recorded any
+		retry    string
+	}{
+		"start": {start, &config.WorkflowStateStopped{}, config.StartOperation},
+		"deploy of a running deployment": {
+			deploy, &config.WorkflowStateRunning{}, config.StartOperation,
+		},
+		"deploy of a failed deployment": {
+			deploy, &config.WorkflowStateDeploymentFailed{Error: "boom"}, config.DeployOperation,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given
+			ctx, deployment, _ := newStrandedVMDeployment(t, test.recorded)
+
+			// When
+			err := test.run(ctx, deployment)
+
+			// Then it names the retry and changes nothing
+			left, ok := errors.AsType[*LocalRuntimeLeftRunningError](err)
+			if !ok || left.RetryCommand != test.retry {
+				t.Fatalf("expected a refusal with retry %q, got %v", test.retry, err)
+			}
+			assertVMAndState(t, deployment, true, test.recorded)
+		})
+	}
+}
+
+func TestRecordLifecycleFailureKeepsRuntimeItDidNotStart(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	ctx, deployment, state := newStrandedVMDeployment(
+		t, &config.WorkflowStateOperationInProgress{Operation: config.StartOperation},
+	)
+
+	// When
+	_ = recordLifecycleFailure(
+		ctx, state, deployment, config.StartOperation, &config.WorkflowStateStopped{},
+		&LocalRuntimeLeftRunningError{Cause: errors.New("not ready")},
+	)
+
+	// Then
+	assertVMAndState(t, deployment, true, &config.WorkflowStateRunning{})
+}
+
+func TestRecordLifecycleFailureStopsVMWithoutDatabase(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	ctx, deployment, state := newStrandedVMDeployment(
+		t, &config.WorkflowStateOperationInProgress{Operation: config.StartOperation},
+	)
+	cause := errors.New("start failed")
+
+	// When
+	failure := recordLifecycleFailure(
+		ctx, state, deployment, config.StartOperation, &config.WorkflowStateStopped{}, cause,
+	)
+
+	// Then
+	if !errors.Is(failure, cause) {
+		t.Fatalf("expected the original cause to be preserved, got %v", failure)
+	}
+	assertVMAndState(t, deployment, false, &config.WorkflowStateStopped{})
 }
 
 // A cloud deployment keeps the interrupted state: only local deployments have a

@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localinstall"
@@ -168,6 +169,184 @@ func TestMacVMRuntimeLifecycleUsesV2RunnerThenSharedInstall(t *testing.T) {
 	}
 	if string(args) != "--forward db:8563:28563 4 8192 100" {
 		t.Fatalf("unexpected v2 runner start args %q", args)
+	}
+}
+
+// newRunningVMRuntime returns a runtime whose VM is up, as a failed start or a
+// killed launcher leaves it.
+func newRunningVMRuntime(
+	t *testing.T, eventsPath string, install *recordingLocalInstall,
+) *MacVMRuntime {
+	t.Helper()
+
+	localRuntime := NewMacVMRuntime(
+		config.NewDeploymentDir(t.TempDir()),
+		newTestResolverForRunner(t, []byte(fakeV2RunnerScript(eventsPath))),
+	)
+	localRuntime.installFactory = func(string) (localinstall.LocalInstall, error) {
+		return install, nil
+	}
+	localRuntime.migrationFactory = func(localinstall.ExecutionEnvironment) macDataMigrator {
+		return &recordingMacDataMigrator{eventsPath: eventsPath}
+	}
+	seedPreparedGuest(t, localRuntime, "2.0.0-dev")
+	if err := os.WriteFile(
+		filepath.Join(localRuntime.paths.WorkDir, "running"), nil, markerFileMode,
+	); err != nil {
+		t.Fatalf("failed to mark the VM as running: %v", err)
+	}
+
+	return localRuntime
+}
+
+//nolint:paralleltest // test runner scripts fork executable files.
+func TestMacVMRuntimeActiveCoversVMWithoutDatabase(t *testing.T) {
+	requirePOSIXRunnerTest(t)
+
+	// Given a running VM whose database container is down
+	eventsPath := filepath.Join(t.TempDir(), "events")
+	localRuntime := newRunningVMRuntime(
+		t, eventsPath, &recordingLocalInstall{eventsPath: eventsPath},
+	)
+
+	// When
+	status, statusErr := localRuntime.Status(context.Background())
+	active, activeErr := localRuntime.Active(context.Background())
+
+	// Then the database is down, but there is still a VM to stop
+	if statusErr != nil || status.Running {
+		t.Fatalf("expected a stopped database, got %#v, %v", status, statusErr)
+	}
+	if activeErr != nil || !active {
+		t.Fatalf("expected an active runtime, got %v, %v", active, activeErr)
+	}
+}
+
+//nolint:paralleltest // test runner scripts fork executable files.
+func TestMacVMRuntimeLeavesRunningDatabaseAlone(t *testing.T) {
+	requirePOSIXRunnerTest(t)
+
+	for _, test := range []struct {
+		name, ports, wantErr string
+	}{
+		{name: "configured port", ports: "db:28563"},
+		{name: "other port", ports: "db:28999", wantErr: "already running on port 28563, but the " +
+			"deployment is configured for port 28999"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given a running database whose guest is older than the runner
+			eventsPath := filepath.Join(t.TempDir(), "events")
+			localRuntime := newRunningVMRuntime(
+				t, eventsPath, &recordingLocalInstall{eventsPath: eventsPath, running: true},
+			)
+			seedVersionMarker(t, localRuntime, "1.1.0")
+			if err := os.WriteFile(localRuntime.paths.StatePath, []byte(
+				`{"forwards":{"db":{"guest_port":8563,"host_port":28563}}}`,
+			), markerFileMode); err != nil {
+				t.Fatalf("failed to write VM state: %v", err)
+			}
+			reported := 0
+
+			// When
+			prepareErr := localRuntime.Prepare(context.Background(), nil, nil, PrepareOptions{})
+			err := localRuntime.Start(context.Background(), nil, nil, VMConfig{
+				Ports: test.ports, AlreadyRunning: func() { reported++ },
+			})
+			finalizeErr := localRuntime.WorkaroundNanoStartupDurability(
+				context.Background(), nil, nil,
+			)
+
+			// Then nothing is replaced, restarted, or migrated
+			if prepareErr != nil || finalizeErr != nil {
+				t.Fatalf("unexpected failures: %v, %v", prepareErr, finalizeErr)
+			}
+			if test.wantErr == "" && err != nil ||
+				test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)) {
+				t.Fatalf("expected error %q, got %v", test.wantErr, err)
+			}
+			if reported != 1 {
+				t.Fatalf("expected the running database to be reported once, got %d", reported)
+			}
+			assertRunnerEvents(t, eventsPath)
+			assertMarkerVersion(t, localRuntime, "1.1.0")
+		})
+	}
+}
+
+//nolint:paralleltest // test runner scripts fork executable files.
+func TestMacVMRuntimeRefusesLeftoverVM(t *testing.T) {
+	requirePOSIXRunnerTest(t)
+
+	for _, hung := range []bool{false, true} {
+		t.Run(fmt.Sprintf("guest hung %t", hung), func(t *testing.T) {
+			// Given a VM without a database, whose guest is older than the runner
+			eventsPath := filepath.Join(t.TempDir(), "events")
+			install := &recordingLocalInstall{eventsPath: eventsPath}
+			if hung {
+				install.statusErr = errors.New("guest is hung")
+			}
+			localRuntime := newRunningVMRuntime(t, eventsPath, install)
+			seedVersionMarker(t, localRuntime, "1.1.0")
+			reported := 0
+
+			// When
+			prepareErr := localRuntime.Prepare(context.Background(), nil, nil, PrepareOptions{})
+			startErr := localRuntime.Start(context.Background(), nil, nil, VMConfig{
+				Ports: "db:28563", AlreadyRunning: func() { reported++ },
+			})
+
+			// Then both refuse and leave the VM as it is
+			for _, err := range []error{prepareErr, startErr} {
+				failure, ok := errors.AsType[*LeftoverVMError](err)
+				if !ok || !errors.Is(failure.Cause, install.statusErr) {
+					t.Fatalf("expected a leftover VM error, got %v", err)
+				}
+			}
+			if reported != 1 {
+				t.Fatalf("expected the running VM to be reported once, got %d", reported)
+			}
+			assertRunnerEvents(t, eventsPath)
+		})
+	}
+}
+
+//nolint:paralleltest // test runner scripts fork executable files.
+func TestMacVMRuntimeStopShutsDownVMWhenItsDatabaseCannotBeRemoved(t *testing.T) {
+	requirePOSIXRunnerTest(t)
+
+	for _, test := range []struct {
+		name   string
+		hung   bool
+		events []string
+	}{
+		{name: "guest responds", events: []string{"install-stop", "runner-stop"}},
+		{name: "guest is hung", hung: true, events: []string{"runner-stop"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given
+			eventsPath := filepath.Join(t.TempDir(), "events")
+			localRuntime := newRunningVMRuntime(t, eventsPath, &recordingLocalInstall{
+				eventsPath: eventsPath, stopErr: errors.New("container removal failed"),
+			})
+			if test.hung {
+				localRuntime.probeTimeout = 100 * time.Millisecond
+				if err := os.WriteFile(
+					filepath.Join(localRuntime.paths.WorkDir, "guest-hung"), nil, markerFileMode,
+				); err != nil {
+					t.Fatalf("failed to mark the guest as hung: %v", err)
+				}
+			}
+
+			// When stop runs, and runs again on the stopped VM
+			for range 2 {
+				if err := localRuntime.Stop(context.Background(), nil, nil); err != nil {
+					t.Fatalf("expected the VM to be shut down, got %v", err)
+				}
+			}
+
+			// Then
+			assertRunnerEvents(t, eventsPath, test.events...)
+		})
 	}
 }
 
@@ -676,9 +855,13 @@ EOF
   stop)
     rm -f running vm-state.json
     printf 'runner-stop\n' >> "$events"
+    if [ -f guest-hung ]; then exit 1; fi
     ;;
   health-check)
     printf '{"ports":{"db":{"state":"reachable"}}}\n'
+    ;;
+  run)
+    if [ -f guest-hung ]; then exec sleep 60; fi
     ;;
   *)
     printf 'unexpected command: %%s\n' "$1" >&2
@@ -729,6 +912,8 @@ type recordingLocalInstall struct {
 	eventsPath  string
 	startConfig localinstall.StartConfig
 	startErr    error
+	stopErr     error
+	statusErr   error
 	running     bool
 }
 
@@ -779,7 +964,13 @@ func (install *recordingLocalInstall) Stop(context.Context, io.Writer, io.Writer
 	install.record("install-stop")
 	install.running = false
 
-	return nil
+	return install.stopErr
+}
+
+func (*recordingLocalInstall) Report(
+	context.Context,
+) (*localinstall.ContainerReport, error) {
+	return nil, errors.New("not implemented")
 }
 
 func (install *recordingLocalInstall) Status(
@@ -787,7 +978,7 @@ func (install *recordingLocalInstall) Status(
 	io.Writer,
 	io.Writer,
 ) (*localinstall.InstallStatus, error) {
-	return &localinstall.InstallStatus{Running: install.running}, nil
+	return &localinstall.InstallStatus{Running: install.running}, install.statusErr
 }
 
 func (install *recordingLocalInstall) Destroy(ctx context.Context, out, outErr io.Writer) error {

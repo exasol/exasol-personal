@@ -160,3 +160,14 @@ func TestStatus_ReportsUnreachableDatabaseWithRecoveryGuidance(t *testing.T) {
 		t.Fatal("expected recovery guidance, got empty message")
 	}
 }
+
+func TestStaleOperationInProgressMessageNamesStopForAbandonedStart(t *testing.T) {
+	t.Parallel()
+
+	for _, operation := range []string{config.StartOperation, config.StopOperation} {
+		message := staleOperationInProgressMessage(operation)
+		if !strings.Contains(message, "`exasol stop`") {
+			t.Fatalf("expected %s guidance to name `exasol stop`, got %q", operation, message)
+		}
+	}
+}

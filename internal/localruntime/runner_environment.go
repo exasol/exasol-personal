@@ -15,13 +15,17 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/exasol/exasol-personal/internal/localinstall"
 )
 
 const vmSharedDir = "/mnt/host"
 
-const runnerCommandPrefixArgumentCount = 2
+const (
+	runnerCommandPrefixArgumentCount = 2
+	runnerOutputGracePeriod          = time.Second
+)
 
 type runnerExecutionEnvironment struct {
 	runnerPath string
@@ -58,6 +62,8 @@ func (environment *runnerExecutionEnvironment) Run(
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
+	// The runner's SSH client survives a canceled runner and keeps its output open.
+	cmd.WaitDelay = runnerOutputGracePeriod
 
 	return cmd.Run()
 }

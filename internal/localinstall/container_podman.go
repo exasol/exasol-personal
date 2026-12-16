@@ -204,6 +204,34 @@ func (runtime podmanRuntime) Diagnostics(ctx context.Context, container string, 
 	}
 }
 
+func (runtime podmanRuntime) Report(
+	ctx context.Context, container string, lines int,
+) (*ContainerReport, error) {
+	state, err := runtime.output(
+		ctx, nil, nil, "container", "inspect", formatFlag,
+		"{{.State.Running}} {{.State.ExitCode}} {{.RestartCount}}", container,
+	)
+	if err != nil {
+		return nil, err
+	}
+	var report ContainerReport
+	if _, err := fmt.Sscan(
+		state, &report.Running, &report.ExitCode, &report.Restarts,
+	); err != nil {
+		return nil, fmt.Errorf("decode container state %q: %w", strings.TrimSpace(state), err)
+	}
+	// Containers log to both streams, and only their interleaving is readable.
+	var output bytes.Buffer
+	if err := runtime.run(
+		ctx, &output, &output, "logs", "--tail", strconv.Itoa(lines), container,
+	); err != nil {
+		return nil, err
+	}
+	report.Output = strings.TrimSpace(output.String())
+
+	return &report, nil
+}
+
 func (runtime podmanRuntime) LoadImage(
 	ctx context.Context, path string, out, outErr io.Writer,
 ) (string, error) {

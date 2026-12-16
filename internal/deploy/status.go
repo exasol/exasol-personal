@@ -283,6 +283,12 @@ func staleOperationInProgressMessage(operation string) string {
 		return "A previous deploy operation did not finish cleanly. " +
 			"Fix the problem and run `deploy` or the same `install` command again, " +
 			"or run `destroy` to clean up resources."
+	case config.StartOperation, config.StopOperation:
+		return fmt.Sprintf(
+			"A previous %s operation did not finish cleanly. "+
+				"Run `exasol stop` to shut the deployment down, then `exasol start`.",
+			operation,
+		)
 	default:
 		return fmt.Sprintf(
 			"A previous %s operation did not finish cleanly. Retry the operation, "+

@@ -568,12 +568,17 @@ func TestPodmanInstallStart_ReturnsWhenContainerAlreadyRunning(t *testing.T) {
 		),
 	)
 	install.resolveImage = nil
+	reported := 0
+	startConfig.AlreadyRunning = func() { reported++ }
 
 	// When
 	err := install.Start(context.Background(), nil, nil, startConfig)
 	// Then
 	if err != nil {
 		t.Fatalf("expected already-running start to succeed, got %v", err)
+	}
+	if reported != 1 {
+		t.Fatalf("expected the running container to be reported once, got %d", reported)
 	}
 	assertCommandLog(t, fixture.logPath, []string{
 		"<podman><ps><--all><--filter><name=^" + testContainerName + "$><--format><json>",

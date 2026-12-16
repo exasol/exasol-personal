@@ -154,6 +154,29 @@ exasol start
 
 See [Run Exasol locally](local-deployment.md) for how the launcher selects and keeps the port.
 
+### `the database did not start`
+
+The database container started, but the database in it exited or kept restarting. The error shows
+the last lines the database wrote, and `deployment.log` in the deployment directory holds more of
+them. The launcher stops the deployment, so once you have fixed the reported problem, run
+`exasol start` again, or `exasol deploy` if the first installation failed.
+
+If the error repeats and its output does not tell you what to change, see
+[Get more help](#get-more-help) and include the output.
+
+### `the local VM from an earlier command is still running` on macOS
+
+The virtual machine of this deployment runs, but the database in it does not, for example because
+a launcher command was killed while it started the database. Launcher versions that report
+`VM is already running` could also leave a deployment like this after a failed start. Shut the
+virtual machine down, then repeat your command:
+
+```bash
+exasol stop
+```
+
+Each local deployment on macOS has its own virtual machine, so other deployments keep running.
+
 ### `Podman could not set up the deployment network (nftables error)`
 
 Enabling a sidecar fails with this message, or `exasol start` and `exasol sidecar status` report it
@@ -234,6 +257,9 @@ release the lock:
 ```bash
 exasol diag unlock
 ```
+
+Afterwards repeat the interrupted command. A local deployment interrupted during a start can also be
+shut down with `exasol stop`.
 
 Unlocking a directory that another process is still using can leave the deployment in an
 inconsistent state, so check first.
