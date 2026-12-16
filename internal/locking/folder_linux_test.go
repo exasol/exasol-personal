@@ -33,11 +33,11 @@ func withRuntimeDir(t *testing.T, sys *system) string {
 	return runtimeDir
 }
 
-func withNetworkDurableRoot(sys *system, root string, rootFS filesystem) {
+func withNetworkLauncherDir(sys *system, root string, rootFS filesystem) {
 	withFilesystems(sys, map[string]filesystem{filepath.Dir(filepath.Dir(root)): rootFS})
 }
 
-func TestSelectFolder_LocalDurableRootHoldsTheLocks(t *testing.T) {
+func TestSelectFolder_LocalLauncherFolderHoldsTheLocks(t *testing.T) {
 	t.Parallel()
 
 	// Given
@@ -57,7 +57,7 @@ func TestSelectFolder_LocalDurableRootHoldsTheLocks(t *testing.T) {
 	require.Zero(t, info.Mode()&os.ModeSticky)
 }
 
-func TestSelectFolder_OtherDurableRootUsesTheRuntimeDirectory(t *testing.T) {
+func TestSelectFolder_OtherLauncherFolderUsesTheRuntimeDirectory(t *testing.T) {
 	t.Parallel()
 
 	for name, rootFS := range map[string]filesystem{
@@ -70,7 +70,7 @@ func TestSelectFolder_OtherDurableRootUsesTheRuntimeDirectory(t *testing.T) {
 			// Given
 			sys := newTestSystem(t)
 			root := locksRoot(t, sys)
-			withNetworkDurableRoot(sys, root, rootFS)
+			withNetworkLauncherDir(sys, root, rootFS)
 			runtimeDir := withRuntimeDir(t, sys)
 			runtimeLocks := filepath.Join(runtimeDir, "exasol", "launcher", "locks")
 
@@ -150,7 +150,7 @@ func TestSelectFolder_RejectsUnusableRuntimeDirectory(t *testing.T) {
 			// Given
 			sys := newTestSystem(t)
 			root := locksRoot(t, sys)
-			withNetworkDurableRoot(sys, root, nfsFilesystem)
+			withNetworkLauncherDir(sys, root, nfsFilesystem)
 			runtimeDir := filepath.Join(sys.runtimeBase, strconv.Itoa(sys.uid))
 			test.prepare(t, sys, runtimeDir)
 			dir := t.TempDir()
@@ -183,7 +183,7 @@ func TestSelectFolder_OnlyLinuxFallsBackToTheRuntimeDirectory(t *testing.T) {
 			// Given
 			sys := newTestSystem(t)
 			sys.goos = goos
-			withNetworkDurableRoot(sys, locksRoot(t, sys), nfsFilesystem)
+			withNetworkLauncherDir(sys, locksRoot(t, sys), nfsFilesystem)
 			withRuntimeDir(t, sys)
 
 			// When
@@ -338,7 +338,11 @@ func TestLock_MovingToUsesTheIdentityLockAlone(t *testing.T) {
 
 // windowsIdentity formats the device and inode like a volume serial number
 // and file index.
-func windowsIdentity(path string) (string, error) {
+type windowsIdentity struct {
+	platform
+}
+
+func (windowsIdentity) identity(path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", err
@@ -351,13 +355,13 @@ func windowsIdentity(path string) (string, error) {
 	return fmt.Sprintf("%08x-%016x", uint32(stat.Dev), stat.Ino), nil //nolint:gosec // Test format.
 }
 
-func TestWindowsLayout_LocksByVolumeAndFileIndexBelowTheDurableRoot(t *testing.T) {
+func TestWindowsLayout_LocksByVolumeAndFileIndexBelowTheLauncherFolder(t *testing.T) {
 	t.Parallel()
 
 	// Given
 	sys := newTestSystem(t)
 	sys.goos = "windows"
-	sys.identity = windowsIdentity
+	sys.platform = windowsIdentity{platform: sys.platform}
 	dir := filepath.Join(t.TempDir(), "deployment")
 	require.NoError(t, os.Mkdir(dir, 0o700))
 	mustLock(t, lockerFor(sys), dir, Exclusive)
@@ -414,7 +418,7 @@ func TestSelectFolder_AcceptsARuntimeDirectoryOthersCanOnlyRead(t *testing.T) {
 	// Given a runtime directory with mode 0755, as WSL creates it
 	sys := newTestSystem(t)
 	root := locksRoot(t, sys)
-	withNetworkDurableRoot(sys, root, nfsFilesystem)
+	withNetworkLauncherDir(sys, root, nfsFilesystem)
 	runtimeDir := withRuntimeDir(t, sys)
 	require.NoError(t, os.Chmod(runtimeDir, 0o755)) //nolint:gosec // Mode under test.
 
@@ -430,8 +434,8 @@ func TestSelectFolder_SettingHoldsTheLocks(t *testing.T) {
 	t.Parallel()
 
 	for name, rootFS := range map[string]filesystem{
-		"local durable root":   localFilesystem,
-		"network durable root": nfsFilesystem,
+		"local launcher folder":   localFilesystem,
+		"network launcher folder": nfsFilesystem,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -439,7 +443,7 @@ func TestSelectFolder_SettingHoldsTheLocks(t *testing.T) {
 			// Given a locks folder that the user set
 			sys := newTestSystem(t)
 			root := locksRoot(t, sys)
-			withNetworkDurableRoot(sys, root, rootFS)
+			withNetworkLauncherDir(sys, root, rootFS)
 			setting := t.TempDir()
 			sys.locksDirSetting = setting
 

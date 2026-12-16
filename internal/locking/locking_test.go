@@ -26,31 +26,72 @@ var localFilesystem = filesystem{name: "ext4", local: true}
 func newTestSystem(t *testing.T) *system {
 	t.Helper()
 
-	sys := helperSystem(filepath.Join(t.TempDir(), "durable", "locks"))
+	sys := helperSystem(filepath.Join(t.TempDir(), "launcher", "locks"))
 	sys.runtimeBase = t.TempDir()
 
 	return sys
 }
 
-// withFilesystems reports the file system of the longest matching path
-// prefix, and the previous answer for other paths.
-func withFilesystems(sys *system, byPrefix map[string]filesystem) {
-	previous := sys.filesystemOf
-	sys.filesystemOf = func(path string) (filesystem, error) {
-		result, err := previous(path)
-		if err != nil {
-			return result, err
+// prefixFilesystems reports the file system of the longest matching path
+// prefix, and the embedded platform's answer for other paths.
+type prefixFilesystems struct {
+	platform
+
+	byPrefix map[string]filesystem
+}
+
+func (p prefixFilesystems) filesystemOf(path string) (filesystem, error) {
+	result, err := p.platform.filesystemOf(path)
+	if err != nil {
+		return result, err
+	}
+	longest := ""
+	for prefix, prefixFS := range p.byPrefix {
+		if (path == prefix || strings.HasPrefix(path, prefix+string(filepath.Separator))) &&
+			len(prefix) > len(longest) {
+			longest, result = prefix, prefixFS
 		}
-		longest := ""
-		for prefix, prefixFS := range byPrefix {
-			if (path == prefix || strings.HasPrefix(path, prefix+string(filepath.Separator))) &&
-				len(prefix) > len(longest) {
-				longest, result = prefix, prefixFS
-			}
+	}
+
+	return result, nil
+}
+
+func withFilesystems(sys *system, byPrefix map[string]filesystem) {
+	sys.platform = prefixFilesystems{platform: sys.platform, byPrefix: byPrefix}
+}
+
+// refusedLocks is a file system that does not support file locks.
+type refusedLocks struct {
+	platform
+}
+
+func (refusedLocks) tryLock(*os.File, bool) error {
+	return filelock.ErrUnsupported
+}
+
+// transientOpens fails to open a lock file with a transient error for the
+// given number of attempts, or always if failures is negative.
+type transientOpens struct {
+	platform
+
+	err      error
+	failures int
+}
+
+func (o *transientOpens) openLockFile(path string) (*os.File, error) {
+	if o.failures != 0 {
+		if o.failures > 0 {
+			o.failures--
 		}
 
-		return result, nil
+		return nil, o.err
 	}
+
+	return o.platform.openLockFile(path)
+}
+
+func (o *transientOpens) isTransient(err error) bool {
+	return errors.Is(err, o.err)
 }
 
 func locksRoot(t *testing.T, sys *system) string {
@@ -219,7 +260,7 @@ func TestLock_ReportsFileSystemsThatRefuseLocks(t *testing.T) {
 
 	// Given
 	sys := newTestSystem(t)
-	sys.tryLock = func(*os.File, bool) error { return filelock.ErrUnsupported }
+	sys.platform = refusedLocks{platform: sys.platform}
 	dir := t.TempDir()
 
 	// When
@@ -237,19 +278,13 @@ func TestLock_RetriesTransientFileErrors(t *testing.T) {
 	t.Parallel()
 
 	// Given
-	errTransient := errors.New("sharing violation")
 	sys := newTestSystem(t)
-	sys.isTransient = func(err error) bool { return errors.Is(err, errTransient) }
-	failures := 2
-	open := sys.openLockFile
-	sys.openLockFile = func(path string) (*os.File, error) {
-		if failures > 0 {
-			failures--
-			return nil, errTransient
-		}
-
-		return open(path)
+	opens := &transientOpens{
+		platform: sys.platform,
+		err:      errors.New("sharing violation"),
+		failures: 2,
 	}
+	sys.platform = opens
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
@@ -259,7 +294,7 @@ func TestLock_RetriesTransientFileErrors(t *testing.T) {
 	// Then
 	require.NoError(t, err)
 	require.NoError(t, handle.Release())
-	require.Zero(t, failures)
+	require.Zero(t, opens.failures)
 }
 
 func TestLock_ReportsTransientFileErrorThatPersists(t *testing.T) {
@@ -268,8 +303,7 @@ func TestLock_ReportsTransientFileErrorThatPersists(t *testing.T) {
 	// Given
 	errTransient := errors.New("sharing violation")
 	sys := newTestSystem(t)
-	sys.isTransient = func(err error) bool { return errors.Is(err, errTransient) }
-	sys.openLockFile = func(string) (*os.File, error) { return nil, errTransient }
+	sys.platform = &transientOpens{platform: sys.platform, err: errTransient, failures: -1}
 
 	// When
 	_, err := lockerFor(sys).Lock(shortContext(t), t.TempDir(), Exclusive)
@@ -295,26 +329,18 @@ func TestLocksWithoutWaiting_RetryTransientFileErrors(t *testing.T) {
 			t.Parallel()
 
 			// Given a lock file that another process briefly keeps from being opened
-			errTransient := errors.New("sharing violation")
 			sys := newTestSystem(t)
-			sys.isTransient = func(err error) bool { return errors.Is(err, errTransient) }
-			failures := 2
-			open := sys.openLockFile
-			sys.openLockFile = func(path string) (*os.File, error) {
-				if failures > 0 {
-					failures--
-					return nil, errTransient
-				}
-
-				return open(path)
+			opens := &transientOpens{
+				platform: sys.platform, err: errors.New("sharing violation"), failures: 2,
 			}
+			sys.platform = opens
 
 			// When
 			err := call(lockerFor(sys), t.TempDir())
 
 			// Then
 			require.NoError(t, err)
-			require.Zero(t, failures)
+			require.Zero(t, opens.failures)
 		})
 	}
 }

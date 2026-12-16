@@ -91,7 +91,7 @@ Every runnable command declares, as a command annotation, whether it reads the s
 
 Deployment operations never lock: they assume that their caller holds the declared access, so an operation called from several commands, or from another operation, cannot lock the deployment twice. Code that is not one command on one deployment locks with a scoped helper: `exasol info`, `exasol status`, and the per-entry status in `exasol deployments list`, which report a deployment in use as `operation_in_progress` instead of failing, and the post-command version check, which updates version-check bookkeeping and skips the check while another command uses the deployment.
 
-The lock is an operating system file lock that ends with the launcher process, so a crashed or killed launcher leaves no lock behind. The [locking package](../internal/locking/locking.md) owns lock files, holder records, and the errors that commands render: in use, with the holding commands; held by an older launcher version, with the unlock command; and no local folder with file lock support.
+The lock is an operating system file lock that ends with the launcher process, so a crashed or killed launcher leaves no lock behind. The [locking package](launcher_locking.md) owns lock files, holder records, and the errors that commands render: in use, with the holding commands; held by an older launcher version, with the unlock command; and no local folder with file lock support.
 
 `exasol diag unlock` removes the locks that older launcher versions left in the deployment directory. It does **not** repair the workflow state, so use it only when no launcher of an older version is running for that deployment directory.
 

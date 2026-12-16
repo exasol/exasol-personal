@@ -94,7 +94,7 @@ func onceMigrationWaitNotice(out io.Writer) func() {
 func withMigrationLock(
 	ctx context.Context, out io.Writer, mode locking.Mode, notifyWait, function func(),
 ) error {
-	root, err := launcherpaths.DurableRootPath()
+	root, err := launcherpaths.LauncherDirPath()
 	if err != nil {
 		return err
 	}

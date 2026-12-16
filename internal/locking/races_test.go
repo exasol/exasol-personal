@@ -25,10 +25,20 @@ func newDir(t *testing.T) string {
 // and locking the first lock file.
 func withHookOnce(sys *system, hook func()) *system {
 	hooked := *sys
-	var once sync.Once
-	hooked.beforeLock = func(string) { once.Do(hook) }
+	hooked.platform = &hookOnce{platform: sys.platform, hook: hook}
 
 	return &hooked
+}
+
+type hookOnce struct {
+	platform
+
+	once sync.Once
+	hook func()
+}
+
+func (h *hookOnce) beforeLock(string) {
+	h.once.Do(h.hook)
 }
 
 func TestLock_RetriesWhenTheDirectoryIsReplacedWhileLocking(t *testing.T) {
@@ -83,13 +93,19 @@ func TestLock_ReportsTheDirectoryRemovedWhileLocking(t *testing.T) {
 // withReusedIdentity gives every directory the same identity, as when a new
 // directory reuses the inode of a removed one.
 func withReusedIdentity(sys *system) {
-	sys.identity = func(path string) (string, error) {
-		if _, err := os.Stat(path); err != nil {
-			return "", err
-		}
+	sys.platform = reusedIdentity{platform: sys.platform}
+}
 
-		return "reused", nil
+type reusedIdentity struct {
+	platform
+}
+
+func (reusedIdentity) identity(path string) (string, error) {
+	if _, err := os.Stat(path); err != nil {
+		return "", err
 	}
+
+	return "reused", nil
 }
 
 func TestLock_RetriesWhenTheLockFileIsReplacedWhileWaiting(t *testing.T) {
