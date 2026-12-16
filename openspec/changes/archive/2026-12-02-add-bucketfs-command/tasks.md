@@ -5,7 +5,7 @@
 
 ## 2. CLI command group
 
-- [x] 2.1 Add `exasol filesystem ls|upload|download|rm` on the local backend, with deployment resolution, deployment-state checks, `--all`, `--json` for `ls`, launcher tests marked with `openspec("bucketfs-file-management")`, a local live round-trip test including a stopped deployment, and the regenerated CLI reference.
+- [x] 2.1 Add `exasol files ls|upload|download|rm` on the local backend, with deployment resolution, deployment-state checks, `--all`, `--json` for `ls`, launcher tests marked with `openspec("bucketfs-file-management")`, a local live round-trip test including a stopped deployment, and the regenerated CLI reference.
 
 ## 3. Local archive extraction
 

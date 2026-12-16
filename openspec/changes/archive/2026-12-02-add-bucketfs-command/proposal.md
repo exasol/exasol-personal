@@ -9,19 +9,20 @@ certificate pinning that the launcher already applies to database connections.
 
 ## What Changes
 
-- Add an `exasol filesystem` command group, with the short alias `exasol fs`, that works the same way on local and cloud deployments:
-  - `exasol filesystem ls [<path>]` lists files below a bucket path.
-  - `exasol filesystem upload <local-file> [<path>]` uploads a file and prints the path that SQL and
+- Add an `exasol files` command group, with the short alias `exasol fs`, that works the same way on local and cloud deployments:
+  - `exasol files ls [<path>]` lists files below a bucket path.
+  - `exasol files upload <local-file> [<path>]` uploads a file and prints the path that SQL and
     UDFs use (`/buckets/<service>/<bucket>/<path>`).
-  - `exasol filesystem download <path> [<local-file>]` downloads a file.
-  - `exasol filesystem rm <path>` deletes a file.
+  - `exasol files download <path> [<local-file>]` downloads a file.
+  - `exasol files rm <path>` deletes a file.
 - Paths are relative to a bucket. `--bucket <service>/<bucket>` selects the bucket and defaults to
   `bfsdefault/default`.
 - On local deployments the command reads and writes the deployment's BucketFS directory on the
   host. On cloud deployments it uses the BucketFS HTTPS service and the credentials stored in
   `secrets.json`, and verifies the deployment's certificate.
 - Uploaded archives are addressable by UDFs as extracted directories on both deployment types; the
-  local backend unpacks them the way cloud BucketFS does.
+  local backend unpacks them the way cloud BucketFS does. Changing an existing local extraction
+  directory requires approval.
 - `ls` hides database-managed system files unless `--all` is given and supports `--json`. All
   subcommands accept the usual deployment selectors, and local deployments work while stopped.
 - User documentation for BucketFS uses the command for both deployment types and keeps the manual
@@ -37,7 +38,7 @@ certificate pinning that the launcher already applies to database connections.
 ### Modified Capabilities
 
 - `bucketfs-credentials`: the documentation requirement now points both local and cloud users to
-  the `exasol filesystem` command.
+  the `exasol files` command.
 
 ## Impact
 
