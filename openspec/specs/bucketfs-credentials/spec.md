@@ -80,7 +80,7 @@ The system SHALL protect stored BucketFS credentials using owner-only secrets-fi
 
 ### Requirement: Documentation explains the deployment-specific BucketFS workflow
 
-The system SHALL document BucketFS file access through `exasol filesystem` for both local and cloud
+The system SHALL document BucketFS file access through `exasol files` for both local and cloud
 deployments, SHALL describe for cloud deployments where the default bucket's credentials and HTTPS
 endpoint are stored for use outside the launcher, and SHALL state that the default cloud bucket's
 contents are readable without credentials from addresses permitted by `allowed_cidr`.
@@ -88,7 +88,7 @@ contents are readable without credentials from addresses permitted by `allowed_c
 #### Scenario: Cloud user uploads a file
 
 - **WHEN** a cloud deployment user follows the BucketFS instructions
-- **THEN** the instructions show how to upload a file with `exasol filesystem upload`, how to find the stored credentials and HTTPS endpoint for other clients, and link to Exasol's documentation for additional buckets and database access
+- **THEN** the instructions show how to upload a file with `exasol files upload`, how to find the stored credentials and HTTPS endpoint for other clients, and link to Exasol's documentation for additional buckets and database access
 
 #### Scenario: Cloud user evaluates bucket confidentiality
 
@@ -98,5 +98,5 @@ contents are readable without credentials from addresses permitted by `allowed_c
 #### Scenario: Local user uploads a file
 
 - **WHEN** a local deployment user follows the BucketFS instructions
-- **THEN** the instructions show how to upload a file with `exasol filesystem upload` and where the bucket's files are kept in the deployment directory
+- **THEN** the instructions show how to upload a file with `exasol files upload` and where the bucket's files are kept in the deployment directory
 

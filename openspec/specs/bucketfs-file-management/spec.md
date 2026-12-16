@@ -1,23 +1,24 @@
 # bucketfs-file-management Specification
 
 ## Purpose
-TBD - created by archiving change add-bucketfs-command. Update Purpose after archive.
+Manage BucketFS files through the launcher on local and cloud deployments.
+
 ## Requirements
 ### Requirement: Upload a file to BucketFS
 
-`exasol filesystem upload <local-file> [<path>]` SHALL store the local file in the selected bucket at
+`exasol files upload <local-file> [<path>]` SHALL store the local file in the selected bucket at
 `<path>`, or at the file's base name when `<path>` is omitted, replacing an existing file at that
 path, and SHALL print the path under which SQL and UDFs address the file.
 
 #### Scenario: Upload to the default bucket on a local deployment
 
-- **WHEN** a user runs `exasol filesystem upload ./adapter.jar vs/adapter.jar` against a local deployment
+- **WHEN** a user runs `exasol files upload ./adapter.jar vs/adapter.jar` against a local deployment
 - **THEN** the command succeeds and prints `/buckets/bfsdefault/default/vs/adapter.jar`
 - **AND** a UDF can read the file at that path within 60 seconds once the database is running
 
 #### Scenario: Upload to the default bucket on a cloud deployment
 
-- **WHEN** a user runs `exasol filesystem upload ./adapter.jar` against a cloud deployment whose `secrets.json` holds credentials for `bfsdefault/default`
+- **WHEN** a user runs `exasol files upload ./adapter.jar` against a cloud deployment whose `secrets.json` holds credentials for `bfsdefault/default`
 - **THEN** the command succeeds and prints `/buckets/bfsdefault/default/adapter.jar`
 - **AND** downloading `adapter.jar` from the bucket returns identical content
 
@@ -41,7 +42,7 @@ on both local and cloud deployments, and SHALL remove those members when the arc
 
 - **WHEN** a user uploads `lib.tar.gz` containing `inner/a.txt` to a local deployment
 - **THEN** a UDF can read `/buckets/bfsdefault/default/lib/inner/a.txt` within 60 seconds
-- **AND** `exasol filesystem ls` lists `lib.tar.gz` and not the extracted members
+- **AND** `exasol files ls` lists `lib.tar.gz` and not the extracted members
 
 #### Scenario: Archive members are readable on a cloud deployment
 
@@ -50,12 +51,13 @@ on both local and cloud deployments, and SHALL remove those members when the arc
 
 #### Scenario: Re-uploading an archive replaces its members
 
-- **WHEN** a user uploads `lib.tar.gz` again with `inner/a.txt` removed and `inner/b.txt` added
+- **WHEN** a user approves uploading `lib.tar.gz` again with `inner/a.txt` removed and
+  `inner/b.txt` added
 - **THEN** UDFs can read `lib/inner/b.txt` and can no longer read `lib/inner/a.txt`
 
 #### Scenario: Deleting an archive removes its members
 
-- **WHEN** a user runs `exasol filesystem rm lib.tar.gz`
+- **WHEN** a user approves removing `lib.tar.gz` and its extracted directory
 - **THEN** UDFs can no longer read files below `/buckets/bfsdefault/default/lib/`
 
 #### Scenario: Unsafe archive on a local deployment
@@ -63,28 +65,48 @@ on both local and cloud deployments, and SHALL remove those members when the arc
 - **WHEN** a user uploads to a local deployment an archive with a member path containing `..`, an absolute member path, a link, or a device file
 - **THEN** the command fails naming the archive, and the bucket is unchanged
 
+### Requirement: Approve changes to existing local archive directories
+
+When a local archive upload or removal would replace or remove an existing directory, the command
+SHALL identify the full BucketFS directory path and require explicit approval before changing either
+the archive or the directory. Explicit approval is an affirmative answer at a terminal or the
+`--auto-approve` flag.
+
+#### Scenario: An interactive user declines replacement
+
+- **WHEN** a user declines the prompt to replace an existing extracted directory
+- **THEN** the original archive and directory remain available
+
+#### Scenario: An unattended archive change needs approval
+
+- **WHEN** a non-interactive upload or removal would change an existing directory without
+  `--auto-approve`
+- **THEN** the command exits with an error naming the directory and shows the retry command with
+  `--auto-approve` and the original bucket and deployment selectors
+- **AND** the original archive and directory remain available
+
 ### Requirement: List files in BucketFS
 
-`exasol filesystem ls [<path>]` SHALL list the files in the selected bucket whose bucket-relative path
+`exasol files ls [<path>]` SHALL list the files in the selected bucket whose bucket-relative path
 equals `<path>` or lies below it, or all files when `<path>` is omitted, excluding files below
 `EXASolution-<version>/` unless `--all` is given. With `--json` it SHALL print an array of objects
 with each file's bucket-relative `path`.
 
 #### Scenario: List after upload
 
-- **WHEN** a user uploads `vs/adapter.jar` and then runs `exasol filesystem ls vs`
+- **WHEN** a user uploads `vs/adapter.jar` and then runs `exasol files ls vs`
 - **THEN** the output contains `vs/adapter.jar`
 
 #### Scenario: JSON listing
 
-- **WHEN** a user runs `exasol filesystem ls --json`
+- **WHEN** a user runs `exasol files ls --json`
 - **THEN** stdout contains only a JSON array whose entries have a `path` field
 
 #### Scenario: System files are hidden by default
 
-- **WHEN** a user runs `exasol filesystem ls` on a cloud deployment whose default bucket contains `EXASolution-2026/` files
+- **WHEN** a user runs `exasol files ls` on a cloud deployment whose default bucket contains `EXASolution-2026/` files
 - **THEN** the output contains none of those files
-- **WHEN** the user runs `exasol filesystem ls --all`
+- **WHEN** the user runs `exasol files ls --all`
 - **THEN** the output contains them
 
 #### Scenario: Empty bucket
@@ -94,7 +116,7 @@ with each file's bucket-relative `path`.
 
 ### Requirement: Download a file from BucketFS
 
-`exasol filesystem download <path> [<local-file>]` SHALL write the file at `<path>` in the selected
+`exasol files download <path> [<local-file>]` SHALL write the file at `<path>` in the selected
 bucket to `<local-file>`, or to its base name in the current directory when `<local-file>` is
 omitted, replacing an existing local file only when the download completes.
 
@@ -110,13 +132,13 @@ omitted, replacing an existing local file only when the download completes.
 
 ### Requirement: Delete a file from BucketFS
 
-`exasol filesystem rm <path>` SHALL delete the file at `<path>` from the selected bucket. `rm` and
+`exasol files rm <path>` SHALL delete the file at `<path>` from the selected bucket. `rm` and
 `upload` SHALL refuse paths below `EXASolution-<version>/`.
 
 #### Scenario: Delete an uploaded file
 
 - **WHEN** a user deletes a previously uploaded file
-- **THEN** the command succeeds and `exasol filesystem ls` no longer lists the file
+- **THEN** the command succeeds and `exasol files ls` no longer lists the file
 
 #### Scenario: Delete a missing file
 
@@ -125,12 +147,12 @@ omitted, replacing an existing local file only when the download completes.
 
 #### Scenario: Delete a system file
 
-- **WHEN** a user runs `exasol filesystem rm EXASolution-2026/nschroot` or uploads a file to that path
+- **WHEN** a user runs `exasol files rm EXASolution-2026/nschroot` or uploads a file to that path
 - **THEN** the command fails explaining that the database manages that path, and the bucket is unchanged
 
 ### Requirement: Bucket and path selection
 
-All `exasol filesystem` subcommands SHALL address the bucket given by `--bucket <service>/<bucket>`,
+All `exasol files` subcommands SHALL address the bucket given by `--bucket <service>/<bucket>`,
 defaulting to `bfsdefault/default`, and SHALL accept a bucket path either relative to that bucket or
 in its in-database form `/buckets/<service>/<bucket>/<path>`. Paths with `..` segments, empty
 segments, or an in-database bucket that differs from `--bucket` SHALL be rejected before any file
@@ -138,17 +160,17 @@ is read or written.
 
 #### Scenario: In-database path selects its bucket
 
-- **WHEN** a user runs `exasol filesystem download /buckets/bfsdefault/default/vs/adapter.jar`
+- **WHEN** a user runs `exasol files download /buckets/bfsdefault/default/vs/adapter.jar`
 - **THEN** the command downloads `vs/adapter.jar` from `bfsdefault/default`
 
 #### Scenario: Path traversal is rejected
 
-- **WHEN** a user runs `exasol filesystem upload ./x.jar ../x.jar`
+- **WHEN** a user runs `exasol files upload ./x.jar ../x.jar`
 - **THEN** the command fails explaining that the path must stay inside the bucket, and nothing is written
 
 #### Scenario: Another bucket on a local deployment
 
-- **WHEN** a user runs `exasol filesystem upload ./x.jar --bucket bfsdefault/libs` against a local deployment
+- **WHEN** a user runs `exasol files upload ./x.jar --bucket bfsdefault/libs` against a local deployment
 - **THEN** the command succeeds and prints `/buckets/bfsdefault/libs/x.jar`
 
 ### Requirement: Cloud BucketFS access uses stored credentials and a verified connection
@@ -160,7 +182,7 @@ deployment's recorded certificate.
 
 #### Scenario: Bucket without stored credentials
 
-- **WHEN** a user runs any `exasol filesystem` subcommand on a cloud deployment whose `secrets.json` has no credentials for the selected bucket
+- **WHEN** a user runs any `exasol files` subcommand on a cloud deployment whose `secrets.json` has no credentials for the selected bucket
 - **THEN** the command fails before contacting the deployment, naming the bucket and explaining that only credentials stored by the launcher are used
 
 #### Scenario: Unexpected certificate
@@ -170,7 +192,7 @@ deployment's recorded certificate.
 
 #### Scenario: Credentials stay out of output
 
-- **WHEN** any `exasol filesystem` subcommand runs on a cloud deployment with verbose logging
+- **WHEN** any `exasol files` subcommand runs on a cloud deployment with verbose logging
 - **THEN** terminal output and launcher logs name the service and bucket but contain no credential values
 
 ### Requirement: Deployment state is checked before access
@@ -180,7 +202,7 @@ its database is running, and SHALL fail on a stopped cloud deployment asking the
 
 #### Scenario: Deployment not yet deployed
 
-- **WHEN** a user runs `exasol filesystem ls` in a deployment directory that is initialized but not deployed
+- **WHEN** a user runs `exasol files ls` in a deployment directory that is initialized but not deployed
 - **THEN** the command fails asking the user to run `exasol deploy` first
 
 #### Scenario: Stopped local deployment
@@ -190,16 +212,15 @@ its database is running, and SHALL fail on a stopped cloud deployment asking the
 
 #### Scenario: Stopped cloud deployment
 
-- **WHEN** a user runs `exasol filesystem ls` against a stopped cloud deployment
+- **WHEN** a user runs `exasol files ls` against a stopped cloud deployment
 - **THEN** the command fails asking the user to run `exasol start` first
 
 ### Requirement: Short command alias
 
-The system SHALL accept `exasol fs` wherever `exasol filesystem` is accepted, with the same
+The system SHALL accept `exasol fs` wherever `exasol files` is accepted, with the same
 subcommands, flags, and results.
 
 #### Scenario: User uploads through the alias
 
 - **WHEN** a user runs `exasol fs upload <local-file>`
-- **THEN** the file is uploaded and its in-database path is printed as with `exasol filesystem upload <local-file>`
-
+- **THEN** the file is uploaded and its in-database path is printed as with `exasol files upload <local-file>`
