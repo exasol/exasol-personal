@@ -293,10 +293,8 @@ Installation variable flags of preset `ubuntu`:
 
 ```text
 Infrastructure variable flags of preset `local`:
-      --cpu-count number      Number of CPUs for the Exasol Local VM (default: 2)
-      --data-size-gb number   VM runtime disk size in GB for Podman images and runtime state. (default: 100)
-      --memory-mb number      Memory in MB for the Exasol Local VM (default: 24576)
-      --ports string          Database port override for the local deployment
+      --container-engine string   Container engine for the local deployment: auto, docker, podman. auto uses the first of them that is installed (default: auto)
+      --ports string              Database port override for the local deployment
 ```
 
 #### `exasol init stackit` { data-toc-label="stackit" }
@@ -449,10 +447,8 @@ Installation variable flags of preset `ubuntu`:
 
 ```text
 Infrastructure variable flags of preset `local`:
-      --cpu-count number      Number of CPUs for the Exasol Local VM (default: 2)
-      --data-size-gb number   VM runtime disk size in GB for Podman images and runtime state. (default: 100)
-      --memory-mb number      Memory in MB for the Exasol Local VM (default: 24576)
-      --ports string          Database port override for the local deployment
+      --container-engine string   Container engine for the local deployment: auto, docker, podman. auto uses the first of them that is installed (default: auto)
+      --ports string              Database port override for the local deployment
 ```
 
 #### `exasol install stackit` { data-toc-label="stackit" }
