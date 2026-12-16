@@ -80,24 +80,7 @@ func (backend *LocalBackend) List(_ context.Context) ([]string, error) {
 	}
 	slices.Sort(paths)
 
-	return withoutExtractedMembers(paths), nil
-}
-
-// withoutExtractedMembers hides the files extracted from archives, matching the
-// cloud listing, which shows only the archives.
-func withoutExtractedMembers(paths []string) []string {
-	extracted := []string{}
-	for _, path := range paths {
-		if dir, ok := extractionDir(path); ok {
-			extracted = append(extracted, dir)
-		}
-	}
-
-	return slices.DeleteFunc(paths, func(path string) bool {
-		return slices.ContainsFunc(extracted, func(dir string) bool {
-			return strings.HasPrefix(path, dir+"/")
-		})
-	})
+	return paths, nil
 }
 
 // extractionDir returns the bucket-relative directory an archive is extracted into.

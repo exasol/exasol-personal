@@ -176,6 +176,35 @@ def test_archive_directory_changes_require_approval(
     assert not (directory.parent / source.name).exists()
 
 
+def test_list_includes_files_inside_an_archive_directory(
+    exasol_path: str, saved_local: Path, tmp_path: Path
+) -> None:
+    # Given an extracted archive and a file uploaded directly beside its member
+    source = tmp_path / "lib.zip"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("member.txt", "from the archive")
+    uploaded = _bucketfs(exasol_path, saved_local, "upload", str(source), "assets/")
+    assert uploaded.returncode == 0, uploaded.stderr
+
+    note = tmp_path / "note.txt"
+    note.write_text("uploaded separately")
+    uploaded = _bucketfs(exasol_path, saved_local, "upload", str(note), "assets/lib/")
+    assert uploaded.returncode == 0, uploaded.stderr
+
+    # When the bucket is listed at the extraction directory and at an exact path
+    below_archive = _bucketfs(exasol_path, saved_local, "ls", "--json", "assets/lib")
+    exact = _bucketfs(exasol_path, saved_local, "ls", "assets/lib/note.txt")
+
+    # Then both files appear under the archive directory and exact path lookup works
+    assert below_archive.returncode == 0, below_archive.stderr
+    assert json.loads(below_archive.stdout) == [
+        {"path": "assets/lib/member.txt"},
+        {"path": "assets/lib/note.txt"},
+    ]
+    assert exact.returncode == 0, exact.stderr
+    assert exact.stdout.splitlines() == ["assets/lib/note.txt"]
+
+
 def test_upload_to_another_local_bucket(
     exasol_path: str, saved_local: Path, tmp_path: Path
 ) -> None:
