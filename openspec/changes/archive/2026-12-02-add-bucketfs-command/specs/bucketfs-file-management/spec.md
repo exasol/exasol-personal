@@ -38,7 +38,7 @@ on both local and cloud deployments, and SHALL remove those members when the arc
 
 - **WHEN** a user uploads `lib.tar.gz` containing `inner/a.txt` to a local deployment
 - **THEN** a UDF can read `/buckets/bfsdefault/default/lib/inner/a.txt` within 60 seconds
-- **AND** `exasol files ls` lists `lib.tar.gz` and not the extracted members
+- **AND** `exasol files ls` lists both `lib.tar.gz` and `lib/inner/a.txt`
 
 #### Scenario: Archive members are readable on a cloud deployment
 
@@ -92,6 +92,13 @@ with each file's bucket-relative `path`.
 
 - **WHEN** a user uploads `vs/adapter.jar` and then runs `exasol files ls vs`
 - **THEN** the output contains `vs/adapter.jar`
+
+#### Scenario: List an extracted directory on a local deployment
+
+- **WHEN** a local bucket contains `lib/inner/a.txt` extracted from `lib.tar.gz` and a user
+  uploads `lib/note.txt` separately
+- **THEN** `exasol files ls lib` lists both `lib/inner/a.txt` and `lib/note.txt`
+- **AND** `exasol files ls lib/note.txt` lists `lib/note.txt`
 
 #### Scenario: JSON listing
 
