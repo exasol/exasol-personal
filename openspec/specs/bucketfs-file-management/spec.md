@@ -57,17 +57,23 @@ on both local and cloud deployments, and SHALL remove those members when the arc
 
 #### Scenario: Deleting an archive removes its members
 
-- **WHEN** a user approves removing `lib.tar.gz` and its extracted directory
-- **THEN** UDFs can no longer read files below `/buckets/bfsdefault/default/lib/`
+- **WHEN** a user removes `lib.tar.gz` after separately uploading `lib/note.txt`
+- **THEN** the archive and its extracted members are removed
+- **AND** UDFs can still read `/buckets/bfsdefault/default/lib/note.txt`
+
+#### Scenario: An existing local extraction has no recorded ownership
+
+- **WHEN** a user removes a local archive whose extracted files have no recorded ownership
+- **THEN** the archive is removed and the extracted directory remains available
 
 #### Scenario: Unsafe archive on a local deployment
 
 - **WHEN** a user uploads to a local deployment an archive with a member path containing `..`, an absolute member path, a link, or a device file
 - **THEN** the command fails naming the archive, and the bucket is unchanged
 
-### Requirement: Approve changes to existing local archive directories
+### Requirement: Approve replacing existing local archive directories
 
-When a local archive upload or removal would replace or remove an existing directory, the command
+When a local archive upload would replace an existing directory, the command
 SHALL identify the full BucketFS directory path and require explicit approval before changing either
 the archive or the directory. Explicit approval is an affirmative answer at a terminal or the
 `--auto-approve` flag.
@@ -77,9 +83,9 @@ the archive or the directory. Explicit approval is an affirmative answer at a te
 - **WHEN** a user declines the prompt to replace an existing extracted directory
 - **THEN** the original archive and directory remain available
 
-#### Scenario: An unattended archive change needs approval
+#### Scenario: An unattended archive replacement needs approval
 
-- **WHEN** a non-interactive upload or removal would change an existing directory without
+- **WHEN** a non-interactive upload would replace an existing directory without
   `--auto-approve`
 - **THEN** the command exits with an error naming the directory and shows the retry command with
   `--auto-approve` and the original bucket and deployment selectors

@@ -100,15 +100,16 @@ never appear in output or launcher logs.
 
 Uploading a `.tar.gz`, `.tgz`, `.tar`, or `.zip` file to a local bucket stores the archive and
 extracts it into `<name>/` next to it, where `<name>` is the file name without the archive
-extension, replacing an earlier extraction. Deleting the archive removes `<name>/`. Local `ls`
+extension, replacing an earlier extraction. Deleting the archive removes its tracked extracted
+files and preserves files uploaded separately. Local `ls`
 lists the archive and every file in its extracted directory. Cloud `ls` uses the listing returned by
 the BucketFS service. UDF paths such as `/buckets/bfsdefault/default/<name>/<member>` work on both
 deployment types.
 
 Extraction is staged before the command replaces the archive and its directory. The launcher holds
 an exclusive deployment lock for file operations and retains the old archive and directory until
-both changes succeed. Replacement or removal of an existing local directory requires confirmation
-or `--auto-approve`. Entries that would land outside the extraction directory, links, and device
+both changes succeed. Replacement of an existing local directory requires confirmation or
+`--auto-approve`. Entries that would land outside the extraction directory, links, and device
 files fail the upload before it stores the archive.
 
 The local bucket additionally exposes the archive file to UDFs, which cloud BucketFS hides. This
@@ -137,5 +138,5 @@ file. Uploads and downloads replace existing files without prompting, like Bucke
   protects bucket contents.
 - Under rootful Docker, files below `local/runtime/exa` other than the staging directories belong to
   root. Writes to a new bucket directory must still succeed, or fail with a clear message.
-- A pre-existing local directory can contain individually uploaded files. Approval covers replacing
-  or removing the entire directory, including those files.
+- An existing local extraction directory can contain individually uploaded files. Approval covers
+  replacing the entire directory, including those files.
