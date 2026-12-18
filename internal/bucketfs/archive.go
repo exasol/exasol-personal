@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -229,6 +230,10 @@ func memberPath(name string) (string, error) {
 		}
 	}
 
+	if err := validateLocalBucketPath(name); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrUnsafeArchive, err)
+	}
+
 	cleaned := strings.TrimPrefix(strings.TrimSuffix(name, "/"), "./")
 	cleaned = filepath.FromSlash(cleaned)
 	if cleaned == "" || cleaned == "." {
@@ -282,21 +287,22 @@ type archiveMove struct {
 	to   string
 }
 
-// Keep the old archive and extracted directory together until both changes succeed.
-func updateArchive(bucket *os.Root, archive, directory archiveEntry) error {
+// Keep the old entries available until all changes succeed.
+func updateArchive(bucket *os.Root, archive archiveEntry, members ...archiveEntry) error {
 	backup, err := temporaryBucketDir(bucket, filepath.Dir(archive.target))
 	if err != nil {
 		return err
 	}
 
+	entries := append([]archiveEntry{archive}, members...)
 	moves := []archiveMove{}
-	for _, entry := range []archiveEntry{archive, directory} {
+	for index, entry := range entries {
 		if entry.exists {
-			saved := filepath.Join(backup, filepath.Base(entry.target))
+			saved := filepath.Join(backup, strconv.Itoa(index))
 			moves = append(moves, archiveMove{entry.target, saved})
 		}
 	}
-	for _, entry := range []archiveEntry{archive, directory} {
+	for _, entry := range entries {
 		if entry.staged != "" {
 			moves = append(moves, archiveMove{entry.staged, entry.target})
 		}

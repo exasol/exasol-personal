@@ -179,7 +179,7 @@ def test_local_archive_members_are_readable_by_udfs(
     ]
 
     # When the archive is deleted
-    _bucketfs(local_bucketfs_deployment, "rm", "archives/lib.tar.gz", "--auto-approve")
+    _bucketfs(local_bucketfs_deployment, "rm", "archives/lib.tar.gz")
 
     # Then UDFs no longer find the member
     _wait_until_udf_reads(local_bucketfs_deployment, member, MISSING)
