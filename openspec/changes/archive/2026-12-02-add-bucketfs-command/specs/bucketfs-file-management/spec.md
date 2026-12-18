@@ -155,11 +155,11 @@ omitted, replacing an existing local file only when the download completes.
 
 ### Requirement: Bucket and path selection
 
-All `exasol files` subcommands SHALL address the bucket given by `--bucket <service>/<bucket>`,
-defaulting to `bfsdefault/default`, and SHALL accept a bucket path either relative to that bucket or
-in its in-database form `/buckets/<service>/<bucket>/<path>`. Paths with `..` segments, empty
-segments, or an in-database bucket that differs from `--bucket` SHALL be rejected before any file
-is read or written.
+`exasol files` SHALL select a bucket by `--bucket <service>/<bucket>` or by the full database path.
+The default is `bfsdefault/default`. File paths may be bucket-relative or use
+`/buckets/<service>/<bucket>/<path>`. The command SHALL reject empty and `..` path segments and a
+full path that conflicts with `--bucket` before reading or writing files. Local file operations
+SHALL stay within the selected bucket when resolving a symbolic link.
 
 #### Scenario: In-database path selects its bucket
 
