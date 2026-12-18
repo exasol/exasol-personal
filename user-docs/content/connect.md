@@ -153,18 +153,25 @@ installation.
 
 ### Archive files on local and cloud deployments
 
-After uploading `vs/lib.tar.gz`, a UDF can read its extracted members under `vs/lib/` on either
-deployment type. The launcher shows different results when you manage those files:
+Suppose you upload `lib.zip`, which contains `member.txt`, and then separately upload
+`note.txt` to `lib/note.txt`.
 
-| Operation | Local deployment | Cloud deployment |
+| Bucket path | Local `files ls` and `files download` | Cloud `files ls` and `files download` |
 | --- | --- | --- |
-| List or download | The archive, extracted members, and files uploaded separately are available through the CLI. | The archive and files uploaded separately are available through the CLI. Use a UDF to read extracted members. |
-| Remove the archive | The launcher asks before removing the archive and its extracted directory, including any files uploaded separately into that directory. | BucketFS removes the archive and preserves files uploaded separately into the same directory. |
+| `lib.zip` · the uploaded archive | Available | Available |
+| `lib/member.txt` · created by extraction | Available | Unavailable |
+| `lib/note.txt` · uploaded separately | Available | Available |
 
-On a local deployment, uploading a replacement archive also removes all files in the previous
-extracted directory after confirmation. Use `--auto-approve` in scripts to allow that change, for
-example `exasol files upload ./lib.tar.gz vs/ --auto-approve`. Choose a different archive path to
-keep both directories.
+A UDF can read both `lib/member.txt` and `lib/note.txt` on either deployment type.
+
+On a local deployment, `exasol files rm lib.zip` asks before removing the entire `lib/` directory,
+including `lib/note.txt`. On a cloud deployment, the same command removes the archive and its
+extracted member and preserves `lib/note.txt`.
+
+Replacing a local archive also replaces its extracted directory after confirmation. Use
+`--auto-approve` in scripts to allow that change, for example
+`exasol files upload ./lib.zip --auto-approve`. Choose a different archive path to keep both
+directories.
 
 ### Use BucketFS on cloud deployments from other clients
 
