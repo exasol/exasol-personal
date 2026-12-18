@@ -9,7 +9,8 @@ Notable user-facing changes to Exasol Personal are documented here.
 - `exasol files`, or `exasol fs` for short, lists, uploads, downloads, and deletes BucketFS
   files on local and cloud deployments, for example `exasol files upload ./adapter.jar vs/`.
   Uploaded archives are extracted for UDFs on both. Local listings include extracted files, and
-  local deployments can be managed while stopped. Cloud deployments use the BucketFS credentials
+  removing a local archive preserves separately uploaded files. Local deployments can be managed
+  while stopped. Cloud deployments use the BucketFS credentials
   stored in `secrets.json`.
 
 - Sidecar definitions in `sidecars.yaml` accept Kubernetes secret volumes. A `volumes` entry beside

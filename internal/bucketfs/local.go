@@ -101,6 +101,9 @@ func (backend *LocalBackend) Put(
 	content io.Reader,
 	_ int64,
 ) error {
+	if err := validateLocalBucketPath(path); err != nil {
+		return err
+	}
 	root, err := backend.openBucket(true)
 	if err != nil {
 		return err
@@ -120,7 +123,7 @@ func (backend *LocalBackend) Put(
 	var extractTo string
 	var oldExtraction bool
 	if archive {
-		extractTo, oldExtraction, err = backend.checkExtractionDirectory(root, dir, true)
+		extractTo, oldExtraction, err = backend.checkExtractionDirectory(root, dir)
 		if err != nil {
 			return err
 		}
@@ -145,6 +148,9 @@ func (backend *LocalBackend) Put(
 		return fmt.Errorf("cannot extract %s: %w", path, err)
 	}
 	defer root.RemoveAll(staging)
+	if err := recordArchiveOwnership(root, tempPath, staging); err != nil {
+		return fmt.Errorf("cannot track extracted files for %s: %w", path, err)
+	}
 
 	if err := ctx.Err(); err != nil {
 		return err
@@ -158,6 +164,9 @@ func (backend *LocalBackend) Put(
 }
 
 func (backend *LocalBackend) Get(_ context.Context, path string, dest io.Writer) error {
+	if err := validateLocalBucketPath(path); err != nil {
+		return err
+	}
 	root, err := backend.openBucket(false)
 	if err != nil {
 		return notFoundOr(path, err)
@@ -184,6 +193,9 @@ func (backend *LocalBackend) Get(_ context.Context, path string, dest io.Writer)
 }
 
 func (backend *LocalBackend) Delete(_ context.Context, path string) error {
+	if err := validateLocalBucketPath(path); err != nil {
+		return err
+	}
 	root, err := backend.openBucket(false)
 	if err != nil {
 		return notFoundOr(path, err)
@@ -198,27 +210,20 @@ func (backend *LocalBackend) Delete(_ context.Context, path string) error {
 	if info.IsDir() {
 		return fmt.Errorf("%w: %s", ErrNotFound, path)
 	}
-	if dir, ok := extractionDir(path); ok {
-		extracted, exists, err := backend.checkExtractionDirectory(root, dir, false)
-		if err != nil {
-			return err
-		}
-		if exists {
-			return updateArchive(
-				root,
-				archiveEntry{target: target, exists: true},
-				archiveEntry{target: extracted, exists: true},
-			)
-		}
+	if dir, ok := extractionDir(path); ok && info.Mode().IsRegular() {
+		return removeArchive(root, target, info, filepath.FromSlash(dir))
 	}
 
 	return root.Remove(target)
 }
 
 func (backend *LocalBackend) checkExtractionDirectory(
-	root *os.Root, path string, replacing bool,
+	root *os.Root, path string,
 ) (string, bool, error) {
 	if _, err := CleanPath(path); err != nil {
+		return "", false, err
+	}
+	if err := validateLocalBucketPath(path); err != nil {
 		return "", false, err
 	}
 	if IsSystemPath(path) {
@@ -234,10 +239,6 @@ func (backend *LocalBackend) checkExtractionDirectory(
 		return "", false, err
 	}
 	if !info.IsDir() {
-		if !replacing {
-			return target, false, nil
-		}
-
 		return "", false, fmt.Errorf(
 			"cannot use archive directory %s: a file with that name exists", path,
 		)
@@ -247,6 +248,16 @@ func (backend *LocalBackend) checkExtractionDirectory(
 	}
 
 	return target, true, backend.confirm(path)
+}
+
+func validateLocalBucketPath(path string) error {
+	for segment := range strings.SplitSeq(path, "/") {
+		if strings.EqualFold(segment, archiveOwnershipDir) {
+			return fmt.Errorf("%w: %q is reserved for local archive tracking", ErrInvalidPath, path)
+		}
+	}
+
+	return nil
 }
 
 // Open the bucket through the deployment data root so links in its ancestors
