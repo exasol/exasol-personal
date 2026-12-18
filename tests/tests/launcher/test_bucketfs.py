@@ -84,8 +84,9 @@ def test_upload_list_download_and_delete_round_trip(
     assert listing.returncode == 0, listing.stderr
     assert listing.stdout.splitlines() == ["vs/adapter.jar"]
 
-    # When it is downloaded to a new name
+    # When it is downloaded over an existing regular file
     target = tmp_path / "copy.jar"
+    target.write_bytes(b"previous-content")
     download = _bucketfs(
         exasol_path,
         saved_local,

@@ -234,7 +234,7 @@ func confirmArchiveDirectory(
 			return fmt.Errorf(
 				"%s %q requires approval because it will delete all files currently in it. "+
 					"To proceed, run:\n  %s",
-				action, directory, bucketfsRetryCommand(os.Args[1:]),
+				action, directory, bucketfsRetryCommand(os.Args[1:], runtime.GOOS == "windows"),
 			)
 		default:
 			return fmt.Errorf("unrecognised approval mode %q", mode)
@@ -242,28 +242,51 @@ func confirmArchiveDirectory(
 	}
 }
 
-func bucketfsRetryCommand(args []string) string {
+func bucketfsRetryCommand(args []string, windows bool) string {
 	insertAt := slices.Index(args, "--")
 	if insertAt < 0 {
 		insertAt = len(args)
 	}
 	args = slices.Insert(slices.Clone(args), insertAt, "--auto-approve")
-	const bareShellCharacters = "abcdefghijklmnopqrstuvwxyz" +
-		"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/.:=%"
+	quoted := make([]string, len(args))
 	for index, arg := range args {
-		if arg != "" && !strings.ContainsFunc(arg, func(r rune) bool {
-			return !strings.ContainsRune(bareShellCharacters, r)
-		}) {
-			continue
-		}
-		if runtime.GOOS == "windows" {
-			args[index] = "'" + strings.ReplaceAll(arg, "'", "''") + "'"
-		} else {
-			args[index] = "'" + strings.ReplaceAll(arg, "'", "'\\''") + "'"
-		}
+		quoted[index] = quoteBucketfsShellArg(arg, windows)
+	}
+	command := "exasol " + strings.Join(quoted, " ")
+	if !windows {
+		return command
 	}
 
-	return "exasol " + strings.Join(args, " ")
+	powershell := "PowerShell: " + command
+	for index, arg := range args {
+		// cmd.exe can expand environment variables even inside double quotes.
+		if strings.ContainsAny(arg, "%!\"\r\n") {
+			return powershell + "\n  Command Prompt (cmd.exe): rerun the original command " +
+				"with --auto-approve before any -- separator."
+		}
+		if quoted[index] == arg {
+			continue
+		}
+		tail := len(arg) - len(strings.TrimRight(arg, `\`))
+		quoted[index] = `"` + arg + strings.Repeat(`\`, tail) + `"`
+	}
+
+	return powershell + "\n  Command Prompt (cmd.exe): exasol " + strings.Join(quoted, " ")
+}
+
+func quoteBucketfsShellArg(arg string, windows bool) string {
+	const bareShellCharacters = "abcdefghijklmnopqrstuvwxyz" +
+		"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/.:="
+	if arg != "" && !strings.ContainsFunc(arg, func(character rune) bool {
+		return !strings.ContainsRune(bareShellCharacters, character)
+	}) {
+		return arg
+	}
+	if windows {
+		return "'" + strings.ReplaceAll(arg, "'", "''") + "'"
+	}
+
+	return "'" + strings.ReplaceAll(arg, "'", "'\\''") + "'"
 }
 
 type filesResolver func(
