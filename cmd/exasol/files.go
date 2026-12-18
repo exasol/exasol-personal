@@ -231,10 +231,12 @@ func confirmArchiveDirectory(
 
 			return fmt.Errorf("change canceled for %q", directory)
 		case approval.ModeNonInteractive:
+			retry := bucketfsRetryCommand(os.Args[1:], runtime.GOOS == "windows")
+			addTerminalCallToAction("To proceed, run:\n  " + retry)
+
 			return fmt.Errorf(
-				"%s %q requires approval because it will delete all files currently in it. "+
-					"To proceed, run:\n  %s",
-				action, directory, bucketfsRetryCommand(os.Args[1:], runtime.GOOS == "windows"),
+				"%s %q requires approval because it will delete all files currently in it",
+				action, directory,
 			)
 		default:
 			return fmt.Errorf("unrecognised approval mode %q", mode)

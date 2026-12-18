@@ -140,14 +140,17 @@ def test_archive_directory_changes_require_approval(
     args = ("upload", str(source), "--bucket", bucket)
     rejected = _bucketfs(exasol_path, saved_local, *args)
 
-    # Then the CLI gives a retry command and leaves both paths alone
+    # Then the CLI reports the refusal and the retry command on stderr
     assert rejected.returncode != 0
-    assert f"/buckets/{bucket}/lib files/" in rejected.stderr
-    assert "exasol files upload" in rejected.stderr
-    assert "--auto-approve" in rejected.stderr
-    assert f"--bucket {bucket}" in rejected.stderr
-    assert "--deployment-dir" in rejected.stderr
-    assert str(saved_local) in rejected.stderr
+    assert rejected.stdout == ""
+    error, guidance = rejected.stderr.split("To proceed, run:", maxsplit=1)
+    assert f"/buckets/{bucket}/lib files/" in error
+    assert "requires approval" in error
+    assert "exasol files upload" in guidance
+    assert "--auto-approve" in guidance
+    assert f"--bucket {bucket}" in guidance
+    assert "--deployment-dir" in guidance
+    assert str(saved_local) in guidance
     assert (directory / "previous.txt").read_text() == "keep"
     assert not (directory.parent / source.name).exists()
 
@@ -238,12 +241,20 @@ def test_list_filters_by_prefix_and_reports_json(
         (bucket / path).parent.mkdir(parents=True, exist_ok=True)
         (bucket / path).write_text(path)
 
-    # When a directory is listed as JSON
-    result = _bucketfs(exasol_path, saved_local, "ls", "vs", "--json")
+    # When a directory is listed as JSON from within the deployment
+    result = subprocess.run(
+        [str(Path(exasol_path).resolve()), "files", "ls", "vs", "--json"],
+        cwd=saved_local,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
 
-    # Then stdout is only the JSON array of files below that directory
+    # Then stdout is JSON and the deployment context is on stderr
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == [{"path": "vs/a.jar"}]
+    assert "Using deployment in current directory:" in result.stderr
 
 
 def test_empty_listing(exasol_path: str, saved_local: Path) -> None:
