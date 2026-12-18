@@ -21,8 +21,8 @@ certificate pinning that the launcher already applies to database connections.
   host. On cloud deployments it uses the BucketFS HTTPS service and the credentials stored in
   `secrets.json`, and verifies the deployment's certificate.
 - Uploaded archives are addressable by UDFs as extracted directories on both deployment types; the
-  local backend unpacks them the way cloud BucketFS does. Changing an existing local extraction
-  directory requires approval.
+  local backend unpacks them the way cloud BucketFS does. Replacing an existing local extraction
+  directory requires approval. Removing an archive preserves separately uploaded files.
 - `ls` hides database-managed system files unless `--all` is given and supports `--json`. All
   subcommands accept the usual deployment selectors, and local deployments work while stopped.
 - User documentation for BucketFS uses the command for both deployment types and keeps the manual
