@@ -163,6 +163,52 @@ func TestAddLocalPortRecoveryCallToActionQueuesRetryGuidance(t *testing.T) {
 }
 
 //nolint:paralleltest // mutates shared terminal message queues
+func TestAddDeploymentRecoveryCallToActionPointsToDatabaseOutput(t *testing.T) {
+	// Given
+	resetTerminalMessages()
+	defer resetTerminalMessages()
+
+	// When
+	addDeploymentRecoveryCallToActionFor(&deploy.LocalRetryableFailureError{
+		Operation: "start",
+		Cause:     &deploy.LocalDatabaseNotReadyError{Cause: errors.New("refused")},
+	}, " -d staging")
+	var stderr bytes.Buffer
+	writeTerminalCallsToAction(&stderr, true)
+
+	// Then
+	for _, expected := range []string{"exasol start -d staging", "deployment.log"} {
+		if !strings.Contains(stderr.String(), expected) {
+			t.Fatalf("expected retry guidance %q, got %q", expected, stderr.String())
+		}
+	}
+	if strings.Contains(stderr.String(), "--ports") {
+		t.Fatalf("expected no port advice for a crashed database, got %q", stderr.String())
+	}
+}
+
+//nolint:paralleltest // mutates shared terminal message queues
+func TestAddDeploymentRecoveryCallToActionStopsLeftoverRuntime(t *testing.T) {
+	// Given
+	resetTerminalMessages()
+	defer resetTerminalMessages()
+
+	// When
+	addDeploymentRecoveryCallToActionFor(&deploy.LocalRuntimeLeftRunningError{
+		RetryCommand: "deploy", Cause: errors.New("leftover"),
+	}, " -d staging")
+	var stderr bytes.Buffer
+	writeTerminalCallsToAction(&stderr, true)
+
+	// Then
+	if !strings.Contains(
+		stderr.String(), "  exasol stop -d staging\n  exasol deploy -d staging",
+	) {
+		t.Fatalf("expected stop and retry commands, got %q", stderr.String())
+	}
+}
+
+//nolint:paralleltest // mutates shared terminal message queues
 func TestAddSidecarNetworkCallToActionNamesTheHostFix(t *testing.T) {
 	for _, fixture := range []struct {
 		name      string

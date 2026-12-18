@@ -259,6 +259,26 @@ func (runtime *HostRuntime) Status(ctx context.Context) (*RuntimeStatus, error) 
 	return &RuntimeStatus{Running: status.Running}, nil
 }
 
+func (runtime *HostRuntime) Active(ctx context.Context) (bool, error) {
+	status, err := runtime.Status(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	return status.Running, nil
+}
+
+func (runtime *HostRuntime) DatabaseReport(
+	ctx context.Context,
+) (*localinstall.ContainerReport, error) {
+	install, err := runtime.install()
+	if err != nil {
+		return nil, err
+	}
+
+	return install.Report(ctx)
+}
+
 // EnsureQueryable re-runs the platform's approval-free prerequisites so the
 // runtime can be observed. On Windows that starts a stopped Podman machine,
 // without which Status cannot distinguish a stopped container from a machine
@@ -658,6 +678,7 @@ func (runtime *HostRuntime) podmanStartConfig(
 		SLCs:                runtimeConfig.SLCs,
 		BootstrapDir:        runtime.paths.BootstrapDir,
 		InitialPassword:     runtimeConfig.InitialPassword,
+		AlreadyRunning:      runtimeConfig.AlreadyRunning,
 	}, nil
 }
 

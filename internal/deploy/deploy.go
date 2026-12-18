@@ -5,6 +5,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -192,7 +193,7 @@ func deployLocked(
 		externalCommandOutput,
 		options.RuntimePreparation,
 	); err != nil {
-		return err
+		return explainLeftoverVM(err, exasolState)
 	}
 
 	if err := exasolState.SetWorkflowStateAndWrite(&config.WorkflowStateOperationInProgress{
@@ -322,6 +323,9 @@ func recordDeployFailure(
 ) error {
 	slog.Debug("deployment failed", "error", err.Error())
 	logRuntimeOutput(err)
+	if left, ok := errors.AsType[*LocalRuntimeLeftRunningError](err); ok {
+		left.RetryCommand = config.DeployOperation
+	}
 	deployErr := appendDeployFailureHint(deployment, err)
 	if stateErr := exasolState.SetWorkflowStateAndWrite(
 		&config.WorkflowStateDeploymentFailed{

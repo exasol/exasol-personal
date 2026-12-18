@@ -42,6 +42,8 @@ func startPreparedLocalRuntime(
 	localConfig.InitialPassword = func(context.Context) (string, error) {
 		return resolveLocalInitialPassword(deployment)
 	}
+	alreadyRunning := false
+	localConfig.AlreadyRunning = func() { alreadyRunning = true }
 	if err := runtime.RemoveBootstrapPassword(); err != nil {
 		return DeploymentLifecycleResult{Database: err}
 	}
@@ -55,7 +57,9 @@ func startPreparedLocalRuntime(
 	})
 	defer unregister()
 
-	result := startLocalRuntimeAndWait(ctx, runtime, localConfig, waitTimeoutSeconds, out, outErr)
+	result, started := startLocalRuntimeAndWait(
+		ctx, runtime, localConfig, waitTimeoutSeconds, out, outErr,
+	)
 	// Read after the start: a fresh initialization records the pending check.
 	verificationPending, markerErr := localCredentialVerificationPending(deployment)
 	if markerErr != nil {
@@ -68,11 +72,11 @@ func startPreparedLocalRuntime(
 			result.Database = markLocalDatabasePasswordVerified(deployment)
 		}
 	}
-	if result.Database != nil && verificationPending {
-		// Stopping leaves a retry to start from the stored password.
-		if stopErr := runtime.Stop(ctx, out, outErr); stopErr != nil {
+	if result.Database != nil && !alreadyRunning && (started || verificationPending) {
+		// Probing first would miss a container caught between two restarts.
+		if stopErr := stopFailedLocalRuntime(ctx, runtime, out, outErr); stopErr != nil {
 			result.Database = errors.Join(result.Database, fmt.Errorf(
-				"failed to stop the local database before its password was verified: %w",
+				"failed to stop the local runtime after its database did not start: %w",
 				stopErr,
 			))
 		}
@@ -80,29 +84,34 @@ func startPreparedLocalRuntime(
 	if removeErr := runtime.RemoveBootstrapPassword(); removeErr != nil {
 		result.Database = errors.Join(result.Database, removeErr)
 	}
+	if result.Database != nil && alreadyRunning {
+		result.Database = &LocalRuntimeLeftRunningError{Cause: result.Database}
+	}
 
 	return result
 }
 
+// startLocalRuntimeAndWait also reports whether the runtime itself came up, in
+// which case a failure leaves it running.
 func startLocalRuntimeAndWait(
 	ctx context.Context,
 	runtime localruntime.Runtime,
 	localConfig localruntime.VMConfig,
 	waitTimeoutSeconds int,
 	out, outErr io.Writer,
-) DeploymentLifecycleResult {
+) (DeploymentLifecycleResult, bool) {
 	if err := runtime.Start(ctx, out, outErr, localConfig); err != nil {
-		return DeploymentLifecycleResult{Database: diagnoseLocalFailure(ctx, runtime, err)}
+		return DeploymentLifecycleResult{Database: diagnoseLocalFailure(ctx, runtime, err)}, false
 	}
 
 	endpoint, err := runtime.ReadEndpoints()
 	if err != nil {
-		return DeploymentLifecycleResult{Database: err}
+		return DeploymentLifecycleResult{Database: err}, true
 	}
 
 	return writeLocalRuntimeArtifactsAndWait(
 		ctx, runtime, endpoint, waitTimeoutSeconds, out, outErr,
-	)
+	), true
 }
 
 // Must run after the caller commits its workflow state: that write serialises a copy read
@@ -140,18 +149,9 @@ func probeLocalRuntimeLivenessWithCause(
 		return localRuntimeLivenessUnknown, nil
 	}
 
-	selectedRuntime, err := newLocalRuntime(ctx, deployment)
+	selectedRuntime, err := queryableLocalRuntime(ctx, deployment)
 	if err != nil {
-		slog.Warn("could not select local runtime to probe its status", "error", err)
 		return localRuntimeLivenessUnknown, err
-	}
-	// Make the runtime observable first. A Podman machine stopped outside the
-	// launcher leaves Status unable to answer, and a swallowed status error
-	// used to leave the stale "running" state in place - which then blocked
-	// the very start that would have restarted the machine. Best-effort: if
-	// this fails, Status is still worth attempting.
-	if err := selectedRuntime.EnsureQueryable(ctx, os.Stderr, os.Stderr); err != nil {
-		slog.Warn("could not make local runtime queryable", "error", err)
 	}
 
 	runtimeStatus, err := selectedRuntime.Status(ctx)
@@ -167,22 +167,64 @@ func probeLocalRuntimeLivenessWithCause(
 	return localRuntimeStopped, nil
 }
 
+func queryableLocalRuntime(
+	ctx context.Context,
+	deployment config.DeploymentDir,
+) (localruntime.Runtime, error) {
+	selectedRuntime, err := newLocalRuntime(ctx, deployment)
+	if err != nil {
+		slog.Warn("could not select local runtime to probe its status", "error", err)
+		return nil, err
+	}
+	// Make the runtime observable first. A Podman machine stopped outside the
+	// launcher leaves Status unable to answer, and a swallowed status error
+	// used to leave the stale "running" state in place - which then blocked
+	// the very start that would have restarted the machine. Best-effort: if
+	// this fails, Status is still worth attempting.
+	if err := selectedRuntime.EnsureQueryable(ctx, os.Stderr, os.Stderr); err != nil {
+		slog.Warn("could not make local runtime queryable", "error", err)
+	}
+
+	return selectedRuntime, nil
+}
+
 // stopLocalRuntimeAfterFailure stops a local runtime left running by a failed
 // lifecycle operation, so the state the launcher records and the machine the
-// user retries against agree.
+// user retries against agree. A runtime that cannot say whether it is active is
+// left alone, and its error is only returned when its host does not answer.
 func stopLocalRuntimeAfterFailure(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 ) error {
-	selectedRuntime, err := newLocalRuntime(ctx, deployment)
+	selectedRuntime, err := queryableLocalRuntime(ctx, deployment)
 	if err != nil {
-		return err
+		return nil //nolint:nilerr // logged; without a runtime nothing can be stopped
+	}
+	active, err := selectedRuntime.Active(ctx)
+	if err != nil {
+		slog.Warn("could not determine local runtime status", "error", err)
+		if errors.Is(err, localruntime.ErrContainerHostUnreachable) {
+			return err
+		}
+
+		return nil
+	}
+	if !active {
+		return nil
 	}
 
-	failures, sidecarErr := cleanupRuntimeSidecars(ctx, selectedRuntime)
+	return stopFailedLocalRuntime(ctx, selectedRuntime, os.Stderr, os.Stderr)
+}
+
+func stopFailedLocalRuntime(
+	ctx context.Context,
+	runtime localruntime.Runtime,
+	out, outErr io.Writer,
+) error {
+	failures, sidecarErr := cleanupRuntimeSidecars(ctx, runtime)
 
 	return errors.Join(
-		selectedRuntime.Stop(ctx, os.Stderr, os.Stderr),
+		runtime.Stop(ctx, out, outErr),
 		sidecarErr,
 		joinSidecarFailures(failures),
 	)
@@ -227,13 +269,14 @@ func reconcileLocalVMState(
 		return nil
 	}
 
-	slog.Info("local runtime is not running; correcting workflow state to stopped")
+	slog.Info("local database is not running; correcting workflow state to stopped")
 
 	return exasolState.SetWorkflowStateAndWrite(&config.WorkflowStateStopped{}, deployment)
 }
 
-// LocalDeploymentRunning returns an error when it cannot tell whether a local
-// deployment runs, unlike isLocalDeploymentRunning, which reports false.
+// LocalDeploymentRunning reports whether any part of a local deployment runs,
+// including a virtual machine without its database. It returns an error when it
+// cannot tell, unlike isLocalDeploymentRunning, which reports false.
 func LocalDeploymentRunning(ctx context.Context, deployment config.DeploymentDir) (bool, error) {
 	if !isLocalDeployment(deployment) {
 		return false, nil
@@ -242,12 +285,8 @@ func LocalDeploymentRunning(ctx context.Context, deployment config.DeploymentDir
 	if err != nil {
 		return false, err
 	}
-	status, err := runtime.Status(ctx)
-	if err != nil {
-		return false, err
-	}
 
-	return status.Running, nil
+	return runtime.Active(ctx)
 }
 
 func isLocalDeployment(deployment config.DeploymentDir) bool {

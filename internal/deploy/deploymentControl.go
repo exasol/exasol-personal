@@ -13,7 +13,6 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/config"
 	"github.com/exasol/exasol-personal/internal/localports"
-	"github.com/exasol/exasol-personal/internal/localruntime"
 	"github.com/exasol/exasol-personal/internal/util"
 )
 
@@ -213,6 +212,19 @@ func recordLifecycleFailure(
 	if !isLocalDeployment(deployment) {
 		return markOperationInterrupted(exasolState, deployment, operation, operationErr)
 	}
+	if left, ok := errors.AsType[*LocalRuntimeLeftRunningError](operationErr); ok {
+		left.RetryCommand = config.StartOperation
+		// Running is the state from which `status` and `stop` describe and
+		// recover a runtime whose database does not answer.
+		if err := exasolState.SetWorkflowStateAndWrite(
+			&config.WorkflowStateRunning{}, deployment,
+		); err != nil {
+			slog.Warn("failed to persist operation failure state",
+				"error", err, "operation", operation)
+		}
+
+		return operationErr
+	}
 
 	return restoreLocalStateAfterFailure(
 		ctx,
@@ -237,20 +249,11 @@ func restoreLocalStateAfterFailure(
 	priorState any,
 	operationErr error,
 ) error {
-	liveness, probeErr := probeLocalRuntimeLivenessWithCause(ctx, deployment)
-	if errors.Is(probeErr, localruntime.ErrContainerHostUnreachable) {
-		slog.Warn("could not confirm the local runtime state after a failed operation",
-			"operation", operation, "error", probeErr)
+	if err := stopLocalRuntimeAfterFailure(ctx, deployment); err != nil {
+		slog.Warn("could not stop the local runtime after a failed operation",
+			"operation", operation, "error", err)
 
 		return markOperationInterrupted(exasolState, deployment, operation, operationErr)
-	}
-	if liveness == localRuntimeRunning {
-		if err := stopLocalRuntimeAfterFailure(ctx, deployment); err != nil {
-			slog.Warn("could not stop the local runtime after a failed operation",
-				"operation", operation, "error", err)
-
-			return markOperationInterrupted(exasolState, deployment, operation, operationErr)
-		}
 	}
 
 	// Logged at error level so a runtime diagnostic the launcher could not
@@ -381,7 +384,7 @@ func startLocked(
 	if err := backend.Prepare(
 		ctx, externalCommandOutput, externalCommandOutput, options.RuntimePreparation,
 	); err != nil {
-		return err
+		return explainLeftoverVM(err, exasolState)
 	}
 
 	slog.Info("starting deployment. this may take a few minutes")
@@ -525,7 +528,7 @@ func workflowStatePermitsStop(
 
 	case *config.WorkflowStateOperationInProgress:
 		switch state.Operation {
-		case config.StopOperation:
+		case config.StartOperation, config.StopOperation:
 			return runLifecycleAction(), nil
 		default:
 			return skipLifecycleAction(
@@ -581,9 +584,21 @@ func stopLocked(ctx context.Context, deployment config.DeploymentDir, verbose bo
 		return util.LoggedError(err, "run `status` for more information")
 	}
 	if !decision.shouldRun {
-		logLifecycleGuidance(decision.guidance)
+		active, err := LocalDeploymentRunning(ctx, deployment)
+		if err != nil {
+			slog.Debug("could not check for a running local runtime", "error", err)
+		}
+		if !active {
+			logLifecycleGuidance(decision.guidance)
 
-		return cleanupStoppedSidecars(ctx, deployment)
+			return cleanupStoppedSidecars(ctx, deployment)
+		}
+		slog.Warn(
+			"the deployment is not recorded as running, but its local runtime is; stopping it",
+		)
+		if !recordedAsStopped(exasolState) {
+			return stopUnfinishedLocalDeployment(ctx, deployment, verbose)
+		}
 	}
 
 	slog.Info("stopping deployment. this may take a few minutes")
@@ -596,6 +611,40 @@ func stopLocked(ctx context.Context, deployment config.DeploymentDir, verbose bo
 	}
 
 	return runStopBackend(ctx, exasolState, deployment, verbose)
+}
+
+func recordedAsStopped(exasolState *config.ExasolPersonalState) bool {
+	workflowState, err := exasolState.GetWorkflowState()
+	_, stopped := workflowState.(*config.WorkflowStateStopped)
+
+	return err == nil && stopped
+}
+
+// stopUnfinishedLocalDeployment keeps the recorded state, because recording the
+// deployment as stopped would rule out the `exasol deploy` that completes it.
+//
+//nolint:revive // verbose mirrors the command-level --verbose flag.
+func stopUnfinishedLocalDeployment(
+	ctx context.Context,
+	deployment config.DeploymentDir,
+	verbose bool,
+) error {
+	selectedRuntime, err := newLocalRuntime(ctx, deployment)
+	if err != nil {
+		return err
+	}
+	var externalCommandOutput io.Writer
+	if verbose {
+		externalCommandOutput = os.Stderr
+	}
+	if err := stopFailedLocalRuntime(
+		ctx, selectedRuntime, externalCommandOutput, externalCommandOutput,
+	); err != nil {
+		return err
+	}
+	slog.Info("the local runtime is stopped; run `exasol status` for how to continue")
+
+	return nil
 }
 
 // runStopBackend registers the interruption signal handler, invokes the

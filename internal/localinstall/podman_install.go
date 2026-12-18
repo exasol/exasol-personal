@@ -46,6 +46,7 @@ const (
 	nanoDataMountPath        = "/exa"
 	nanoDataMountTarget      = nanoDataMountPath + ":Z"
 	podmanDiagnosticsTimeout = 10 * time.Second
+	nanoReportLines          = 50
 	nanoVersionCheckDefault  = 86400
 	nanoVersionCheckMin      = 60
 	nanoVersionCheckMax      = 604800
@@ -165,6 +166,8 @@ func (install *NanoInstall) Start(
 		containerStatus,
 	)
 	if err != nil {
+		reportAlreadyRunning(startConfig, containerStatus)
+
 		return err
 	}
 	if migrated {
@@ -174,12 +177,16 @@ func (install *NanoInstall) Start(
 		ctx, out, outErr, containerName, startConfig.DataDir, containerStatus,
 	)
 	if err != nil {
+		reportAlreadyRunning(startConfig, containerStatus)
+
 		return err
 	}
 	if recovered {
 		containerStatus = podmanContainerStatus{}
 	}
 	if containerStatus.Running {
+		reportAlreadyRunning(startConfig, containerStatus)
+
 		return nil
 	}
 
@@ -270,6 +277,12 @@ func (install *NanoInstall) Start(
 	}
 
 	return nil
+}
+
+func reportAlreadyRunning(startConfig StartConfig, status podmanContainerStatus) {
+	if status.Running && startConfig.AlreadyRunning != nil {
+		startConfig.AlreadyRunning()
+	}
 }
 
 // RemoveHostBootstrapPassword empties a bootstrap directory on the host
@@ -436,6 +449,15 @@ func (install *NanoInstall) Status(
 	}
 
 	return &InstallStatus{Running: status.Active}, nil
+}
+
+func (install *NanoInstall) Report(ctx context.Context) (*ContainerReport, error) {
+	containerName, err := getContainerName(install.deployment)
+	if err != nil {
+		return nil, err
+	}
+
+	return install.client.Report(ctx, containerName, nanoReportLines)
 }
 
 func (install *NanoInstall) Destroy(ctx context.Context, out, outErr io.Writer) error {

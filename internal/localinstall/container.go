@@ -42,6 +42,8 @@ type ContainerRuntime interface {
 	)
 	Mounts(ctx context.Context, name string, outErr io.Writer) ([]ContainerMount, error)
 	Diagnostics(ctx context.Context, container string, out io.Writer)
+	// Report describes a container's fate and the last lines it wrote.
+	Report(ctx context.Context, container string, lines int) (*ContainerReport, error)
 
 	LoadImage(ctx context.Context, path string, out, outErr io.Writer) (string, error)
 	ImageExists(ctx context.Context, image string, outErr io.Writer) (bool, error)
@@ -107,6 +109,20 @@ const (
 	// ContainerLifecycleStopped stays down until something starts it.
 	ContainerLifecycleStopped
 )
+
+// ContainerReport explains why a container may not be serving.
+type ContainerReport struct {
+	Running  bool
+	ExitCode int
+	Restarts int
+	Output   string
+}
+
+// Crashed reports a container that exited on its own, including one that its
+// engine keeps restarting and that happens to be up at the moment.
+func (report ContainerReport) Crashed() bool {
+	return !report.Running || report.Restarts > 0
+}
 
 func (container ContainerListing) Running() bool {
 	return container.Lifecycle == ContainerLifecycleRunning

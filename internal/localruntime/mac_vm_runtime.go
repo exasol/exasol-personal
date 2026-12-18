@@ -34,6 +34,9 @@ const (
 	vmPIDFileName      = "vm.pid"
 	stopPollInterval   = 500 * time.Millisecond
 	stopTimeout        = 90 * time.Second
+	lateStopTimeout    = 10 * time.Second
+	guestProbeInterval = time.Second
+	guestProbeTimeout  = 10 * time.Second
 	dirMode            = 0o750
 	markerFileMode     = 0o600
 	executableFileMode = 0o700
@@ -93,6 +96,8 @@ type MacVMRuntime struct {
 	paths            vmRuntimePaths
 	resolver         *resource.Resolver
 	endpoint         *RuntimeEndpoint
+	keptRunning      bool
+	probeTimeout     time.Duration
 	installFactory   func(string) (localinstall.LocalInstall, error)
 	migrationFactory func(localinstall.ExecutionEnvironment) macDataMigrator
 }
@@ -111,6 +116,8 @@ func NewMacVMRuntime(
 		deployment: deployment,
 		paths:      newVMRuntimePaths(deployment),
 		resolver:   resolver,
+
+		probeTimeout: guestProbeTimeout,
 	}
 }
 
@@ -129,6 +136,11 @@ func (runtime *MacVMRuntime) Prepare(
 		return fmt.Errorf("failed to create local runtime directory: %w", err)
 	}
 	if err := ensureMacHostDataLink(runtime.paths); err != nil {
+		return err
+	}
+	// The guest is neither replaced nor restarted under a running VM.
+	running, err := runtime.databaseAlreadyRunning(ctx)
+	if err != nil || running {
 		return err
 	}
 	runnerPath, err := runtime.resolveRunnerPath(ctx)
@@ -207,6 +219,22 @@ func (runtime *MacVMRuntime) Start(
 	if _, err := runtime.reconcileRunnerVersion(ctx, runnerPath); err != nil {
 		return err
 	}
+	running, err := runtime.databaseAlreadyRunning(ctx)
+	if _, leftover := errors.AsType[*LeftoverVMError](err); running || leftover {
+		runtime.keptRunning = true
+		if runtimeConfig.AlreadyRunning != nil {
+			runtimeConfig.AlreadyRunning()
+		}
+		if leftover {
+			return err
+		}
+
+		return runtime.requireRunningPort(hostDBPort)
+	}
+	if err != nil {
+		slog.Debug("could not check for a running local VM before starting", "error", err)
+	}
+	runtime.keptRunning = false
 
 	args := []string{
 		"start",
@@ -333,12 +361,39 @@ func (runtime *MacVMRuntime) Status(ctx context.Context) (*RuntimeStatus, error)
 	if err != nil {
 		return nil, err
 	}
+	// A hung guest accepts the command without ever answering it.
+	ctx, cancel := context.WithTimeout(ctx, runtime.probeTimeout)
+	defer cancel()
 	installStatus, err := install.Status(ctx, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to inspect Nano in the local VM: %w", err)
 	}
 
 	return &RuntimeStatus{Running: installStatus.Running}, nil
+}
+
+func (runtime *MacVMRuntime) Active(ctx context.Context) (bool, error) {
+	vmStatus, err := runnerCommandJSON[RuntimeStatus](ctx, runtime, "status")
+	if err != nil {
+		return false, err
+	}
+
+	return vmStatus.Running, nil
+}
+
+func (runtime *MacVMRuntime) DatabaseReport(
+	ctx context.Context,
+) (*localinstall.ContainerReport, error) {
+	runnerPath, err := runtime.resolveRunnerPath(ctx)
+	if err != nil {
+		return nil, err
+	}
+	install, err := runtime.install(runnerPath)
+	if err != nil {
+		return nil, err
+	}
+
+	return install.Report(ctx)
 }
 
 func (runtime *MacVMRuntime) HealthCheck(ctx context.Context) (*HealthCheckResult, error) {
@@ -418,20 +473,28 @@ func (runtime *MacVMRuntime) Stop(ctx context.Context, out, outErr io.Writer) er
 	if err != nil {
 		return err
 	}
-	vmStatus, err := runnerCommandJSON[RuntimeStatus](ctx, runtime, "status")
+	active, err := runtime.Active(ctx)
 	if err != nil {
 		return err
 	}
-	if vmStatus.Running {
-		install, installErr := runtime.install(runnerPath)
-		if installErr != nil {
-			return installErr
-		}
-		if installErr := install.Stop(ctx, out, outErr); installErr != nil {
-			return installErr
-		}
-	}
 	runtime.endpoint = nil
+	if !active {
+		return nil
+	}
+	if probeErr := runtime.waitForGuest(ctx, runnerPath); probeErr != nil {
+		slog.Warn("the local VM of this deployment does not respond; shutting it down without "+
+			"stopping the database first", "error", probeErr)
+
+		return runtime.stopVM(ctx, runnerPath, out, outErr)
+	}
+	install, err := runtime.install(runnerPath)
+	if err != nil {
+		return err
+	}
+	if err := install.Stop(ctx, out, outErr); err != nil {
+		slog.Warn("could not remove the database container, although the local VM of this "+
+			"deployment responds; shutting down the VM anyway", "error", err)
+	}
 
 	return runtime.stopVM(ctx, runnerPath, out, outErr)
 }
@@ -454,6 +517,11 @@ func (runtime *MacVMRuntime) WorkaroundNanoStartupDurability(
 	runnerPath, err := runtime.resolveRunnerPath(ctx)
 	if err != nil {
 		return err
+	}
+	if runtime.keptRunning {
+		// A container this command did not create may still use the legacy data.
+		return newRunnerExecutionEnvironment(runnerPath, runtime.paths.WorkDir).
+			Sync(ctx, out, outErr)
 	}
 	if err := runtime.dataMigration(runnerPath).finalize(ctx, out, outErr); err != nil {
 		return fmt.Errorf("failed to finalize Nano data migration: %w", err)
@@ -547,6 +615,64 @@ func (runtime *MacVMRuntime) OpenedPorts(context.Context) ([]sidecar.PublishedPo
 	return macForwards{read: runtime.readSidecarForwards}.opened()
 }
 
+// databaseAlreadyRunning reports whether an earlier command left the database
+// up. A VM that runs without one is a LeftoverVMError.
+func (runtime *MacVMRuntime) databaseAlreadyRunning(ctx context.Context) (bool, error) {
+	if _, err := os.Stat(runtime.paths.VMDir); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	active, err := runtime.Active(ctx)
+	if err != nil || !active {
+		return false, err
+	}
+	status, err := runtime.Status(ctx)
+	if err != nil {
+		slog.Debug("could not check the database in the running local VM", "error", err)
+
+		return false, &LeftoverVMError{Cause: err}
+	}
+	if !status.Running {
+		return false, &LeftoverVMError{}
+	}
+
+	return true, nil
+}
+
+func (runtime *MacVMRuntime) requireRunningPort(hostDBPort int) error {
+	endpoint, err := runtime.ReadEndpoints()
+	if err != nil {
+		return err
+	}
+	if endpoint.DBPort != hostDBPort {
+		return fmt.Errorf(
+			"the database is already running on port %d, but the deployment is configured "+
+				"for port %d",
+			endpoint.DBPort,
+			hostDBPort,
+		)
+	}
+
+	return nil
+}
+
+// waitForGuest retries, so that a short stall does not pass for a dead guest.
+func (runtime *MacVMRuntime) waitForGuest(ctx context.Context, runnerPath string) error {
+	ctx, cancel := context.WithTimeout(ctx, runtime.probeTimeout)
+	defer cancel()
+	environment := newRunnerExecutionEnvironment(runnerPath, runtime.paths.WorkDir)
+	for {
+		err := environment.Run(ctx, nil, nil, nil, "true")
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(guestProbeInterval):
+		}
+	}
+}
+
 func (runtime *MacVMRuntime) stopAfterStartFailure(
 	ctx context.Context,
 	runnerPath string,
@@ -572,10 +698,27 @@ func (runtime *MacVMRuntime) stopVM(
 	if err := runtime.runnerCommand(
 		ctx, runnerPath, []string{"stop"}, out, outErr,
 	); err != nil {
+		if runtime.stoppedLate(ctx) {
+			return nil
+		}
+
 		return err
 	}
 
 	return runtime.waitForDaemonExit(ctx)
+}
+
+// stoppedLate covers a hung guest, whose forced shutdown takes about as long as
+// the runner waits for it.
+func (runtime *MacVMRuntime) stoppedLate(ctx context.Context) bool {
+	waitCtx, cancel := context.WithTimeout(ctx, lateStopTimeout)
+	defer cancel()
+	if err := runtime.waitForDaemonExit(waitCtx); err != nil {
+		return false
+	}
+	active, err := runtime.Active(ctx)
+
+	return err == nil && !active
 }
 
 func (runtime *MacVMRuntime) cleanupBeforeDestroy(
@@ -782,33 +925,10 @@ func (runtime *MacVMRuntime) initializeVM(
 		if !guestStale {
 			return nil
 		}
-		if err := runtime.stopVMBeforeGuestReplacement(
-			ctx, runnerPath, out, outErr,
-		); err != nil {
-			return err
-		}
 		slog.Info("replacing the local VM guest to match the resolved runner")
 	}
 
 	return runtime.runnerCommand(ctx, runnerPath, []string{"init"}, out, outErr)
-}
-
-// stopVMBeforeGuestReplacement guards the guest disk, which the runner rewrites
-// in place while a booted VM still has it open.
-func (runtime *MacVMRuntime) stopVMBeforeGuestReplacement(
-	ctx context.Context,
-	runnerPath string,
-	out, outErr io.Writer,
-) error {
-	vmStatus, err := runnerCommandJSON[RuntimeStatus](ctx, runtime, "status")
-	if err != nil {
-		return err
-	}
-	if !vmStatus.Running {
-		return nil
-	}
-
-	return runtime.stopVM(ctx, runnerPath, out, outErr)
 }
 
 // Live forwards are served by the VM daemon, which keeps running the runner

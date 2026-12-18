@@ -45,6 +45,9 @@ type RuntimeConfig struct {
 	// InitialPassword supplies the sys password when the database is
 	// initialized for the first time.
 	InitialPassword func(context.Context) (string, error)
+	// AlreadyRunning, when set, is called when Start leaves a runtime running
+	// that was up before, whether or not Start then succeeds.
+	AlreadyRunning func()
 }
 
 type VMConfig struct {
@@ -219,6 +222,24 @@ var (
 	ErrContainerHostUnreachable = errors.New("the container engine is not answering")
 )
 
+// LeftoverVMError refuses to start over a virtual machine that an earlier
+// command left running without a working database.
+type LeftoverVMError struct {
+	// Cause says why the database could not be checked, if that failed.
+	Cause error
+}
+
+func (failure *LeftoverVMError) Error() string {
+	const message = "the local VM from an earlier command is still running, but its database "
+	if failure.Cause != nil {
+		return message + "does not respond"
+	}
+
+	return message + "is not"
+}
+
+func (failure *LeftoverVMError) Unwrap() error { return failure.Cause }
+
 type PortPublisher interface {
 	// Withdraws endpoints it opened earlier that are no longer requested.
 	OpenPorts(ctx context.Context, ports []sidecar.PublishedPort) error
@@ -254,6 +275,12 @@ type Runtime interface {
 	Start(ctx context.Context, out, outErr io.Writer, runtimeConfig VMConfig) error
 	Stop(ctx context.Context, out, outErr io.Writer) error
 	Status(ctx context.Context) (*RuntimeStatus, error)
+	// Active reports whether Stop has anything to shut down. Unlike Status it
+	// covers a virtual machine that outlived the database inside it.
+	Active(ctx context.Context) (bool, error)
+	// DatabaseReport explains a database that does not serve. It is available
+	// until Stop removes the database container.
+	DatabaseReport(ctx context.Context) (*localinstall.ContainerReport, error)
 	// EnsureQueryable makes Status and HealthCheck able to answer, using only
 	// changes that need no approval. It exists because a runtime can become
 	// unobservable between commands — a Podman machine stopped out of band,

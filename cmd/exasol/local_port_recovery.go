@@ -23,6 +23,13 @@ const localRetryGuidance = "The deployment is stopped, so you can fix the report
 	"  exasol config set --ports db:<available-port>\n" +
 	"  exasol config set --ports auto"
 
+// localDatabaseRetryGuidance leaves out the port commands, because a database
+// whose container started had already claimed its port.
+const localDatabaseRetryGuidance = "The deployment is stopped, so you can fix the reported " +
+	"problem and retry:\n" +
+	"  exasol start%s\n" +
+	"More of the database output is in deployment.log in the deployment directory."
+
 func addDeploymentRecoveryCallToAction(err error) {
 	addDeploymentRecoveryCallToActionFor(err, commonFlags.Selection())
 }
@@ -69,7 +76,24 @@ func addDeploymentRecoveryCallToActionFor(err error, selection string) {
 		return
 	}
 
+	if left, ok := errors.AsType[*deploy.LocalRuntimeLeftRunningError](err); ok {
+		addTerminalCallToAction(fmt.Sprintf(
+			"An earlier command started the local runtime, so it was left running. "+
+				"Stop it, then retry:\n"+
+				"  exasol stop%s\n"+
+				"  exasol %s%s",
+			selection, left.RetryCommand, selection,
+		))
+
+		return
+	}
+
 	if _, ok := errors.AsType[*deploy.LocalRetryableFailureError](err); ok {
+		if _, notReady := errors.AsType[*deploy.LocalDatabaseNotReadyError](err); notReady {
+			addTerminalCallToAction(fmt.Sprintf(localDatabaseRetryGuidance, selection))
+
+			return
+		}
 		addTerminalCallToAction(localRetryGuidance)
 	}
 }

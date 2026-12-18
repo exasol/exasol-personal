@@ -74,7 +74,7 @@ func diagnoseLocalUnsafe(
 		return diagnostics
 	}
 
-	runtimeStatus, err := localRuntime.Status(ctx)
+	active, err := localRuntime.Active(ctx)
 	if err != nil {
 		runtimeName := "VM"
 		if hostRuntime, isHostRuntime := localRuntime.(*localruntime.HostRuntime); isHostRuntime {
@@ -90,9 +90,8 @@ func diagnoseLocalUnsafe(
 		return diagnostics
 	}
 
-	running := runtimeStatus.Running
-	diagnostics.VMRunning = &running
-	if !running {
+	diagnostics.VMRunning = &active
+	if !active {
 		diagnostics.Message = "The platform is ready to run the local deployment. " +
 			"Run `exasol start` to start it, then run `exasol diag local` again for more detail."
 
@@ -136,9 +135,7 @@ func diagnoseLocalUnsafe(
 // unexpectedRunningVMWarning returns a non-empty message when a local VM
 // process is running but the recorded workflow state doesn't expect one --
 // e.g. a daemon orphaned by a prior crash or a manually killed launcher
-// invocation, which can leave the next start/install failing with a VM
-// storage conflict instead of a clear explanation (see reconcileLocalVMState,
-// which deliberately only auto-corrects the opposite direction).
+// invocation.
 //
 // DiagnoseLocal holds the deployment's shared lock for its whole run, and a
 // shared-lock acquisition blocks for as long as any real start/install/stop
@@ -163,18 +160,5 @@ func unexpectedRunningVMWarning(deployment config.DeploymentDir) string {
 
 	return "a local VM process is running, but the recorded deployment state does not " +
 		"expect one. This is likely a process orphaned by an earlier crash or a manually " +
-		"killed launcher invocation, and can cause a future start/install to fail with a " +
-		"VM storage conflict. " + orphanedRuntimeAdvice()
-}
-
-// orphanedRuntimeAdvice returns the platform-specific tail of
-// unexpectedRunningVMWarning: on macOS look for a mac-runner process, on
-// Linux/Windows look for a stray podman container.
-func orphanedRuntimeAdvice() string {
-	if runtime.GOOS == "darwin" {
-		return "Look for a `mac-runner` process for this deployment and stop it, then retry."
-	}
-
-	return "Look for a stray container with `podman ps -a` (name starts with " +
-		"`exasol-db-`) and remove it with `podman rm -f <name>`, then retry."
+		"killed launcher invocation. Run `exasol stop` to shut it down."
 }

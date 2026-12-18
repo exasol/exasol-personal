@@ -495,6 +495,137 @@ func TestStartPreparedLocalRuntime_LeavesExistingDatabaseRunningAfterFailure(t *
 	}
 }
 
+//nolint:paralleltest // Replaces the shared database probe.
+func TestStartPreparedLocalRuntime_StopsRuntimeWhenDatabaseDoesNotBecomeReady(t *testing.T) {
+	// Given a started runtime whose database container keeps exiting
+	originalVerify := verifyDatabaseConnectionFn
+	t.Cleanup(func() { verifyDatabaseConnectionFn = originalVerify })
+	verifyDatabaseConnectionFn = func(context.Context, config.DeploymentDir) error {
+		return errors.New("connection refused")
+	}
+	runtime := &endpointRuntimeStub{
+		deployment: newTestDeploymentWithState(t),
+		endpoint:   &localruntime.RuntimeEndpoint{DBPort: 28563},
+		report:     &localinstall.ContainerReport{ExitCode: 1, Output: "no memory"},
+		stopErr:    errors.New("guest is gone"),
+	}
+
+	// When
+	err := startPreparedLocalRuntime(
+		context.Background(), runtime, localRuntimeConfig{}, 1, nil, nil,
+	).Err()
+
+	// Then it is stopped, and both failures are reported
+	if runtime.stopCalls != 1 {
+		t.Fatalf("expected the runtime to be stopped once, got %d stops", runtime.stopCalls)
+	}
+	if err == nil {
+		t.Fatal("expected the failed start to be reported")
+	}
+	assertContainsAll(t, err.Error(), "exited with code 1", "no memory", "guest is gone")
+}
+
+func TestStartPreparedLocalRuntime_LeavesEarlierRuntimeRunningAfterFailure(t *testing.T) {
+	t.Parallel()
+
+	// Given a runtime that was up before, with its first login still unverified
+	deployment := newTestDeploymentWithState(t)
+	if err := markLocalDatabasePasswordGenerated(deployment); err != nil {
+		t.Fatalf("failed to mark the password as generated: %v", err)
+	}
+	cause := errors.New("other port")
+	runtime := &endpointRuntimeStub{
+		deployment: deployment, alreadyRunning: true, startErr: cause,
+	}
+
+	// When
+	err := startPreparedLocalRuntime(
+		context.Background(), runtime, localRuntimeConfig{}, 1, nil, nil,
+	).Err()
+
+	// Then
+	if _, left := errors.AsType[*LocalRuntimeLeftRunningError](err); !left ||
+		!errors.Is(err, cause) {
+		t.Fatalf("expected the failure to name the runtime it left running, got %v", err)
+	}
+	if runtime.stopCalls != 0 {
+		t.Fatalf("expected the earlier runtime to keep running, got %d stops", runtime.stopCalls)
+	}
+}
+
+func TestExplainLocalDatabaseNotReady(t *testing.T) {
+	t.Parallel()
+
+	cause := errors.New("connection refused")
+	blocked := &localruntime.HealthCheckResult{Ports: map[string]localruntime.PortHealth{
+		"db": {State: localruntime.PortStateBlocked},
+	}}
+	for _, test := range []struct {
+		name         string
+		report       *localinstall.ContainerReport
+		health       *localruntime.HealthCheckResult
+		want         []string
+		reachability bool
+	}{
+		{
+			name: "exited",
+			report: &localinstall.ContainerReport{
+				ExitCode: 3, Output: "one\ntwo\nthree\nfour\nfive\nsix",
+			},
+			want: []string{
+				"exited with code 3", "Last database output:\n  two\n", "\n  six\n",
+				"connection refused",
+			},
+		},
+		{
+			name: "restarting is not a network problem",
+			report: &localinstall.ContainerReport{
+				Running: true, Restarts: 7, Output: "fatal",
+			},
+			health: blocked,
+			want:   []string{"keeps exiting (restarted 7 times)", "  fatal", "connection refused"},
+		},
+		{
+			name:   "still starting",
+			report: &localinstall.ContainerReport{Running: true},
+			want:   []string{"did not accept connections in time", "connection refused"},
+		},
+		{
+			name:         "running behind a blocked port",
+			report:       &localinstall.ContainerReport{Running: true},
+			health:       blocked,
+			want:         []string{"connection refused"},
+			reachability: true,
+		},
+		{name: "container cannot be inspected", want: []string{"connection refused"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given
+			runtime := &endpointRuntimeStub{
+				deployment: newLocalTestDeployment(
+					t,
+				),
+				report:       test.report,
+				healthResult: test.health,
+			}
+
+			// When
+			err := explainLocalDatabaseNotReady(context.Background(), runtime, cause)
+
+			// Then
+			if !errors.Is(err, cause) {
+				t.Fatalf("expected the connection failure to be preserved, got %v", err)
+			}
+			if errors.Is(err, ErrLocalReachability) != test.reachability {
+				t.Fatalf("unexpected reachability diagnosis: %v", err)
+			}
+			assertContainsAll(t, err.Error(), test.want...)
+		})
+	}
+}
+
 func TestWriteLocalDeploymentArtifacts_RefusesToInventGeneratedCredential(t *testing.T) {
 	t.Parallel()
 
@@ -772,6 +903,9 @@ type endpointRuntimeStub struct {
 	initializeFresh      bool
 	initialPassword      string
 	stopCalls            int
+	stopErr              error
+	alreadyRunning       bool
+	report               *localinstall.ContainerReport
 	removeBootstrapCalls atomic.Int32
 	// onStart runs inside Start, for tests that act while a start is in flight.
 	onStart        func()
@@ -842,6 +976,9 @@ func (runtime *endpointRuntimeStub) Start(
 	if runtime.onStart != nil {
 		runtime.onStart()
 	}
+	if runtime.alreadyRunning {
+		runtimeConfig.AlreadyRunning()
+	}
 	if runtime.initializeFresh && runtimeConfig.InitialPassword != nil {
 		password, err := runtimeConfig.InitialPassword(ctx)
 		if err != nil {
@@ -856,7 +993,21 @@ func (runtime *endpointRuntimeStub) Start(
 func (runtime *endpointRuntimeStub) Stop(context.Context, io.Writer, io.Writer) error {
 	runtime.stopCalls++
 
-	return nil
+	return runtime.stopErr
+}
+
+func (*endpointRuntimeStub) Active(context.Context) (bool, error) {
+	return true, nil
+}
+
+func (runtime *endpointRuntimeStub) DatabaseReport(
+	context.Context,
+) (*localinstall.ContainerReport, error) {
+	if runtime.report == nil {
+		return nil, errors.New("not implemented")
+	}
+
+	return runtime.report, nil
 }
 
 func (runtime *endpointRuntimeStub) Status(
