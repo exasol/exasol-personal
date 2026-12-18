@@ -239,3 +239,69 @@ func TestDownloadFileOfAMissingFileLeavesTheTargetUnchanged(t *testing.T) {
 	require.NoError(t, readErr)
 	assert.Len(t, entries, 1)
 }
+
+func TestLocalBackendKeepsOperationsWithinBucket(t *testing.T) {
+	t.Parallel()
+
+	// Given one in-bucket link and one link to a sibling directory
+	backend, dataDir := newTestLocalBackend(t, DefaultBucketID())
+	put(t, backend, "data/file.txt", "inside")
+	bucket := bucketDir(dataDir)
+	sibling := filepath.Join(filepath.Dir(bucket), "sibling")
+	require.NoError(t, os.Mkdir(sibling, 0o700))
+	sentinel := filepath.Join(sibling, "file.txt")
+	require.NoError(t, os.WriteFile(sentinel, []byte("outside"), 0o600))
+	requireSymlink(t, "data", filepath.Join(bucket, "inside"))
+	requireSymlink(t, filepath.Join("..", "sibling"), filepath.Join(bucket, "outside"))
+
+	// When reading and mutating paths through those links
+	ctx := context.Background()
+	var result bytes.Buffer
+	require.NoError(t, backend.Get(ctx, "inside/file.txt", &result))
+	readErr := backend.Get(ctx, "outside/file.txt", &result)
+	putErr := backend.Put(ctx, "outside/file.txt", strings.NewReader("new"), 3)
+	deleteErr := backend.Delete(ctx, "outside/file.txt")
+
+	// Then legitimate data remains readable and the sibling stays untouched
+	assert.Equal(t, "inside", result.String())
+	require.Error(t, readErr)
+	require.Error(t, putErr)
+	require.Error(t, deleteErr)
+	content, err := os.ReadFile(sentinel)
+	require.NoError(t, err)
+	assert.Equal(t, "outside", string(content))
+}
+
+func TestLocalBackendRefusesLinkedBucketAncestor(t *testing.T) {
+	t.Parallel()
+
+	// Given a bucket whose service directory is a symbolic link
+	dataDir := t.TempDir()
+	root := filepath.Join(dataDir, "bucketfs")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "other", DefaultBucket), 0o700))
+	requireSymlink(t, "other", filepath.Join(root, DefaultService))
+	backend := NewLocalBackend(dataDir, DefaultBucketID(), nil)
+
+	// When the user lists the bucket or attempts an upload
+	ctx := context.Background()
+	_, listErr := backend.List(ctx)
+	putErr := backend.Put(ctx, "file.txt", strings.NewReader("test"), 4)
+
+	// Then the launcher refuses the link and writes nothing to the other bucket
+	require.Error(t, listErr)
+	require.Error(t, putErr)
+	entries, err := os.ReadDir(filepath.Join(root, "other", DefaultBucket))
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+func requireSymlink(t *testing.T, target, link string) {
+	t.Helper()
+
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symbolic links unavailable: %v", err)
+		}
+		require.NoError(t, err)
+	}
+}
