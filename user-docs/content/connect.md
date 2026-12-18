@@ -164,13 +164,13 @@ Suppose you upload `lib.zip`, which contains `member.txt`, and then separately u
 
 A UDF can read both `lib/member.txt` and `lib/note.txt` on either deployment type.
 
-On a local deployment, `exasol files rm lib.zip` asks before removing the entire `lib/` directory,
-including `lib/note.txt`. On a cloud deployment, the same command removes the archive and its
-extracted member and preserves `lib/note.txt`.
+On either deployment type, `exasol files rm lib.zip` removes the archive and its extracted files
+and keeps the separately uploaded `lib/note.txt`. If a local archive was extracted without
+launcher tracking, removing it leaves its directory in place.
 
-Replacing a local archive also replaces its extracted directory after confirmation. Use
-`--auto-approve` in scripts to allow that change, for example
-`exasol files upload ./lib.zip --auto-approve`. Choose a different archive path to keep both
+Replacing a local archive replaces its entire extracted directory after confirmation, including
+any files uploaded there separately. Use `--auto-approve` in scripts to allow that change, for
+example `exasol files upload ./lib.zip --auto-approve`. Choose a different archive path to keep both
 directories.
 
 ### Use BucketFS on cloud deployments from other clients

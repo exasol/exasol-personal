@@ -124,7 +124,7 @@ def test_upload_replaces_an_existing_file(
     assert (_data_dir(saved_local) / DEFAULT_BUCKET / "a.txt").read_text() == "new"
 
 
-def test_archive_directory_changes_require_approval(
+def test_archive_replacement_approval_and_removal(
     exasol_path: str, saved_local: Path, tmp_path: Path
 ) -> None:
     # Given unrelated files in the local archive's extraction directory
@@ -135,6 +135,7 @@ def test_archive_directory_changes_require_approval(
     source = tmp_path / "lib files.zip"
     with zipfile.ZipFile(source, "w") as archive:
         archive.writestr("new.txt", "new")
+        archive.writestr("replaced.txt", "same bytes")
 
     # When a non-interactive upload would replace that directory
     args = ("upload", str(source), "--bucket", bucket)
@@ -162,22 +163,29 @@ def test_archive_directory_changes_require_approval(
     assert (directory / "new.txt").read_text() == "new"
     assert not (directory / "previous.txt").exists()
 
-    # When the user removes the archive without approval
-    args = ("rm", source.name, "--bucket", bucket)
-    rejected = _bucketfs(exasol_path, saved_local, *args)
+    # When a user uploads a file beside the extraction and replaces a member
+    for name, content in (("note.txt", "keep"), ("replaced.txt", "same bytes")):
+        separate = tmp_path / name
+        separate.write_text(content)
+        result = _bucketfs(
+            exasol_path,
+            saved_local,
+            "upload",
+            str(separate),
+            "lib files/",
+            "--bucket",
+            bucket,
+        )
+        assert result.returncode == 0, result.stderr
 
-    # Then the archive and extracted directory stay in place
-    assert rejected.returncode != 0
-    assert (directory.parent / source.name).is_file()
-    assert (directory / "new.txt").read_text() == "new"
+    removed = _bucketfs(exasol_path, saved_local, "rm", source.name, "--bucket", bucket)
 
-    # When the user approves removal
-    removed = _bucketfs(exasol_path, saved_local, *args, "--auto-approve")
-
-    # Then both are gone
+    # Then only the archive and files still belonging to it are removed
     assert removed.returncode == 0, removed.stderr
-    assert not directory.exists()
     assert not (directory.parent / source.name).exists()
+    assert not (directory / "new.txt").exists()
+    assert (directory / "note.txt").read_text() == "keep"
+    assert (directory / "replaced.txt").read_text() == "same bytes"
 
 
 def test_list_includes_files_inside_an_archive_directory(

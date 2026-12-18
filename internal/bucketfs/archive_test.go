@@ -200,6 +200,28 @@ func TestLocalBackendDeleteRemovesExtractedMembers(t *testing.T) {
 	assert.NoDirExists(t, filepath.Join(bucketDir(dataDir), "lib"))
 }
 
+func TestLocalBackendDeleteLeavesUntrackedExtractionInPlace(t *testing.T) {
+	t.Parallel()
+
+	// Given an archive and directory from before the launcher tracked extraction ownership
+	backend, dataDir := newTestLocalBackend(t, DefaultBucketID())
+	directory := filepath.Join(bucketDir(dataDir), "lib")
+	require.NoError(t, os.MkdirAll(directory, 0o700))
+	archive := filepath.Join(bucketDir(dataDir), "lib.zip")
+	member := filepath.Join(directory, "a.txt")
+	require.NoError(t, os.WriteFile(archive, []byte("archive"), 0o600))
+	require.NoError(t, os.WriteFile(member, []byte("keep"), 0o600))
+
+	// When the archive is removed
+	require.NoError(t, backend.Delete(context.Background(), "lib.zip"))
+
+	// Then the launcher preserves files whose ownership it cannot establish
+	assert.NoFileExists(t, archive)
+	content, err := os.ReadFile(member)
+	require.NoError(t, err)
+	assert.Equal(t, "keep", string(content))
+}
+
 func TestLocalBackendRejectsUnsafeArchives(t *testing.T) {
 	t.Parallel()
 
