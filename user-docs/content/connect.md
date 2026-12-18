@@ -151,15 +151,20 @@ name can be used. Cloud deployments must be running and are accessed through the
 service, using the credentials stored in `secrets.json` and the certificate recorded at
 installation.
 
-On local deployments, `exasol files ls vs/lib` lists the files in the extracted directory, including
-archive members and files uploaded there separately. Cloud listings show archives as reported by
-the BucketFS service.
+### Archive files on local and cloud deployments
 
-On a local deployment, replacing or deleting an archive's directory removes every file in that
-directory. The launcher asks for confirmation if the directory already exists. In scripts, pass
-`--auto-approve` to allow the change, for example
-`exasol files upload ./lib.tar.gz vs/ --auto-approve`. Choose a different upload path to keep both
-directories.
+After uploading `vs/lib.tar.gz`, a UDF can read its extracted members under `vs/lib/` on either
+deployment type. The launcher shows different results when you manage those files:
+
+| Operation | Local deployment | Cloud deployment |
+| --- | --- | --- |
+| List or download | The archive, extracted members, and files uploaded separately are available through the CLI. | The archive and files uploaded separately are available through the CLI. Use a UDF to read extracted members. |
+| Remove the archive | The launcher asks before removing the archive and its extracted directory, including any files uploaded separately into that directory. | BucketFS removes the archive and preserves files uploaded separately into the same directory. |
+
+On a local deployment, uploading a replacement archive also removes all files in the previous
+extracted directory after confirmation. Use `--auto-approve` in scripts to allow that change, for
+example `exasol files upload ./lib.tar.gz vs/ --auto-approve`. Choose a different archive path to
+keep both directories.
 
 ### Use BucketFS on cloud deployments from other clients
 
