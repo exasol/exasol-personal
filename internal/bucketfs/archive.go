@@ -53,28 +53,30 @@ func archiveBaseName(name string) (string, archiveFormat, bool) {
 	return "", 0, false
 }
 
-// extractArchive extracts the archive at source into a new temporary directory
-// inside parent and returns that directory.
 func extractArchive(
 	ctx context.Context,
+	bucket *os.Root,
 	source string,
 	format archiveFormat,
 	parent string,
 ) (string, error) {
-	staging, err := os.MkdirTemp(parent, tempFilePrefix+"*")
+	file, err := bucket.Open(source)
 	if err != nil {
 		return "", err
 	}
-	//nolint:gosec // The UDF user must traverse the published extraction directory.
-	if err := os.Chmod(staging, localDirMode); err != nil {
-		_ = os.RemoveAll(staging)
+	defer file.Close()
+
+	staging, err := temporaryBucketDir(bucket, parent)
+	if err != nil {
+		return "", err
+	}
+	if err := extractInto(ctx, bucket, file, format, staging); err != nil {
+		_ = bucket.RemoveAll(staging)
 
 		return "", err
 	}
-
-	err = extractInto(ctx, source, format, staging)
-	if err != nil {
-		_ = os.RemoveAll(staging)
+	if err := makeUDFDirectoryTraversable(bucket, staging); err != nil {
+		_ = bucket.RemoveAll(staging)
 
 		return "", err
 	}
@@ -82,10 +84,10 @@ func extractArchive(
 	return staging, nil
 }
 
-// extractInto writes the archive members through an os.Root, so no member can
-// be created outside dest.
-func extractInto(ctx context.Context, source string, format archiveFormat, dest string) error {
-	root, err := os.OpenRoot(dest)
+func extractInto(
+	ctx context.Context, bucket *os.Root, source *os.File, format archiveFormat, dest string,
+) error {
+	root, err := bucket.OpenRoot(dest)
 	if err != nil {
 		return err
 	}
@@ -98,14 +100,8 @@ func extractInto(ctx context.Context, source string, format archiveFormat, dest 
 	return extractTar(ctx, source, format == archiveTarGzip, root)
 }
 
-func extractTar(ctx context.Context, source string, gzipped bool, dest *os.Root) error {
-	file, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	var reader io.Reader = file
+func extractTar(ctx context.Context, file io.Reader, gzipped bool, dest *os.Root) error {
+	reader := file
 	if gzipped {
 		gzipReader, err := gzip.NewReader(file)
 		if err != nil {
@@ -141,12 +137,15 @@ func extractTar(ctx context.Context, source string, gzipped bool, dest *os.Root)
 	}
 }
 
-func extractZip(ctx context.Context, source string, dest *os.Root) error {
-	archive, err := zip.OpenReader(source)
+func extractZip(ctx context.Context, source *os.File, dest *os.Root) error {
+	info, err := source.Stat()
 	if err != nil {
 		return err
 	}
-	defer archive.Close()
+	archive, err := zip.NewReader(source, info.Size())
+	if err != nil {
+		return err
+	}
 
 	for _, member := range archive.File {
 		mode := member.Mode()
@@ -223,9 +222,13 @@ func extractFile(
 	return file.Close()
 }
 
-// memberPath maps an archive member name to a path relative to the extraction
-// directory, rejecting names that would leave it.
 func memberPath(name string) (string, error) {
+	for segment := range strings.SplitSeq(name, "/") {
+		if segment == ".." {
+			return "", fmt.Errorf("%w: %q contains a parent path segment", ErrUnsafeArchive, name)
+		}
+	}
+
 	cleaned := strings.TrimPrefix(strings.TrimSuffix(name, "/"), "./")
 	cleaned = filepath.FromSlash(cleaned)
 	if cleaned == "" || cleaned == "." {
@@ -280,8 +283,8 @@ type archiveMove struct {
 }
 
 // Keep the old archive and extracted directory together until both changes succeed.
-func updateArchive(archive, directory archiveEntry) error {
-	backup, err := os.MkdirTemp(filepath.Dir(archive.target), tempFilePrefix+"*")
+func updateArchive(bucket *os.Root, archive, directory archiveEntry) error {
+	backup, err := temporaryBucketDir(bucket, filepath.Dir(archive.target))
 	if err != nil {
 		return err
 	}
@@ -300,29 +303,32 @@ func updateArchive(archive, directory archiveEntry) error {
 	}
 
 	for i, move := range moves {
-		if err := os.Rename(move.from, move.to); err != nil {
-			if restoreErr := restoreArchive(moves[:i]); restoreErr != nil {
+		if err := bucket.Rename(move.from, move.to); err != nil {
+			if restoreErr := restoreArchive(bucket, moves[:i]); restoreErr != nil {
+				backupPath := filepath.Join(bucket.Name(), backup)
+
 				return errors.Join(err, fmt.Errorf(
-					"archive recovery failed; check %s: %w", backup, restoreErr,
+					"archive recovery failed; check %s: %w", backupPath, restoreErr,
 				))
 			}
 
-			return errors.Join(err, os.Remove(backup))
+			return errors.Join(err, bucket.Remove(backup))
 		}
 	}
 
-	if err := os.RemoveAll(backup); err != nil {
+	if err := bucket.RemoveAll(backup); err != nil {
 		return fmt.Errorf(
-			"archive change completed but could not remove backup %s: %w", backup, err,
+			"archive change completed but could not remove backup %s: %w",
+			filepath.Join(bucket.Name(), backup), err,
 		)
 	}
 
 	return nil
 }
 
-func restoreArchive(moves []archiveMove) error {
+func restoreArchive(bucket *os.Root, moves []archiveMove) error {
 	for _, move := range slices.Backward(moves) {
-		if err := os.Rename(move.to, move.from); err != nil {
+		if err := bucket.Rename(move.to, move.from); err != nil {
 			return err
 		}
 	}

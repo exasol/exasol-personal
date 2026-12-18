@@ -218,7 +218,9 @@ func TestLocalBackendRejectsUnsafeArchives(t *testing.T) {
 		"symlink.zip": zipArchive(t, []member{
 			{name: "link", body: "/etc/passwd", mode: os.ModeSymlink | 0o777},
 		}),
-		"corrupt.zip": []byte("not a zip archive"),
+		"parent-component.tar.gz": tarGz(t, []member{{name: "inner/../a.txt", body: "a"}}),
+		"parent-component.zip":    zipArchive(t, []member{{name: "inner/../a.txt", body: "a"}}),
+		"corrupt.zip":             []byte("not a zip archive"),
 	}
 	for name, content := range archives {
 		t.Run(name, func(t *testing.T) {
@@ -271,10 +273,15 @@ func TestUpdateArchiveRestoresBothEntriesIfPublishingFails(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(directory, "old.txt"), []byte("old"), 0o600))
 	require.NoError(t, os.WriteFile(replacement, []byte("new archive"), 0o600))
 
+	root, err := os.OpenRoot(parent)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+
 	// When publishing the second entry fails
-	err := updateArchive(
-		archiveEntry{target: archive, staged: replacement, exists: true},
-		archiveEntry{target: directory, staged: filepath.Join(parent, "missing"), exists: true},
+	err = updateArchive(
+		root,
+		archiveEntry{target: "lib.zip", staged: "staged.zip", exists: true},
+		archiveEntry{target: "lib", staged: "missing", exists: true},
 	)
 
 	// Then the original archive and extraction are restored
