@@ -53,10 +53,10 @@ exasol-nano-image:
   embed: true
   artifact:
     darwin/arm64:
-      url: docker://docker.io/exasol/nano:2026.2.0-nano.8@sha256:d1125a0a6bf275788cbdf086a7249be3820bc3172d01ec0781781d6a900ef342
+      url: docker://docker.io/exasol/nano:2026.2.0-nano.9@sha256:6ff6fbffd8a30dc4e1ad736a3e73dfcfc5a852513ffa7b93ee6b4510e3be9fcd
     linux/arm64:
-      url: docker://docker.io/exasol/nano:2026.2.0-nano.8@sha256:d1125a0a6bf275788cbdf086a7249be3820bc3172d01ec0781781d6a900ef342
+      url: docker://docker.io/exasol/nano:2026.2.0-nano.9@sha256:6ff6fbffd8a30dc4e1ad736a3e73dfcfc5a852513ffa7b93ee6b4510e3be9fcd
     linux/amd64:
-      url: docker://docker.io/exasol/nano:2026.2.0-nano.8@sha256:9da12df785d2b77b4be82e0b01fcdaef9d4805921fb2ae94ba312395e9deb6f5
+      url: docker://docker.io/exasol/nano:2026.2.0-nano.9@sha256:c4d700d7b305a94c9539e7827bf24073afc642e81fd37afcd4f8af53dd78f7b4
     windows/amd64:
-      url: docker://docker.io/exasol/nano:2026.2.0-nano.8@sha256:9da12df785d2b77b4be82e0b01fcdaef9d4805921fb2ae94ba312395e9deb6f5
+      url: docker://docker.io/exasol/nano:2026.2.0-nano.9@sha256:c4d700d7b305a94c9539e7827bf24073afc642e81fd37afcd4f8af53dd78f7b4

@@ -366,9 +366,12 @@ func nanoRunSpec(startConfig StartConfig, options nanoRunOptions) ContainerSpec 
 		Restart:          restartPolicy,
 		SharedMemorySize: nanoShmSize,
 		ProcessLimit:     nanoPIDsLimit,
-		NestedSandbox:    true,
-		SecurityOptions:  []string{nanoSELinuxSecurityOpt},
-		Ports:            []PortMapping{nanoDBPortMapping(startConfig)},
+		// Nano sizes its memory from the cgroup hierarchy and fails to start when
+		// a private namespace hides the ancestors of a container without a limit.
+		HostCgroupNamespace: true,
+		NestedSandbox:       true,
+		SecurityOptions:     []string{nanoSELinuxSecurityOpt},
+		Ports:               []PortMapping{nanoDBPortMapping(startConfig)},
 		Mounts: []Mount{
 			{Kind: MountBind, Source: startConfig.DataDir, Target: nanoDataMountTarget},
 		},
