@@ -39,6 +39,9 @@ markers = [
 
 [tool.mypy]
 python_version = "3.13"
+# Check as Linux everywhere, as CI does. Otherwise mypy treats branches for other
+# platforms as unreachable and reports them on a developer's macOS or Windows.
+platform = "linux"
 strict = true
 disallow_untyped_defs = true
 check_untyped_defs = true
