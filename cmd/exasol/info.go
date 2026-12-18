@@ -83,7 +83,7 @@ var deploymentInfoCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		cmd.SilenceUsage = true
-		report, err := deploy.GetDeploymentInfoReport(cmd.Context(), commonFlags.Deployment())
+		report, err := deploymentInfoReportWithLock(cmd.Context(), commonFlags.Deployment())
 		if err != nil {
 			return err
 		}
@@ -130,5 +130,6 @@ func init() {
 	requireDefaultDeploymentCompatibility(deploymentInfoCmd)
 	registerDeploymentDirFlag(deploymentInfoCmd, commonFlags)
 	registerOutputFlags(deploymentInfoCmd, commonFlags)
+	requireNoDeploymentLock(deploymentInfoCmd)
 	rootCmd.AddCommand(deploymentInfoCmd)
 }

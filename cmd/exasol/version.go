@@ -157,5 +157,6 @@ func registerVersionCheckFlags() {
 func init() {
 	registerVersionCheckFlags()
 	registerOutputFlags(versionCmd, commonFlags)
+	requireNoDeploymentLock(versionCmd)
 	rootCmd.AddCommand(versionCmd)
 }

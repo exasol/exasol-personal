@@ -7,7 +7,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,7 +45,7 @@ tool:
 `, fstest.MapFS{"blobs/tool.bin": {Data: payload}})
 
 	// When
-	path, err := resolver.Resolve(context.Background(), "tool")
+	path, err := resolver.Resolve(unlockedContext(t), "tool")
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -75,7 +74,7 @@ tool:
 `, fstest.MapFS{})
 
 	// When
-	_, err := resolver.Resolve(context.Background(), "tool")
+	_, err := resolver.Resolve(unlockedContext(t), "tool")
 
 	// Then
 	if err == nil {
@@ -98,7 +97,7 @@ tool:
 `, fstest.MapFS{"blobs/tool.bin": {Data: []byte("embedded payload")}})
 
 	// When
-	_, err := resolver.Resolve(context.Background(), "tool")
+	_, err := resolver.Resolve(unlockedContext(t), "tool")
 
 	// Then
 	if err == nil {
@@ -133,7 +132,7 @@ tool:
 		if err != nil {
 			t.Fatalf("failed to build a resolver: %v", err)
 		}
-		path, err := resolver.Resolve(context.Background(), "tool")
+		path, err := resolver.Resolve(unlockedContext(t), "tool")
 		if err != nil {
 			t.Fatalf("resolve: %v", err)
 		}
@@ -176,7 +175,7 @@ runner:
 `, fstest.MapFS{"blobs/runner.tar.gz": {Data: archive}})
 
 	// When
-	path, err := resolver.Resolve(context.Background(), "runner")
+	path, err := resolver.Resolve(unlockedContext(t), "runner")
 	// Then
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
@@ -190,7 +189,7 @@ runner:
 	}
 
 	// When
-	reusedPath, err := resolver.Resolve(context.Background(), "runner")
+	reusedPath, err := resolver.Resolve(unlockedContext(t), "runner")
 	// Then
 	if err != nil {
 		t.Fatalf("resolve again: %v", err)

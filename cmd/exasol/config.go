@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -113,6 +114,9 @@ func init() {
 		requireInitializedDeploymentDir(cmd)
 		requireDeploymentFileLogging(cmd)
 	}
+	requireDeploymentLock(configGetCmd, locking.Shared)
+	requireDeploymentLock(configSetCmd, locking.Exclusive)
+	requireDeploymentLock(configResetCmd, locking.Exclusive)
 	registerDeploymentDirFlag(configGetCmd, commonFlags)
 	registerDeploymentDirFlag(configSetCmd, commonFlags)
 	registerDeploymentDirFlag(configResetCmd, commonFlags)

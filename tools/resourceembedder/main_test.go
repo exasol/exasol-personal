@@ -6,7 +6,6 @@ package main
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/exasol/exasol-personal/assets/resourcedata"
 	"github.com/exasol/exasol-personal/internal/resource"
+	"github.com/exasol/exasol-personal/internal/resource/resourcetest"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -101,7 +101,7 @@ func newGenerator(t *testing.T, spec resource.ResourceSpec, skipEmbed bool) *gen
 func generateSpec(t *testing.T, g *generator, spec resource.ResourceSpec) resource.ResourceSpec {
 	t.Helper()
 
-	if err := g.generate(context.Background(), spec); err != nil {
+	if err := g.generate(resourcetest.UnlockedContext(), spec); err != nil {
 		t.Fatalf("generate: %v", err)
 	}
 
@@ -276,7 +276,7 @@ func TestGenerate_RejectsRelativeLocalLocationThatIsNotEmbedded(t *testing.T) {
 	g := newGenerator(t, spec, false)
 
 	// When
-	err := g.generate(context.Background(), spec)
+	err := g.generate(resourcetest.UnlockedContext(), spec)
 
 	// Then
 	if err == nil {
@@ -471,7 +471,7 @@ func TestGenerate_GlobMatchingNothingFailsGeneration(t *testing.T) {
 	g := newGenerator(t, spec, false)
 
 	// When
-	err := g.generate(context.Background(), spec)
+	err := g.generate(resourcetest.UnlockedContext(), spec)
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "matched nothing") {
@@ -540,7 +540,7 @@ func TestGenerate_GlobMatchesFilesAndDirectoriesAlike(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create runtime resolver: %v", err)
 	}
-	resolvedPath, err := runtimeResolver.Resolve(context.Background(), "presets/README.md")
+	resolvedPath, err := runtimeResolver.Resolve(resourcetest.UnlockedContext(), "presets/README.md")
 	if err != nil {
 		t.Fatalf("resolve embedded file member: %v", err)
 	}
@@ -589,7 +589,7 @@ func TestGenerate_UnembeddedNestedGlobPreservesFullMatchedSubpath(t *testing.T) 
 	if err != nil {
 		t.Fatalf("create runtime resolver: %v", err)
 	}
-	resolvedPath, err := runtimeResolver.Resolve(context.Background(), "presets/aws")
+	resolvedPath, err := runtimeResolver.Resolve(resourcetest.UnlockedContext(), "presets/aws")
 	if err != nil {
 		t.Fatalf("resolve upstream member: %v", err)
 	}

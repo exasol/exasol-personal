@@ -23,7 +23,7 @@ func TestPurposePaths_ResolveUnderPlatformRoots(t *testing.T) {
 			t.Setenv("XDG_CACHE_HOME", "")
 			configRoot := filepath.Join(home, ".config", "exasol", "launcher")
 			cacheRoot := filepath.Join(home, ".cache", "exasol", "launcher")
-			durableRoot := filepath.Join(home, ".exasol", "launcher")
+			launcherDir := filepath.Join(home, ".exasol", "launcher")
 			roaming := filepath.Join(home, "AppData", "Roaming")
 			local := filepath.Join(home, "AppData", "Local")
 			if override {
@@ -38,20 +38,21 @@ func TestPurposePaths_ResolveUnderPlatformRoots(t *testing.T) {
 			t.Setenv("LOCALAPPDATA", local)
 			switch runtime.GOOS {
 			case "darwin":
-				configRoot = durableRoot
+				configRoot = launcherDir
 				cacheRoot = filepath.Join(home, "Library", "Caches", "exasol", "launcher")
 			case "windows":
-				durableRoot = filepath.Join(local, "exasol", "launcher")
+				launcherDir = filepath.Join(local, "exasol", "launcher")
 				configRoot = filepath.Join(roaming, "exasol", "launcher")
-				cacheRoot = durableRoot
+				cacheRoot = launcherDir
 			case "linux":
 			default:
 				t.Skip("platform-specific path contract covers Linux, macOS and Windows")
 			}
 
 			for want, resolve := range map[string]func() (string, error){
-				filepath.Join(durableRoot, "deployments"):               DeploymentsRootPath,
-				filepath.Join(durableRoot, "history", "exasol_history"): HistoryFilePath,
+				filepath.Join(launcherDir, "deployments"):               DeploymentsRootPath,
+				filepath.Join(launcherDir, "history", "exasol_history"): HistoryFilePath,
+				filepath.Join(launcherDir, "locks"):                     LocksRootPath,
 				filepath.Join(configRoot, "resources.yaml"):             ResourceConfigFilePath,
 				filepath.Join(cacheRoot, "resources"):                   CacheRootPath,
 			} {
@@ -66,6 +67,16 @@ func TestPurposePaths_ResolveUnderPlatformRoots(t *testing.T) {
 	}
 }
 
+func TestRuntimeLocksRootPath_IsBelowTheRuntimeDirectory(t *testing.T) {
+	t.Parallel()
+
+	// When
+	got := RuntimeLocksRootPath(filepath.Join("run", "user", "1000"))
+
+	// Then
+	require.Equal(t, filepath.Join("run", "user", "1000", "exasol", "launcher", "locks"), got)
+}
+
 func TestMacOSPaths_UseHomeDirectory(t *testing.T) {
 	// Given
 	home := t.TempDir()
@@ -74,13 +85,13 @@ func TestMacOSPaths_UseHomeDirectory(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "custom-config"))
 
 	// When
-	durableRoot, durableErr := durableRootPathForOS("darwin")
+	launcherDir, launcherDirErr := launcherDirPathForOS("darwin")
 	configPath, configErr := resourceConfigFilePathForOS("darwin")
 
 	// Then
-	require.NoError(t, durableErr)
+	require.NoError(t, launcherDirErr)
 	require.NoError(t, configErr)
-	require.Equal(t, filepath.Join(home, ".exasol", "launcher"), durableRoot)
+	require.Equal(t, filepath.Join(home, ".exasol", "launcher"), launcherDir)
 	require.Equal(t, filepath.Join(home, ".exasol", "launcher", "resources.yaml"), configPath)
 }
 

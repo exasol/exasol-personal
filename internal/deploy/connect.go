@@ -71,30 +71,25 @@ func withConnectableDeployment(
 	deployment config.DeploymentDir,
 	run func(config.DeploymentDir, *config.ConnectionInfo) error,
 ) error {
-	err := withDeploymentSharedLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			slog.Debug("establishing connection to Exasol DB")
+	slog.Debug("establishing connection to Exasol DB")
 
-			if err := WorkflowStatePermitsConnect(deployment); err != nil {
-				return err
-			}
+	if err := WorkflowStatePermitsConnect(deployment); err != nil {
+		return err
+	}
 
-			connectionInfo, err := config.ResolveConnectionInfo(deployment)
-			if err != nil {
-				return err
-			}
+	connectionInfo, err := config.ResolveConnectionInfo(deployment)
+	if err != nil {
+		return err
+	}
 
-			if err := run(deployment, connectionInfo); err != nil {
-				selectedRuntime, runtimeErr := newLocalRuntime(ctx, deployment)
-				if runtimeErr != nil {
-					return err
-				}
+	if err := run(deployment, connectionInfo); err != nil {
+		selectedRuntime, runtimeErr := newLocalRuntime(ctx, deployment)
+		if runtimeErr != nil {
+			return err
+		}
 
-				return diagnoseLocalFailure(ctx, selectedRuntime, err)
-			}
+		return diagnoseLocalFailure(ctx, selectedRuntime, err)
+	}
 
-			return nil
-		})
-
-	return err
+	return nil
 }

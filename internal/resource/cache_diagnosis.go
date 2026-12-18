@@ -4,6 +4,7 @@
 package resource
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -42,12 +43,12 @@ type DiagnosticEntry struct {
 	Error           string `json:"error,omitempty"`
 }
 
-func (c *Cache) Diagnose() DiagnosticReport {
+func (c *Cache) Diagnose(ctx context.Context) DiagnosticReport {
 	report := DiagnosticReport{
 		CacheRoot:  c.root,
 		ConfigPath: c.configPath,
 		IndexPath:  c.IndexPath(),
-		Lock:       c.lockStatus(),
+		Lock:       c.lockStatus(ctx),
 	}
 
 	cfg, configExists, configErr := LoadCacheConfig(c.configPath)

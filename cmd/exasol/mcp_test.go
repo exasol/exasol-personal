@@ -4,10 +4,12 @@
 package main
 
 import (
+	"context"
 	"os"
 	"testing"
 
 	"github.com/exasol/exasol-personal/internal/config"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/exasol/exasol-personal/internal/mcpclient"
 	"github.com/stretchr/testify/require"
 )
@@ -85,4 +87,59 @@ func TestRequireMCPDeploymentAcceptsAnInitializedDirectory(t *testing.T) {
 	require.NoError(t, os.WriteFile(deployment.ExasolPersonalStatePath(), []byte("{}"), 0o600))
 	// When / Then
 	require.NoError(t, requireMCPDeployment(deployment, "codex"))
+}
+
+//nolint:paralleltest // setTestHome, the held lock, and terminal messages are process state.
+func TestMCPInstructionsListsClientsWhileAnotherLauncherChangesTheDeployment(t *testing.T) {
+	resetTerminalMessages()
+	t.Cleanup(resetTerminalMessages)
+	// Given an initialized deployment that another launcher changes
+	setTestHome(t, t.TempDir())
+	deploymentDir := writeInitializedDeployment(t, testInfrastructureManifest)
+	holdDeploymentForMCPTest(t, config.NewDeploymentDir(deploymentDir))
+	flags := &CommonFlags{}
+	instructions, _, err := newMCPCommand(flags).Find([]string{"instructions"})
+	require.NoError(t, err)
+	// Registering the flags resets them to their defaults.
+	flags.DeploymentDir = deploymentDir
+	instructions.SetContext(withTestLocker(t.Context()))
+
+	// When the clients are listed
+	lockErr := acquireDeploymentLock(instructions, flags.Deployment())
+	t.Cleanup(releaseDeploymentLock)
+	runErr := instructions.RunE(instructions, nil)
+
+	// Then the listing does not wait for the deployment
+	require.NoError(t, lockErr)
+	require.NoError(t, runErr)
+}
+
+//nolint:paralleltest // setTestHome, the held lock, and terminal messages are process state.
+func TestMCPInstructionsForAClientReadTheDeploymentUnderItsLock(t *testing.T) {
+	resetTerminalMessages()
+	t.Cleanup(resetTerminalMessages)
+	// Given an initialized deployment that another launcher changes
+	setTestHome(t, t.TempDir())
+	deploymentDir := writeInitializedDeployment(t, testInfrastructureManifest)
+	holdDeploymentForMCPTest(t, config.NewDeploymentDir(deploymentDir))
+	command := newMCPInstructionsCommand(&CommonFlags{DeploymentDir: deploymentDir})
+	ctx, cancel := context.WithTimeout(withTestLocker(t.Context()), otherLauncherWait)
+	defer cancel()
+	command.SetContext(ctx)
+
+	// When instructions for a client are requested
+	err := command.RunE(command, []string{mcpclient.IDs()[0]})
+
+	// Then they fail with the in-use error
+	var inUse *locking.InUseError
+	require.ErrorAs(t, err, &inUse, "expected an in-use error, got %v", err)
+}
+
+func holdDeploymentForMCPTest(t *testing.T, deployment config.DeploymentDir) {
+	t.Helper()
+	other := locking.NewOSLocker()
+	other.SetCommand("exasol deploy")
+	handle, err := other.Lock(t.Context(), deployment.Root(), locking.Exclusive)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = handle.Release() })
 }

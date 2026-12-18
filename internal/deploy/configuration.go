@@ -71,22 +71,12 @@ func GetDeploymentConfiguration(
 	deployment config.DeploymentDir,
 	optionNames []string,
 ) (DeploymentConfiguration, error) {
-	var configuration DeploymentConfiguration
-	err := withDeploymentSharedLock(ctx, deployment, func(deployment config.DeploymentDir) error {
-		var err error
-		configuration, err = readDeploymentConfiguration(ctx, deployment)
-		if err != nil {
-			return err
-		}
-		configuration, err = filterDeploymentConfiguration(configuration, optionNames)
-
-		return err
-	})
+	configuration, err := readDeploymentConfiguration(ctx, deployment)
 	if err != nil {
 		return DeploymentConfiguration{}, err
 	}
 
-	return configuration, nil
+	return filterDeploymentConfiguration(configuration, optionNames)
 }
 
 func SetDeploymentConfiguration(
@@ -99,43 +89,37 @@ func SetDeploymentConfiguration(
 		return DeploymentConfiguration{}, errors.New("no configuration options were provided")
 	}
 
-	applyCommand := ""
-	err := withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			exasolState, err := config.ReadExasolPersonalState(deployment)
-			if err != nil {
-				return err
-			}
-			backendKind, err := deploymentBackendKind(deployment)
-			if err != nil {
-				return err
-			}
-			if err := WorkflowStatePermitsConfigure(exasolState, backendKind); err != nil {
-				// Stopping is not enough to change the engine, so that refusal comes first.
-				if backendKind == backendTypeLocal {
-					if engineErr := rejectRecordedContainerEngineChange(
-						deployment, infraVars,
-					); engineErr != nil {
-						return engineErr
-					}
-				}
-
-				return err
-			}
-			applyCommand, err = configurationApplyCommand(exasolState)
-			if err != nil {
-				return err
-			}
-
-			return writeDeploymentConfigurationPatch(
-				ctx,
-				deployment,
-				exasolState,
-				infraVars,
-				installVars,
-			)
-		})
+	exasolState, err := config.ReadExasolPersonalState(deployment)
 	if err != nil {
+		return DeploymentConfiguration{}, err
+	}
+	backendKind, err := deploymentBackendKind(deployment)
+	if err != nil {
+		return DeploymentConfiguration{}, err
+	}
+	if err := WorkflowStatePermitsConfigure(exasolState, backendKind); err != nil {
+		// Stopping is not enough to change the engine, so that refusal comes first.
+		if backendKind == backendTypeLocal {
+			if engineErr := rejectRecordedContainerEngineChange(
+				deployment, infraVars,
+			); engineErr != nil {
+				return DeploymentConfiguration{}, engineErr
+			}
+		}
+
+		return DeploymentConfiguration{}, err
+	}
+	applyCommand, err := configurationApplyCommand(exasolState)
+	if err != nil {
+		return DeploymentConfiguration{}, err
+	}
+	if err := writeDeploymentConfigurationPatch(
+		ctx,
+		deployment,
+		exasolState,
+		infraVars,
+		installVars,
+	); err != nil {
 		return DeploymentConfiguration{}, err
 	}
 
@@ -156,16 +140,9 @@ func ResetDeploymentConfiguration(
 		return DeploymentConfiguration{}, err
 	}
 
-	applyCommand := ""
-	err := withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			var err error
-			applyCommand, err = resetDeploymentConfigurationLocked(
-				ctx, deployment, optionNames, resetAll,
-			)
-
-			return err
-		})
+	applyCommand, err := resetDeploymentConfigurationSelection(
+		ctx, deployment, optionNames, resetAll,
+	)
 	if err != nil {
 		return DeploymentConfiguration{}, err
 	}
@@ -177,7 +154,7 @@ func ResetDeploymentConfiguration(
 }
 
 // validateResetSelection rejects the two invalid combinations of --all and
-// explicit option names, before any lock is taken.
+// explicit option names.
 //
 //nolint:revive // resetAll mirrors the command-level --all flag.
 func validateResetSelection(optionNames []string, resetAll bool) error {
@@ -191,7 +168,7 @@ func validateResetSelection(optionNames []string, resetAll bool) error {
 	return nil
 }
 
-func resetDeploymentConfigurationLocked(
+func resetDeploymentConfigurationSelection(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 	optionNames []string,
