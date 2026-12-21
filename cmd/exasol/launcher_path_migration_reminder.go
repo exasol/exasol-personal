@@ -25,7 +25,8 @@ type pathMigrationReason int
 
 const (
 	migrationRunning pathMigrationReason = iota
-	migrationLocked
+	migrationInUse
+	migrationLockedByOlderVersion
 	migrationStateUnknown
 )
 
@@ -78,10 +79,13 @@ func pathMigrationCTA(migration pathMigrationDeferralError) string {
 	case migrationRunning:
 		reason = "the local deployment is running"
 		action = "Stop it with `exasol stop" + selection + "` when convenient."
-	case migrationLocked:
-		reason = "a launcher operation holds its lock"
-		action = "Close every exasol shell or other launcher command using it. " +
-			"If none is running, clear the stale lock with `exasol diag unlock" + selection + "`."
+	case migrationInUse:
+		reason = "another launcher command uses it"
+		action = "Close every exasol shell or other launcher command using it."
+	case migrationLockedByOlderVersion:
+		reason = "an older launcher version holds its lock"
+		action = "If no older launcher version is running, clear the lock with " +
+			"`exasol diag unlock" + selection + "`."
 	case migrationStateUnknown:
 		reason = "its running state could not be checked"
 		action = "Check the reported state-check error and run " +

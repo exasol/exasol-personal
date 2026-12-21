@@ -6,7 +6,6 @@ package resource
 import (
 	"archive/tar"
 	"compress/gzip"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -134,7 +133,7 @@ func TestResolverResolveGroupMemberLeavesSiblingUnmaterialized(t *testing.T) {
 	}, t.TempDir(), "linux", "amd64")
 
 	// When
-	_, err := resolver.Resolve(context.Background(), "presets/aws")
+	_, err := resolver.Resolve(unlockedContext(t), "presets/aws")
 	// Then
 	if err != nil {
 		t.Fatalf("resolve member: %v", err)
@@ -151,7 +150,7 @@ func TestResolverUnknownGroupMemberErrorNamesMemberAndGroup(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, ResourceSpec{}, t.TempDir(), "linux", "amd64")
 
 	// When
-	_, err := resolver.Resolve(context.Background(), "presets/missing")
+	_, err := resolver.Resolve(unlockedContext(t), "presets/missing")
 
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "presets") ||
@@ -331,7 +330,7 @@ func TestResolver_RejectsARefOnASourceThatIsNotGit(t *testing.T) {
 		"docker://docker.io/exasol/nano:1",
 	} {
 		// When
-		_, err := resolver.ResolveDescriptor(t.Context(), Descriptor{
+		_, err := resolver.ResolveDescriptor(unlockedContext(t), Descriptor{
 			Locator: Locator{URL: url, Ref: "v1"}, Sha256: "deadbeef",
 		})
 
@@ -378,11 +377,11 @@ func TestResolver_Resolution_SubpathsShareOneCacheEntry(t *testing.T) {
 	}, t.TempDir(), "linux", "amd64")
 
 	// When
-	awsPath, err := resolver.Resolve(context.Background(), "aws")
+	awsPath, err := resolver.Resolve(unlockedContext(t), "aws")
 	if err != nil {
 		t.Fatalf("resolve aws: %v", err)
 	}
-	azurePath, err := resolver.Resolve(context.Background(), "azure")
+	azurePath, err := resolver.Resolve(unlockedContext(t), "azure")
 	if err != nil {
 		t.Fatalf("resolve azure: %v", err)
 	}
@@ -436,11 +435,11 @@ func TestResolver_Resolution_ExtractedAndPlainShareOneCacheEntry(t *testing.T) {
 	}, t.TempDir(), "linux", "amd64")
 
 	// When
-	plainPath, err := resolver.Resolve(context.Background(), "plain")
+	plainPath, err := resolver.Resolve(unlockedContext(t), "plain")
 	if err != nil {
 		t.Fatalf("resolve plain archive: %v", err)
 	}
-	extractedPath, err := resolver.Resolve(context.Background(), "extracted")
+	extractedPath, err := resolver.Resolve(unlockedContext(t), "extracted")
 	if err != nil {
 		t.Fatalf("resolve extracted archive: %v", err)
 	}
@@ -491,7 +490,7 @@ func TestResolver_RequestUsesDownloadPathFallback(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, spec, deploymentDir, "linux", "amd64")
 
 	// When
-	path, err := resolver.Resolve(context.Background(), "artifact")
+	path, err := resolver.Resolve(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -547,7 +546,7 @@ func TestResolver_RequestRejectsDownloadPathEscape(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, spec, deploymentDir, "linux", "amd64")
 
 	// When
-	_, err = resolver.Resolve(context.Background(), "artifact")
+	_, err = resolver.Resolve(unlockedContext(t), "artifact")
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "must stay within") {
 		t.Fatalf("expected resource-dir containment error, got %v", err)
@@ -603,7 +602,7 @@ func TestResolver_RequestUsesPlatformVariantAndCachesIt(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, spec, deploymentDir, "linux", "amd64")
 
 	// When
-	path1, err := resolver.Resolve(context.Background(), "artifact")
+	path1, err := resolver.Resolve(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -648,7 +647,7 @@ func TestResolver_RequestUsesPlatformVariantAndCachesIt(t *testing.T) {
 	}
 
 	// When
-	path2, err := resolver.Resolve(context.Background(), "artifact")
+	path2, err := resolver.Resolve(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error on cache hit, got %v", err)
@@ -685,7 +684,7 @@ func TestResolver_RequestUpdatesLastUsedAtOnCacheHit(t *testing.T) {
 	resolver := newTestResolverWithCacheForPlatform(t, spec, cache, "linux", "amd64")
 
 	// When
-	path1, err := resolver.Resolve(context.Background(), "artifact")
+	path1, err := resolver.Resolve(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected first request to succeed, got %v", err)
@@ -701,7 +700,7 @@ func TestResolver_RequestUpdatesLastUsedAtOnCacheHit(t *testing.T) {
 
 	// When
 	clock.now = clock.now.Add(2 * time.Hour)
-	path2, err := resolver.Resolve(context.Background(), "artifact")
+	path2, err := resolver.Resolve(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected cache hit to succeed, got %v", err)
@@ -750,7 +749,7 @@ func TestResolver_RequestRefreshesMissingCachedFile(t *testing.T) {
 		},
 	}
 	resolver := newTestResolverWithCacheForPlatform(t, spec, cache, "linux", "amd64")
-	path1, err := resolver.Resolve(context.Background(), "artifact")
+	path1, err := resolver.Resolve(unlockedContext(t), "artifact")
 	if err != nil {
 		t.Fatalf("expected first request to succeed, got %v", err)
 	}
@@ -760,7 +759,7 @@ func TestResolver_RequestRefreshesMissingCachedFile(t *testing.T) {
 
 	// When
 	clock.now = clock.now.Add(time.Hour)
-	path2, err := resolver.Resolve(context.Background(), "artifact")
+	path2, err := resolver.Resolve(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected missing file refresh to succeed, got %v", err)
@@ -818,7 +817,7 @@ func TestResolver_RequestRunsAutomaticStaleCleanupWhenDue(t *testing.T) {
 	resolver := newTestResolverWithCacheForPlatform(t, spec, cache, "linux", "amd64")
 
 	// When
-	_, err := resolver.Resolve(context.Background(), "artifact")
+	_, err := resolver.Resolve(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected request to succeed, got %v", err)
@@ -873,7 +872,7 @@ func TestResolver_RequestRefreshesWhenChecksumChanges(t *testing.T) {
 	resolverV1 := newTestResolverForPlatform(t, specV1, deploymentDir, "linux", "amd64")
 
 	// When
-	path1, err := resolverV1.Resolve(context.Background(), "artifact")
+	path1, err := resolverV1.Resolve(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected first request to succeed, got %v", err)
@@ -898,7 +897,7 @@ func TestResolver_RequestRefreshesWhenChecksumChanges(t *testing.T) {
 	resolverV2 := newTestResolverForPlatform(t, specV2, deploymentDir, "linux", "amd64")
 
 	// When
-	path2, err := resolverV2.Resolve(context.Background(), "artifact")
+	path2, err := resolverV2.Resolve(unlockedContext(t), "artifact")
 	// Then
 	if err != nil {
 		t.Fatalf("expected checksum refresh to succeed, got %v", err)
@@ -1162,7 +1161,7 @@ func TestResolver_GetWithRuntimeDefinition(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, ResourceSpec{}, deploymentDir, "linux", "amd64")
 
 	// When
-	path, err := resolveTestDefinition(context.Background(), resolver, def, "tool-binary")
+	path, err := resolveTestDefinition(unlockedContext(t), resolver, def, "tool-binary")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1187,7 +1186,7 @@ func TestResolver_GetGitSourceCachedOnSameCommit(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, ResourceSpec{}, cacheDir, "linux", "amd64")
 
 	// When
-	path, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
+	path, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset")
 	if err != nil {
 		t.Fatalf("first Get failed: %v", err)
 	}
@@ -1198,7 +1197,7 @@ func TestResolver_GetGitSourceCachedOnSameCommit(t *testing.T) {
 	}
 
 	// When
-	path2, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
+	path2, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset")
 	if err != nil {
 		t.Fatalf("second Get failed: %v", err)
 	}
@@ -1230,7 +1229,7 @@ func TestResolver_GetGitSourceRefetchesOnNewCommit(t *testing.T) {
 	}
 	resolver := newTestResolverForPlatform(t, ResourceSpec{}, cacheDir, "linux", "amd64")
 
-	_, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
+	_, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset")
 	if err != nil {
 		t.Fatalf("first Get failed: %v", err)
 	}
@@ -1238,7 +1237,7 @@ func TestResolver_GetGitSourceRefetchesOnNewCommit(t *testing.T) {
 	addCommitToTestRepo(t, repoDir, "v2.txt", "v2")
 
 	// When
-	path, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
+	path, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset")
 	if err != nil {
 		t.Fatalf("second Get failed: %v", err)
 	}
@@ -1267,7 +1266,7 @@ func TestResolver_GetFileDirectoryWithResourcePathReturnsSubdirectory(t *testing
 	resolver := newTestResolverForPlatform(t, ResourceSpec{}, t.TempDir(), "linux", "amd64")
 
 	// When
-	path, err := resolveTestDefinition(context.Background(), resolver, def, "preset-dir")
+	path, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset-dir")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1295,7 +1294,7 @@ func TestResolver_GetFileBareFileReturnedDirectly(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, ResourceSpec{}, cacheDir, "linux", "amd64")
 
 	// When
-	path, err := resolveTestDefinition(context.Background(), resolver, def, "local-launcher")
+	path, err := resolveTestDefinition(unlockedContext(t), resolver, def, "local-launcher")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1318,7 +1317,7 @@ func TestResolver_GetFileDirectoryMissingReturnsError(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, ResourceSpec{}, t.TempDir(), "linux", "amd64")
 
 	// When
-	_, err := resolveTestDefinition(context.Background(), resolver, def, "preset-missing")
+	_, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset-missing")
 	// Then
 	if err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("expected does-not-exist error, got %v", err)
@@ -1341,7 +1340,7 @@ func TestResolver_GetFileArchiveExtractedIntoCache(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, ResourceSpec{}, cacheDir, "linux", "amd64")
 
 	// When
-	path, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
+	path, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset")
 	// Then
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -1379,7 +1378,7 @@ func TestResolver_GetAnyPlatformFallback(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, spec, deploymentDir, "darwin", "arm64")
 
 	// When
-	path, err := resolver.Resolve(context.Background(), "tool")
+	path, err := resolver.Resolve(unlockedContext(t), "tool")
 	// Then
 	if err != nil {
 		t.Fatalf("expected any-platform fallback to succeed, got %v", err)
@@ -1418,7 +1417,7 @@ func TestResolver_GetPlatformSpecificTakesPriorityOverAny(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, spec, deploymentDir, "linux", "amd64")
 
 	// When
-	path, err := resolver.Resolve(context.Background(), "tool")
+	path, err := resolver.Resolve(unlockedContext(t), "tool")
 	// Then
 	if err != nil {
 		t.Fatalf("expected platform-specific resolution to succeed, got %v", err)
@@ -1451,7 +1450,7 @@ func TestResolver_GetZipExtraction(t *testing.T) {
 	resolver := newTestResolverForPlatform(t, ResourceSpec{}, cacheDir, "linux", "amd64")
 
 	// When
-	path, err := resolveTestDefinition(context.Background(), resolver, def, "preset")
+	path, err := resolveTestDefinition(unlockedContext(t), resolver, def, "preset")
 	// Then
 	if err != nil {
 		t.Fatalf("expected zip extraction to succeed, got %v", err)

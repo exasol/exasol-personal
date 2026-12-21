@@ -311,27 +311,8 @@ func restoreStateAfterUnavailableLocalPort(
 	}
 }
 
-//nolint:revive
-func Start(
-	ctx context.Context,
-	deployment config.DeploymentDir,
-	verbose bool,
-	options StartOptions,
-) error {
-	err := withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			return startLocked(ctx, deployment, verbose, options)
-		})
-	if errors.Is(err, ErrDeploymentDirectoryLocked) {
-		slog.Warn(err.Error())
-		return ErrLifecycleActionSkipped
-	}
-
-	return err
-}
-
 //nolint:revive // verbose mirrors the command-level --verbose flag.
-func startLocked(
+func Start(
 	ctx context.Context,
 	deployment config.DeploymentDir,
 	verbose bool,
@@ -405,7 +386,7 @@ func startLocked(
 
 // runStartBackend registers the interruption signal handler, invokes the
 // backend's start operation, and commits the final running state. It is
-// split out from startLocked so the signal-handler lifetime (registered
+// split out from Start so the signal-handler lifetime (registered
 // right before the backend call, unregistered right after) stays scoped
 // to a single, easy-to-audit block.
 //
@@ -468,7 +449,7 @@ func runStartBackend(
 			"Printing the connection instructions",
 	)
 
-	connectionInstructions, err := getConnectionInstructionsTextUnsafe(ctx, deployment)
+	connectionInstructions, err := GetConnectionInstructionsText(ctx, deployment)
 	if err != nil {
 		return err
 	}
@@ -552,21 +533,7 @@ func workflowStatePermitsStop(
 	), nil
 }
 
-//nolint:revive
 func Stop(ctx context.Context, deployment config.DeploymentDir, verbose bool) error {
-	err := withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			return stopLocked(ctx, deployment, verbose)
-		})
-	if errors.Is(err, ErrDeploymentDirectoryLocked) {
-		slog.Warn(err.Error())
-		return nil
-	}
-
-	return err
-}
-
-func stopLocked(ctx context.Context, deployment config.DeploymentDir, verbose bool) error {
 	exasolState, err := config.ReadExasolPersonalState(deployment)
 	if err != nil {
 		return err
@@ -600,7 +567,7 @@ func stopLocked(ctx context.Context, deployment config.DeploymentDir, verbose bo
 
 // runStopBackend registers the interruption signal handler, invokes the
 // backend's stop operation, and commits the final stopped state. It is
-// split out from stopLocked so the signal-handler lifetime (registered
+// split out from Stop so the signal-handler lifetime (registered
 // right before the backend call, unregistered right after) stays scoped
 // to a single, easy-to-audit block.
 //

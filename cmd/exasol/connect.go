@@ -8,6 +8,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/connect"
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -140,5 +141,6 @@ func init() {
 	requireInitializedDeploymentDir(connectCmd)
 	registerConnectFlags()
 	registerDeploymentDirFlag(connectCmd, commonFlags)
+	requireDeploymentLock(connectCmd, locking.Shared)
 	rootCmd.AddCommand(connectCmd)
 }

@@ -344,7 +344,7 @@ func (b *tofuBackend) OpenHostShell(
 	selectedNode string,
 	command []string,
 ) error {
-	sshRemote, err := sshRemoteForNodeUnsafe(b.deployment, selectedNode)
+	sshRemote, err := sshRemoteForNode(b.deployment, selectedNode)
 	if err != nil {
 		return err
 	}
@@ -356,7 +356,7 @@ func (b *tofuBackend) OpenHostShell(
 }
 
 func (b *tofuBackend) OpenCOSShell(ctx context.Context) error {
-	sshRemote, err := sshRemoteForNodeUnsafe(b.deployment, "n11")
+	sshRemote, err := sshRemoteForNode(b.deployment, "n11")
 	if err != nil {
 		return err
 	}

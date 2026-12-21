@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/exasol/exasol-personal/internal/config"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -41,5 +42,6 @@ func init() {
 	requireDefaultDeploymentCompatibility(printConnectionInstructions)
 	requireInitializedDeploymentDir(printConnectionInstructions)
 	registerDeploymentDirFlag(printConnectionInstructions, commonFlags)
+	requireDeploymentLock(printConnectionInstructions, locking.Shared)
 	rootCmd.AddCommand(printConnectionInstructions)
 }

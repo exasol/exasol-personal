@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/exasol/exasol-personal/internal/directorymutex"
+	"github.com/exasol/exasol-personal/internal/locking"
 )
 
 // This timeout should be long enough for another launcher to download and
@@ -103,19 +103,24 @@ func (*Cache) commitStaged(stagingDir, entryDir string) error {
 	return nil
 }
 
-func (c *Cache) Unlock() error {
-	if err := os.MkdirAll(c.root, dirPerm); err != nil {
-		return err
+const unlockCacheCommand = "exasol cache unlock"
+
+// ClearOlderVersionLocks removes the cache lock that an older launcher
+// version left and reports whether it removed one. It fails with an in-use
+// error while a launcher of this version uses the cache.
+func (c *Cache) ClearOlderVersionLocks(ctx context.Context) (bool, error) {
+	removed, err := locking.FromContext(ctx).ClearOlderVersionLocks(c.root)
+	if _, missing := errors.AsType[*locking.MissingDirectoryError](err); missing {
+		return false, nil
 	}
-	mutex, err := directorymutex.New(c.root)
 	if err != nil {
-		return err
+		return false, fmt.Errorf("resource cache: %w", err)
 	}
 
-	return mutex.ClearLock()
+	return removed, nil
 }
 
-func (c *Cache) lockStatus() CacheLockStatus {
+func (c *Cache) lockStatus(ctx context.Context) CacheLockStatus {
 	status := CacheLockStatus{}
 	info, err := os.Stat(c.root)
 	if err != nil {
@@ -132,41 +137,42 @@ func (c *Cache) lockStatus() CacheLockStatus {
 		return status
 	}
 
-	mutex, err := directorymutex.New(c.root)
+	state, err := locking.FromContext(ctx).Inspect(c.root)
 	if err != nil {
 		status.Error = err.Error()
 		return status
 	}
-	lockStatus, err := mutex.Status()
-	if err != nil {
-		status.Error = err.Error()
-		return status
-	}
-
-	status.Locked = lockStatus.Locked
-	status.Mode = lockStatus.Mode
-	status.SharedCount = lockStatus.SharedCount
-	status.MarkerPath = lockStatus.MarkerPath
+	status.Locked = state.InUse || state.MarkerPath != ""
+	status.Holders = state.Holders
+	status.MarkerPath = state.MarkerPath
 
 	return status
 }
 
-//nolint:contextcheck // Lock release must outlive caller cancellation.
 func (c *Cache) withExclusiveLock(ctx context.Context, function func() error) error {
 	if err := os.MkdirAll(c.root, dirPerm); err != nil {
-		return err
-	}
-	mutex, err := directorymutex.New(c.root)
-	if err != nil {
 		return err
 	}
 
 	waitCtx, cancel := context.WithTimeout(ctx, acquireTimeout)
 	defer cancel()
+	handle, err := locking.FromContext(ctx).Lock(
+		waitCtx, c.root, locking.Exclusive, locking.UnlockCommand(unlockCacheCommand),
+	)
+	if err != nil {
+		return cacheLockError(err)
+	}
+	err = function()
 
-	err = mutex.WithExclusive(waitCtx, nil, func(any) error { return function() })
-	if errors.Is(err, directorymutex.ErrAcquireTimeout) {
-		return ErrCacheLocked
+	return errors.Join(err, handle.Release())
+}
+
+func cacheLockError(err error) error {
+	_, inUse := errors.AsType[*locking.InUseError](err)
+	_, olderVersion := errors.AsType[*locking.OlderVersionError](err)
+	_, noLockSupport := errors.AsType[*locking.NoLockSupportError](err)
+	if inUse || olderVersion || noLockSupport {
+		return fmt.Errorf("resource cache: %w", err)
 	}
 
 	return err

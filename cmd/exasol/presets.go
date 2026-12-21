@@ -30,5 +30,6 @@ var presetsCmd = &cobra.Command{
 func init() {
 	registerPresetsListCmd(presetsCmd)
 	registerPresetsExportCmd(presetsCmd)
+	requireNoDeploymentLock(presetsCmd)
 	rootCmd.AddCommand(presetsCmd)
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/exasol/exasol-personal/internal/approval"
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -880,6 +881,16 @@ func init() {
 	registerDeploymentDirFlag(slcCustomRemoveCmd, commonFlags)
 	registerOutputFlags(slcCustomRemoveCmd, commonFlags)
 
+	requireDeploymentLock(slcCustomInstallCmd, locking.Exclusive)
+	requireDeploymentLock(slcCustomUpdateCmd, locking.Exclusive)
+	requireDeploymentLock(slcCustomRemoveCmd, locking.Exclusive)
+	requireDeploymentLock(slcInstallCmd, locking.Exclusive)
+	requireDeploymentLock(slcUpdateCmd, locking.Exclusive)
+	requireDeploymentLock(slcRemoveCmd, locking.Exclusive)
+	// Listing serves the catalog itself, so it answers before a deployment exists.
+	requireDeploymentLock(slcListCmd, locking.Shared)
+	requireNoDeploymentLock(slcCmd)
+	requireNoDeploymentLock(slcCustomCmd)
 	slcCustomCmd.AddCommand(slcCustomInstallCmd)
 	slcCustomCmd.AddCommand(slcCustomUpdateCmd)
 	slcCustomCmd.AddCommand(slcCustomRemoveCmd)

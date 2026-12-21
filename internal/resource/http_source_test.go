@@ -5,7 +5,6 @@ package resource
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -75,7 +74,7 @@ func TestHttpSource_Probe_StrongETagIdentifiesContent(t *testing.T) {
 	defer server.Close()
 
 	// When
-	probe, err := (&HttpSource{}).Probe(context.Background(), Locator{URL: server.URL + "/a.tgz"})
+	probe, err := (&HttpSource{}).Probe(unlockedContext(t), Locator{URL: server.URL + "/a.tgz"})
 	if err != nil {
 		t.Fatalf("probe: %v", err)
 	}
@@ -98,11 +97,11 @@ func TestHttpSource_Probe_ScopesETagToLocation(t *testing.T) {
 	source := &HttpSource{}
 
 	// When
-	first, err := source.Probe(context.Background(), Locator{URL: server.URL + "/first.zip"})
+	first, err := source.Probe(unlockedContext(t), Locator{URL: server.URL + "/first.zip"})
 	if err != nil {
 		t.Fatalf("probe first location: %v", err)
 	}
-	second, err := source.Probe(context.Background(), Locator{URL: server.URL + "/second.zip"})
+	second, err := source.Probe(unlockedContext(t), Locator{URL: server.URL + "/second.zip"})
 	if err != nil {
 		t.Fatalf("probe second location: %v", err)
 	}
@@ -124,7 +123,7 @@ func TestHttpSource_Probe_WeakETagIsIgnored(t *testing.T) {
 	defer server.Close()
 
 	// When
-	probe, err := (&HttpSource{}).Probe(context.Background(), Locator{URL: server.URL + "/a.tgz"})
+	probe, err := (&HttpSource{}).Probe(unlockedContext(t), Locator{URL: server.URL + "/a.tgz"})
 	if err != nil {
 		t.Fatalf("probe: %v", err)
 	}
@@ -143,7 +142,7 @@ func TestHttpSource_Probe_NoETagStatesNoIdentity(t *testing.T) {
 	defer server.Close()
 
 	// When
-	probe, err := (&HttpSource{}).Probe(context.Background(), Locator{URL: server.URL + "/a.tgz"})
+	probe, err := (&HttpSource{}).Probe(unlockedContext(t), Locator{URL: server.URL + "/a.tgz"})
 	if err != nil {
 		t.Fatalf("probe: %v", err)
 	}
@@ -178,10 +177,10 @@ func TestResolver_StrongETagAvoidsRedownload(t *testing.T) {
 	}
 
 	// When
-	if _, err := resolveTestDefinition(context.Background(), resolver, def, "payload"); err != nil {
+	if _, err := resolveTestDefinition(unlockedContext(t), resolver, def, "payload"); err != nil {
 		t.Fatalf("first resolve: %v", err)
 	}
-	if _, err := resolveTestDefinition(context.Background(), resolver, def, "payload"); err != nil {
+	if _, err := resolveTestDefinition(unlockedContext(t), resolver, def, "payload"); err != nil {
 		t.Fatalf("second resolve: %v", err)
 	}
 
@@ -226,10 +225,10 @@ func TestResolver_UnidentifiableArchiveRefetches(t *testing.T) {
 	}
 
 	// When
-	if _, err := resolveTestDefinition(context.Background(), resolver, def, "payload"); err != nil {
+	if _, err := resolveTestDefinition(unlockedContext(t), resolver, def, "payload"); err != nil {
 		t.Fatalf("first resolve: %v", err)
 	}
-	path, err := resolveTestDefinition(context.Background(), resolver, def, "payload")
+	path, err := resolveTestDefinition(unlockedContext(t), resolver, def, "payload")
 	if err != nil {
 		t.Fatalf("second resolve: %v", err)
 	}
@@ -272,7 +271,7 @@ func TestResolver_ChecksummedDownloadNeedsNoValidatorRequest(t *testing.T) {
 	}
 
 	// When
-	if _, err := resolveTestDefinition(context.Background(), resolver, def, "payload"); err != nil {
+	if _, err := resolveTestDefinition(unlockedContext(t), resolver, def, "payload"); err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 
