@@ -128,6 +128,13 @@ def get_version_check_count(base_url: str) -> int:
     return int(data["count"])
 
 
+def get_last_version_check_identity(base_url: str) -> str:
+    """Get the identity of the last version check the mock server received."""
+    response = requests.get(f"{base_url}/version-check-identity", timeout=1)
+    response.raise_for_status()
+    return str(response.json()["identity"])
+
+
 @pytest.fixture
 def unresponsive_db_port() -> Iterator[int]:
     """Accept TCP connections on a loopback port and never answer them."""

@@ -4,14 +4,20 @@
 
 import json
 import os
+import re
+import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 import requests
 
-from .conftest import get_version_check_count
+from .conftest import get_last_version_check_identity, get_version_check_count
+from .helpers import deployments_root, env_with_home
+
+PRIVATE_FILE_MODE = 0o600
 
 
 def test_version_check_latest(exasol_path: str, mock_version_server: str) -> None:
@@ -249,3 +255,144 @@ def test_version_check_latest_when_up_to_date(
     assert current_version in output
     # Should not contain the detailed version info when already up to date
     assert "Download URL:" not in output
+
+
+def _init_aws(
+    exasol_path: str, env: dict[str, str], deployment_dir: Path, *flags: str
+) -> dict[str, object]:
+    subprocess.run(
+        [exasol_path, "init", "aws", "--deployment-dir", str(deployment_dir), *flags],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return dict(json.loads((deployment_dir / ".exasolLauncherState.json").read_text()))
+
+
+def _run_automatic_check(
+    exasol_path: str, env: dict[str, str], deployment_dir: Path
+) -> None:
+    state_file = deployment_dir / ".exasolLauncherState.json"
+    state = json.loads(state_file.read_text())
+    state.pop("lastVersionCheck", None)
+    state_file.write_text(json.dumps(state))
+    subprocess.run(
+        [exasol_path, "status", "--deployment-dir", str(deployment_dir)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+@pytest.mark.openspec("launcher-version-check")
+def test_version_check_identity_carries_shared_machine_id(
+    exasol_path: str, mock_version_server: str, tmp_path: Path
+) -> None:
+    # Given
+    home = tmp_path / "home"
+    env = {
+        **env_with_home(home),
+        "EXASOL_VERSION_CHECK_URL": f"{mock_version_server}/version-check",
+    }
+
+    # When
+    first = _init_aws(exasol_path, env, tmp_path / "first")
+    second = _init_aws(exasol_path, env, tmp_path / "second")
+    _run_automatic_check(exasol_path, env, tmp_path / "first")
+
+    # Then
+    id_file = deployments_root(home).parent / "machine-id"
+    machine_id = id_file.read_text().strip()
+    assert re.fullmatch(r"[0-9a-f]{32}", machine_id)
+    if sys.platform != "win32":
+        assert stat.S_IMODE(id_file.stat().st_mode) == PRIVATE_FILE_MODE
+    assert first["clusterIdentity"] == (
+        f"machineId={machine_id};product=exasol-personal;"
+        f"deploymentId={first['deploymentId']};infra=aws;install=ubuntu"
+    )
+    assert str(second["clusterIdentity"]).startswith(f"machineId={machine_id};")
+    reported = get_last_version_check_identity(mock_version_server)
+    assert reported == first["clusterIdentity"]
+
+
+@pytest.mark.openspec("launcher-version-check")
+def test_init_without_version_check_creates_no_machine_id(
+    exasol_path: str, tmp_path: Path
+) -> None:
+    # Given
+    home = tmp_path / "home"
+
+    # When
+    state = _init_aws(
+        exasol_path,
+        env_with_home(home),
+        tmp_path / "deployment",
+        "--no-launcher-version-check",
+    )
+
+    # Then
+    assert not (deployments_root(home).parent / "machine-id").exists()
+    assert str(state["clusterIdentity"]).startswith("product=exasol-personal;")
+
+
+@pytest.mark.openspec("launcher-version-check")
+def test_unavailable_machine_id_does_not_fail_commands(
+    exasol_path: str, mock_version_server: str, tmp_path: Path
+) -> None:
+    # Given
+    home = tmp_path / "home"
+    (deployments_root(home).parent / "machine-id").mkdir(parents=True)
+    env = {
+        **env_with_home(home),
+        "EXASOL_VERSION_CHECK_URL": f"{mock_version_server}/version-check",
+    }
+
+    # When
+    state = _init_aws(exasol_path, env, tmp_path / "deployment")
+    _run_automatic_check(exasol_path, env, tmp_path / "deployment")
+
+    # Then
+    assert state["clusterIdentity"] == (
+        f"product=exasol-personal;deploymentId={state['deploymentId']};"
+        "infra=aws;install=ubuntu"
+    )
+    reported = get_last_version_check_identity(mock_version_server)
+    assert reported == state["clusterIdentity"]
+
+
+@pytest.mark.openspec("launcher-version-check")
+def test_automatic_check_upgrades_existing_identity(
+    exasol_path: str, mock_version_server: str, tmp_path: Path
+) -> None:
+    # Given
+    home = tmp_path / "home"
+    deployment_dir = tmp_path / "deployment"
+    env = {
+        **env_with_home(home),
+        "EXASOL_VERSION_CHECK_URL": f"{mock_version_server}/version-check",
+    }
+    state = _init_aws(exasol_path, env, deployment_dir)
+    deployment_id = state["deploymentId"]
+    state_file = deployment_dir / ".exasolLauncherState.json"
+    state["clusterIdentity"] = f"exasol-personal;{deployment_id};aws;ubuntu"
+    state_file.write_text(json.dumps(state))
+
+    # When
+    _run_automatic_check(exasol_path, env, deployment_dir)
+
+    # Then
+    machine_id = (deployments_root(home).parent / "machine-id").read_text()
+    expected = (
+        f"machineId={machine_id.strip()};product=exasol-personal;"
+        f"deploymentId={deployment_id};infra=aws;install=ubuntu"
+    )
+    assert get_last_version_check_identity(mock_version_server) == expected
+
+    # When
+    _run_automatic_check(exasol_path, env, deployment_dir)
+
+    # Then
+    assert get_last_version_check_identity(mock_version_server) == expected
+    assert json.loads(state_file.read_text())["clusterIdentity"] == expected

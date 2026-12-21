@@ -53,6 +53,7 @@ func TestPurposePaths_ResolveUnderPlatformRoots(t *testing.T) {
 				filepath.Join(launcherDir, "deployments"):               DeploymentsRootPath,
 				filepath.Join(launcherDir, "history", "exasol_history"): HistoryFilePath,
 				filepath.Join(launcherDir, "locks"):                     LocksRootPath,
+				filepath.Join(launcherDir, "machine-id"):                MachineIDFilePath,
 				filepath.Join(configRoot, "resources.yaml"):             ResourceConfigFilePath,
 				filepath.Join(cacheRoot, "resources"):                   CacheRootPath,
 			} {
