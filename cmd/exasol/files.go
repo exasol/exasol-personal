@@ -191,8 +191,7 @@ var filesRemoveCmd = &cobra.Command{
 			return err
 		}
 
-		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket,
-			confirmArchiveDirectory(cmd, bucket, "Removing"),
+		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket, nil,
 			func(backend bucketfs.Backend) error {
 				return backend.Delete(cmd.Context(), path)
 			})
