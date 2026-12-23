@@ -11,7 +11,7 @@ import (
 	"slices"
 )
 
-const archiveOwnershipDir = ".bucketfs-archive"
+const archiveOwnershipDir = ".exasol-launcher-bucketfs-archive"
 
 func recordArchiveOwnership(bucket *os.Root, archive, extraction string) error {
 	ownership := filepath.Join(extraction, archiveOwnershipDir)

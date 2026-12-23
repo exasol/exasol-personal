@@ -121,7 +121,7 @@ func (backend *HTTPBackend) List(ctx context.Context) ([]string, error) {
 	paths := []string{}
 	scanner := bufio.NewScanner(response.Body)
 	for scanner.Scan() {
-		if line := strings.TrimSpace(scanner.Text()); line != "" {
+		if line := strings.TrimSuffix(scanner.Text(), "\r"); line != "" {
 			paths = append(paths, line)
 		}
 	}

@@ -145,6 +145,26 @@ func TestHTTPBackendRoundTrip(t *testing.T) {
 	assert.Contains(t, fake.requests, "PUT /default/vs/a%20b%20100%25.jar")
 }
 
+func TestHTTPBackendListsNamesWithSurroundingWhitespace(t *testing.T) {
+	t.Parallel()
+
+	// Given
+	_, config := newFakeServer(t)
+	backend, err := NewHTTPBackend(config)
+	require.NoError(t, err)
+	put(t, backend, " spaced.txt ", "s")
+
+	// When
+	paths, err := backend.List(context.Background())
+
+	// Then the listed name can be downloaded
+	require.NoError(t, err)
+	assert.Equal(t, []string{" spaced.txt "}, paths)
+	var content bytes.Buffer
+	require.NoError(t, backend.Get(context.Background(), paths[0], &content))
+	assert.Equal(t, "s", content.String())
+}
+
 func TestHTTPBackendUsesTheReadCredentialForReadsAndWriteCredentialForChanges(
 	t *testing.T,
 ) {

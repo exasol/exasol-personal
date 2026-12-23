@@ -64,7 +64,8 @@ func (backend *LocalBackend) List(_ context.Context) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if strings.HasPrefix(entry.Name(), tempFilePrefix) {
+		name := entry.Name()
+		if strings.HasPrefix(name, tempFilePrefix) || name == archiveOwnershipDir {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
