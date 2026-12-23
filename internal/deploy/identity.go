@@ -20,6 +20,14 @@ const (
 	databasePasswordLength   = 16
 )
 
+const (
+	machineIDKey               = "machineId="
+	productKey                 = "product="
+	legacyClusterIdentityParts = 4
+)
+
+var identityValueReplacer = strings.NewReplacer(";", "_", "=", "_", " ", "_")
+
 // GenerateDeploymentId creates a short, stable identifier for a deployment.
 //
 // Design goal: keep it readable and compatible with existing preset conventions.
@@ -56,34 +64,66 @@ func presetIdentityToken(p PresetRef) string {
 	} else {
 		tok = strings.TrimSpace(p.Name)
 	}
-	if tok == "" {
+
+	return identityValue(tok)
+}
+
+func identityValue(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
 		return "unknown"
 	}
-	// Prevent delimiter injection into the semicolon-separated identity.
-	tok = strings.ReplaceAll(tok, ";", "_")
-	// Keep tokens compact and shell/URL friendly.
-	tok = strings.ReplaceAll(tok, " ", "_")
 
-	return tok
+	return identityValueReplacer.Replace(value)
 }
 
 // ComputeClusterIdentity returns the launcher-governed cluster identity string.
 //
-// The string is treated as opaque by presets and scripts.
+// The string is treated as opaque by presets and scripts. The machineId
+// pair is left out when machineID is empty.
 func ComputeClusterIdentity(
-	deploymentId string,
+	machineID, deploymentId string,
 	infraPreset PresetRef,
 	installPreset PresetRef,
 ) string {
-	deploymentId = strings.TrimSpace(deploymentId)
-	if deploymentId == "" {
-		deploymentId = "unknown"
-	}
-
-	return strings.Join([]string{
-		clusterIdentityPrefix,
+	return formatClusterIdentity(
+		machineID,
 		deploymentId,
 		presetIdentityToken(infraPreset),
 		presetIdentityToken(installPreset),
-	}, ";")
+	)
+}
+
+func formatClusterIdentity(machineID, deploymentId, infra, install string) string {
+	pairs := []string{
+		productKey + clusterIdentityPrefix,
+		"deploymentId=" + identityValue(deploymentId),
+		"infra=" + identityValue(infra),
+		"install=" + identityValue(install),
+	}
+	if machineID = strings.TrimSpace(machineID); machineID != "" {
+		pairs = append([]string{machineIDKey + identityValue(machineID)}, pairs...)
+	}
+
+	return strings.Join(pairs, ";")
+}
+
+// upgradeClusterIdentity returns identity in the key=value format with the
+// machine ID first, or identity itself when it already has a
+// machine ID or has an unknown format.
+func upgradeClusterIdentity(identity string, machineID func() string) string {
+	if strings.HasPrefix(identity, machineIDKey) {
+		return identity
+	}
+	if parts := strings.Split(identity, ";"); len(parts) == legacyClusterIdentityParts &&
+		parts[0] == clusterIdentityPrefix {
+		return formatClusterIdentity(machineID(), parts[1], parts[2], parts[3])
+	}
+	if strings.HasPrefix(identity, productKey) {
+		if id := machineID(); id != "" {
+			return machineIDKey + identityValue(id) + ";" + identity
+		}
+	}
+
+	return identity
 }

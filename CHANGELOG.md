@@ -6,6 +6,12 @@ Notable user-facing changes to Exasol Personal are documented here.
 
 ### Added
 
+- Version checks carry a machine ID, a random hashed value that the launcher stores in a
+  `machine-id` file in its directory and shares between all deployments of the OS user. The
+  deployment identity sent with version checks consists of `key=value` pairs with the machine ID
+  first. Existing deployments get it at the launcher's next automatic version check; the
+  database of an existing cloud deployment keeps its previous identity. Deployments initialized with
+  `--no-launcher-version-check` do not create or send it.
 - Sidecar definitions in `sidecars.yaml` accept Kubernetes secret volumes. A `volumes` entry beside
   `container` with a `secret` from `exasol-database`, mounted read-only through `volumeMounts`,
   gives the application database connection values as files, which `podman inspect` and

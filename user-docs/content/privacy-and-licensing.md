@@ -6,6 +6,11 @@ The Exasol Launcher periodically checks for newer launcher and database versions
 request includes limited information such as the installed version, operating system, and
 architecture. See the [Exasol Privacy Policy](https://www.exasol.com/privacy-policy/) for details.
 
+The request also includes a deployment identity with a machine ID, a random identifier that the
+launcher creates once and shares between all your deployments, so that Exasol can count
+installations rather than deployments. It is not derived from your hardware, and the launcher
+creates it only when the launcher version check is enabled.
+
 Both checks are optional. Disable them during installation when required:
 
 ```bash

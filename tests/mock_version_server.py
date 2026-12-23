@@ -17,6 +17,7 @@ CONTENT_TYPE_JSON = "application/json"
 stored_response: bytes | None = None
 data_lock = threading.RLock()
 version_check_count = 0
+last_identity = ""
 
 logging.basicConfig(
     level=logging.INFO,
@@ -37,6 +38,8 @@ class VersionServerHandler(BaseHTTPRequestHandler):
         """Handle GET requests to /version-check endpoint."""
         if self.path.startswith("/version-check-count"):
             self._handle_version_check_count()
+        elif self.path.startswith("/version-check-identity"):
+            self._handle_version_check_identity()
         elif self.path.startswith("/version-check"):
             self._handle_version_check()
         else:
@@ -64,9 +67,19 @@ class VersionServerHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(f'{{"count": {count}}}'.encode())
 
+    def _handle_version_check_identity(self) -> None:
+        """Return the identity of the last version check request."""
+        with data_lock:
+            identity = last_identity
+
+        self.send_response(200)
+        self.send_header("Content-Type", CONTENT_TYPE_JSON)
+        self.end_headers()
+        self.wfile.write(json.dumps({"identity": identity}).encode())
+
     def _handle_version_check(self) -> None:
         """Handle version check GET requests."""
-        global version_check_count  # noqa: PLW0603
+        global version_check_count, last_identity  # noqa: PLW0603
 
         # Parse query parameters
         from urllib.parse import parse_qs, urlparse  # noqa: PLC0415
@@ -92,6 +105,7 @@ class VersionServerHandler(BaseHTTPRequestHandler):
 
         with data_lock:
             version_check_count += 1
+            last_identity = identity
             response = stored_response
             has_data = response is not None
             response_bytes = len(response) if response else 0

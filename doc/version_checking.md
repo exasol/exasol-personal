@@ -110,11 +110,13 @@ If the DB version check is enabled (that is, `no_db_version_check` is false), `C
 
 ### Cluster identity
 
-For Exasol Personal deployments, installation sets a predictable `CCC_PLAY_CLUSTER_IDENTITY` so version-check API requests can be attributed to a stable (but non-personal) deployment identity.
+For Exasol Personal deployments, installation sets a predictable `CCC_PLAY_CLUSTER_IDENTITY` so version-check API requests can be attributed to a stable (but non-personal) deployment identity and to the launcher installation that created it.
 
 The identity format is:
 
-`exasol-personal;<deployment-id>;<infra-preset-name>;<install-preset-name>`
+`machineId=<machine-id>;product=exasol-personal;deploymentId=<deployment-id>;infra=<infra-preset-name>;install=<install-preset-name>`
+
+The machine ID is a random value that the launcher stores once and shares between all deployments of the OS user; the `machineId` pair is left out when the launcher cannot read or create it. Deployments created before this format used `exasol-personal;<deployment-id>;<infra-preset-name>;<install-preset-name>`. The launcher's automatic version check rewrites their saved identity, but the database of an existing cloud deployment keeps the old identity, because it only receives the identity at installation.
 
 ## Host-side version check fallback (temporary)
 

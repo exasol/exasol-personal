@@ -137,6 +137,7 @@ func PerformSilentVersionCheck(
 		slog.Debug("launcher version update check disabled")
 		return result, nil
 	}
+	upgradeSavedClusterIdentity(ctx, exasolState, deployment)
 
 	available, latest, checkErr := CheckLatestVersionUpdate(ctx, currentVersion, deployment)
 	// Treat all attempts as a check for throttling purposes.
@@ -153,4 +154,22 @@ func PerformSilentVersionCheck(
 	result.LatestVersion = latest
 
 	return result, nil
+}
+
+func upgradeSavedClusterIdentity(
+	ctx context.Context,
+	exasolState *config.ExasolPersonalState,
+	deployment config.DeploymentDir,
+) {
+	upgraded := upgradeClusterIdentity(
+		exasolState.ClusterIdentity,
+		func() string { return launcherMachineID(ctx) },
+	)
+	if upgraded == exasolState.ClusterIdentity {
+		return
+	}
+	exasolState.ClusterIdentity = upgraded
+	if err := config.WriteExasolPersonalState(exasolState, deployment); err != nil {
+		slog.Debug("failed to save upgraded cluster identity", "error", err)
+	}
 }

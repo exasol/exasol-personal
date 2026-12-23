@@ -174,7 +174,12 @@ func initializeDeployment(
 	if err != nil {
 		return fmt.Errorf("failed to generate deployment id: %w", err)
 	}
+	machineID := ""
+	if options.VersionCheckEnabled {
+		machineID = launcherMachineID(launcherContext)
+	}
 	clusterIdentity := ComputeClusterIdentity(
+		machineID,
 		deploymentId,
 		options.InfrastructurePreset,
 		options.InstallationPreset,

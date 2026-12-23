@@ -25,6 +25,7 @@ const (
 	historyFileName          = "exasol_history"
 	resourceConfigFileName   = "resources.yaml"
 	resourceCacheDirName     = "resources"
+	machineIDFileName        = "machine-id"
 )
 
 func DeploymentsRootPath() (string, error) {
@@ -77,6 +78,15 @@ func LocksRootPath() (string, error) {
 // runtime directory such as /run/user/<uid>.
 func RuntimeLocksRootPath(runtimeDir string) string {
 	return filepath.Join(launcherNamespaceRoot(runtimeDir), locksDirName)
+}
+
+func MachineIDFilePath() (string, error) {
+	root, err := LauncherDirPath()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(root, machineIDFileName), nil
 }
 
 func ResourceConfigFilePath() (string, error) {
