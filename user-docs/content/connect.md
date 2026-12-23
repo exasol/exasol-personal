@@ -124,16 +124,67 @@ you are connecting to your deployment before accepting the certificate warning.
 
 Exasol Admin is not available for local deployments.
 
-## Access BucketFS on cloud deployments
+## Manage BucketFS files
+
+[BucketFS](glossary.md#bucketfs) holds files that UDFs and adapter scripts read, such as JARs,
+models, and libraries. Use `exasol files` or `exasol fs` on local and cloud deployments:
+
+```bash
+exasol files upload ./example.jar vs/
+exasol files ls
+exasol files download vs/example.jar ./copy.jar
+exasol files rm vs/example.jar
+```
+
+`upload` prints the path SQL and UDFs use, for example
+`/buckets/bfsdefault/default/vs/example.jar`. Paths are relative to the bucket selected with
+`--bucket`, which defaults to `bfsdefault/default`, and commands also accept the `/buckets/...` form.
+An uploaded `.tar.gz`, `.tgz`, `.tar`, or `.zip` archive is extracted for UDFs into a directory
+named after the archive without its extension, so members of `vs/lib.tar.gz` appear below
+`/buckets/bfsdefault/default/vs/lib/`. Newly uploaded files can take a few seconds to become visible
+to UDFs, and a new bucket on a running local deployment can take up to a minute. See the
+[CLI reference](cli-reference.md#exasol-files) for all options.
+
+Local deployments keep buckets below `local/runtime/exa/bucketfs/<service>/<bucket>` in the
+deployment directory, so `exasol files` also works while the database is stopped and any bucket
+name can be used. Cloud deployments must be running and are accessed through the BucketFS HTTPS
+service, using the credentials stored in `secrets.json` and the certificate recorded at
+installation.
+
+### Archive files on local and cloud deployments
+
+Suppose you upload `lib.zip`, which contains `member.txt`, and then separately upload
+`note.txt` to `lib/note.txt`.
+
+| Bucket path | Local `files ls` and `files download` | Cloud `files ls` and `files download` |
+| --- | --- | --- |
+| `lib.zip` · the uploaded archive | Available | Available |
+| `lib/member.txt` · created by extraction | Available | Unavailable |
+| `lib/note.txt` · uploaded separately | Available | Available |
+
+A UDF can read both `lib/member.txt` and `lib/note.txt` on either deployment type.
+
+On either deployment type, `exasol files rm lib.zip` removes the archive and its extracted files
+and keeps the separately uploaded `lib/note.txt`. If a local archive was extracted without
+launcher tracking, removing it leaves its directory in place.
+
+Replacing a local archive replaces its entire extracted directory after confirmation, including
+any files uploaded there separately. Use `--auto-approve` in scripts to allow that change, for
+example `exasol files upload ./lib.zip --auto-approve`. Choose a different archive path to keep both
+directories.
+
+### Use BucketFS on cloud deployments from other clients
 
 New deployments initialized with the current built-in cloud presets store credentials for service
 `bfsdefault`, bucket `default`, in `secrets.json`. The optional `bucketfs` object is keyed by service
 name; each service's `buckets` object is keyed by bucket name. Each bucket contains `read` and `write`
 objects with `username` and `password` fields. Use username `r` for downloads and `w` for uploads
-and deletions. Downloads accept either password; uploads and deletions require the write password.
+and deletions. Uploads and deletions require the write password.
 
-Use `exasol info` to find the deployment directory and the node address. From a source permitted by
-`allowed_cidr`, upload a file to `https://<node-address>:2581/default/<path>`:
+The default bucket is public-read: from any address permitted by `allowed_cidr`, its files can be
+listed and downloaded without credentials. Do not store confidential files in it.
+
+Other clients reach the bucket at `https://<node-address>:2581/default/<path>`:
 
 ```bash
 DEPLOY_DIR=$(exasol info --json | jq -r '.deploymentDir')
@@ -151,11 +202,9 @@ deployment. Pass the same deployment selector to `info` when using a named deplo
 The launcher establishes these credentials during installation and retains them across stop/start.
 Older deployment directories retain their extracted presets; a launcher upgrade does not add these
 credentials. Changes made outside the launcher, including additional buckets and password changes,
-are not synchronized back to `secrets.json`.
+are not synchronized back to `secrets.json`, and `exasol files` uses only the stored credentials.
 
 For additional buckets and access policy, see the
 [BucketFS overview](https://docs.exasol.com/db/latest/administration/on-premise/bucketfs/bucketfs_overview.htm).
 For SQL connections and grants, see
 [Database access to BucketFS](https://docs.exasol.com/db/latest/administration/on-premise/bucketfs/database_access.htm).
-Local deployments use [filesystem-backed storage](virtual-schemas.md#where-local-deployments-keep-database-files)
-without BucketFS HTTP credentials.

@@ -15,7 +15,7 @@ These options are accepted by `exasol` and by every subcommand, so they are list
 instead of being repeated below.
 
 ```text
-      --auto-approve[=true|false]   Approve confirmation prompts, which a run with no terminal also does automatically except for local runtime host preparation. Input validation and other safety checks still apply
+      --auto-approve[=true|false]   Approve confirmation prompts, which a run with no terminal also does automatically except for local runtime host preparation and changes to local BucketFS archive directories. Input validation and other safety checks still apply
       --log-level string            Set log level: debug, info, warn, error
       --no-lock[=true|false]        Run without launcher locks, so other launcher commands can change the deployment at the same time and corrupt its state. Setting EXASOL_LAUNCHER_NO_LOCK to 1 or true has the same effect
 ```
@@ -69,6 +69,7 @@ Additional Commands:
 	connect     Open an SQL connection to a running database
 	deployments Manage launcher-managed deployment directories
 	diag        Diagnostic tools for an active deployment
+	files       Manage files in BucketFS [aliases: fs]
 	import      Import a local Parquet file into a table
 	info        Prints information about your Exasol deployment.
 	mcp         Connect AI agents to the database through the Exasol MCP server
@@ -890,6 +891,117 @@ Usage:
 Flags:
   -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
       --deployment-dir file-path   Override the deployment directory selected automatically
+```
+
+### `exasol files` { data-toc-label="files" }
+
+```text
+Manage files in BucketFS
+
+List, upload, download, and delete files in a BucketFS bucket of the deployment.
+Paths are relative to the bucket selected with --bucket, which defaults to
+bfsdefault/default. A path in the form SQL and UDFs use,
+/buckets/<service>/<bucket>/<path>, selects its own bucket.
+
+Local deployments store buckets in the deployment directory, so these commands
+also work while the database is stopped, and any bucket name can be used. Cloud
+deployments are accessed through the BucketFS HTTPS service with the
+credentials stored in secrets.json, which cover bfsdefault/default.
+
+Usage:
+	exasol files [command] [flags]
+
+Aliases:
+	files, fs
+
+Additional Commands:
+	download                      Download a file from a bucket
+	ls                            List files in a bucket
+	rm                            Delete a file from a bucket
+	upload                        Upload a file to a bucket
+```
+
+#### `exasol files download` { data-toc-label="files download" }
+
+```text
+Download the file at <path> in a bucket to <local-file>, replacing an existing
+file once the download completes. Without <local-file>, or when it is a
+directory, the file keeps its name.
+
+Usage:
+	exasol files download <path> [<local-file>] [flags]
+
+Flags:
+      --bucket string              Bucket to use, as <service>/<bucket> (default "bfsdefault/default")
+  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path   Override the deployment directory selected automatically
+
+Examples:
+  exasol files download vs/adapter.jar
+  exasol files download /buckets/bfsdefault/default/vs/adapter.jar ./backup.jar
+```
+
+#### `exasol files ls` { data-toc-label="files ls" }
+
+```text
+List the files in a bucket, or the files at or below <path>.
+
+Files the database installs below EXASolution-<version>/ are hidden
+unless --all is given.
+
+Usage:
+	exasol files ls [<path>] [flags]
+
+Flags:
+      --all[=true|false]           Include files the database installs below EXASolution-<version>/
+      --bucket string              Bucket to use, as <service>/<bucket> (default "bfsdefault/default")
+  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path   Override the deployment directory selected automatically
+  -j, --json[=true|false]          Output in JSON format
+
+Examples:
+  exasol files ls
+  exasol files ls vs
+  exasol files ls --json /buckets/bfsdefault/default
+```
+
+#### `exasol files rm` { data-toc-label="files rm" }
+
+```text
+Delete the file at <path> in a bucket.
+
+Usage:
+	exasol files rm <path> [flags]
+
+Flags:
+      --bucket string              Bucket to use, as <service>/<bucket> (default "bfsdefault/default")
+  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path   Override the deployment directory selected automatically
+
+Examples:
+  exasol files rm vs/adapter.jar
+```
+
+#### `exasol files upload` { data-toc-label="files upload" }
+
+```text
+Upload a local file to <path> in a bucket, replacing an existing file.
+
+Without <path>, or with a <path> ending in '/', the file keeps its name.
+The command prints the path under which SQL and UDFs read the file.
+
+Usage:
+	exasol files upload <local-file> [<path>] [flags]
+
+Flags:
+      --bucket string              Bucket to use, as <service>/<bucket> (default "bfsdefault/default")
+  -d, --deployment string          Select <home>/.exasol/launcher/deployments/<name> as the deployment directory
+      --deployment-dir file-path   Override the deployment directory selected automatically
+
+Examples:
+  exasol files upload ./adapter.jar
+  exasol files upload ./adapter.jar vs/
+  exasol files upload ./driver.jar jdbc/driver.jar --bucket bfsdefault/libs
 ```
 
 ### `exasol import` { data-toc-label="import" }
