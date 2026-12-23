@@ -12,10 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const volumeDocument = `version: 1
-sidecars:
-  example:
-    container:
+const volumeDocument = `    container:
       image: example:1
       env:
         - name: PASSWORD_FILE
@@ -36,10 +33,9 @@ sidecars:
 func TestSavedDocumentCarriesSecretVolumes(t *testing.T) {
 	t.Parallel()
 	// When
-	document, err := sidecar.Parse([]byte(volumeDocument))
+	definition, err := sidecar.ParseDefinition("example", []byte(volumeDocument))
 	// Then
 	require.NoError(t, err)
-	definition := document.Sidecars["example"]
 	require.Equal(t, []sidecar.VolumeMount{
 		{Name: "database", MountPath: "/run/exasol-database", ReadOnly: true},
 	}, definition.Container.VolumeMounts)
@@ -55,63 +51,63 @@ func TestSecretVolumeNamesTheOffendingField(t *testing.T) {
 		{
 			"unknown volume", "        - name: database\n          mountPath",
 			"        - name: other\n          mountPath",
-			"sidecars.example.container.volumeMounts[0].name: names no volume",
+			"container.volumeMounts[0].name: names no volume",
 		},
 		{
 			"relative mount", "mountPath: /run/exasol-database", "mountPath: run/database",
-			"sidecars.example.container.volumeMounts[0].mountPath: expected a unique absolute path",
+			"container.volumeMounts[0].mountPath: expected a unique absolute path",
 		},
 		{
 			"root mount", "mountPath: /run/exasol-database", "mountPath: /",
-			"sidecars.example.container.volumeMounts[0].mountPath",
+			"container.volumeMounts[0].mountPath",
 		},
 		{
 			"colon in mount", "mountPath: /run/exasol-database", "mountPath: '/run/db:x'",
-			"sidecars.example.container.volumeMounts[0].mountPath",
+			"container.volumeMounts[0].mountPath",
 		},
 		{
 			"comma in mount", "mountPath: /run/exasol-database", "mountPath: '/run/db,x'",
-			"sidecars.example.container.volumeMounts[0].mountPath",
+			"container.volumeMounts[0].mountPath",
 		},
 		{
 			"missing source", "        secret:\n          secretName: exasol-database\n",
 			"        secret:\n          secretName: ''\n",
-			"sidecars.example.volumes[0].secret.secretName: a secret source is required",
+			"volumes[0].secret.secretName: a secret source is required",
 		},
 		{
 			"escaping path", "              path: password", "              path: ../password",
-			"sidecars.example.volumes[0].secret.items[0].path",
+			"volumes[0].secret.items[0].path",
 		},
 		{
 			"absolute path", "              path: password", "              path: /password",
-			"sidecars.example.volumes[0].secret.items[0].path",
+			"volumes[0].secret.items[0].path",
 		},
 		{
 			"current directory", "              path: password", "              path: .",
-			"sidecars.example.volumes[0].secret.items[0].path",
+			"volumes[0].secret.items[0].path",
 		},
 		{
 			"backslash path", "              path: password", `              path: '..\password'`,
-			"sidecars.example.volumes[0].secret.items[0].path",
+			"volumes[0].secret.items[0].path",
 		},
 		{
 			"clashing paths", "              path: password\n",
 			"              path: a\n            - key: host\n              path: a/b\n",
-			"sidecars.example.volumes[0].secret.items[1].path: is, or lies in a directory",
+			"volumes[0].secret.items[1].path: is, or lies in a directory",
 		},
 		{
 			"repeated path", "              path: password\n",
 			"              path: a\n            - key: host\n              path: a\n",
-			"sidecars.example.volumes[0].secret.items[1].path",
+			"volumes[0].secret.items[1].path",
 		},
 		{
 			"missing key", "            - key: password", "            - key: ''",
-			"sidecars.example.volumes[0].secret.items[0].key: is required",
+			"volumes[0].secret.items[0].key: is required",
 		},
 		{
 			"invalid volume name", "      - name: database\n        secret",
 			"      - name: Data_Base\n        secret",
-			"sidecars.example.volumes[0].name: expected a unique DNS label",
+			"volumes[0].name: expected a unique DNS label",
 		},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
@@ -120,7 +116,7 @@ func TestSecretVolumeNamesTheOffendingField(t *testing.T) {
 			require.Contains(t, volumeDocument, fixture.old)
 			data := strings.Replace(volumeDocument, fixture.old, fixture.replacement, 1)
 			// When
-			_, err := sidecar.Parse([]byte(data))
+			_, err := sidecar.ParseDefinition("example", []byte(data))
 			// Then
 			require.ErrorContains(t, err, fixture.message)
 		})
@@ -130,10 +126,10 @@ func TestSecretVolumeNamesTheOffendingField(t *testing.T) {
 func TestResolveFilesPlacesItemsBelowTheirMount(t *testing.T) {
 	t.Parallel()
 	// Given
-	document, err := sidecar.Parse([]byte(volumeDocument))
+	definition, err := sidecar.ParseDefinition("example", []byte(volumeDocument))
 	require.NoError(t, err)
 	// When
-	files, err := sidecar.ResolveFiles(document.Sidecars["example"], sidecar.Secrets{
+	files, err := sidecar.ResolveFiles(definition, sidecar.Secrets{
 		sidecar.DatabaseSecret: {"password": {Value: "secret", Sensitive: true}},
 	})
 	// Then
@@ -163,9 +159,8 @@ func TestResolveFilesRequiresTheSecretSource(t *testing.T) {
 		t.Run(fmt.Sprint("optional=", optional), func(t *testing.T) {
 			t.Parallel()
 			// Given
-			document, err := sidecar.Parse([]byte(volumeDocument))
+			definition, err := sidecar.ParseDefinition("example", []byte(volumeDocument))
 			require.NoError(t, err)
-			definition := document.Sidecars["example"]
 			definition.Volumes[0].Secret.Items = nil
 			definition.Volumes[0].Secret.SecretName = "unknown"
 			definition.Volumes[0].Secret.Optional = optional

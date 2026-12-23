@@ -6,7 +6,7 @@ Notable user-facing changes to Exasol Personal are documented here.
 
 ### Added
 
-- Sidecar definitions in `sidecars.yaml` accept Kubernetes secret volumes. A `volumes` entry beside
+- Saved sidecar definitions accept Kubernetes secret volumes. A `volumes` entry beside
   `container` with a `secret` from `exasol-database`, mounted read-only through `volumeMounts`,
   gives the application database connection values as files, which `podman inspect` and
   `docker inspect` do not show. Applications that can read the password from a file should receive
@@ -116,6 +116,10 @@ Notable user-facing changes to Exasol Personal are documented here.
 - Resources are now cached by content, so one copy serves every resource with the same location and content. `exasol cache list` and `exasol diag cache` therefore report the resources sharing an entry instead of a single resource and platform, and show each entry path relative to the cache root, which they print once as `Cache root:`. In `exasol cache list --json`, the `resourceId`, `platform`, `artifactPath`, and `resolvedPath` fields are replaced by `resourceIds`, `identity`, and `path`, and `sha256` is `null` for a resource declared without one.
 - An earlier version cannot read the new resource cache. To go back to one, run `exasol cache clean --all` with that version first.
 - Renamed `exasol cache clean --partial-downloads` to `exasol cache clean --incomplete`, and it now removes entries left behind by an interrupted operation. The previous flag targeted a location nothing wrote to, so it never reclaimed anything.
+- Each sidecar is saved in its own file, `sidecars/<name>.yaml`, instead of in `sidecars.yaml`,
+  and an invalid file affects only its own sidecar. The first command that changes a deployment
+  or reports sidecar status moves an existing `sidecars.yaml` to per-sidecar files.
+  Earlier launcher versions do not find migrated sidecars.
 
 ## 2.5.0 - 2026-11-18
 

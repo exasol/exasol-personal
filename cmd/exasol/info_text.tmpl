@@ -27,6 +27,6 @@ Database node endpoints (saved eligibility; reachability not checked):
 {{- with .Sidecars }}
 Sidecars:
 {{- range . }}
-  {{ .Name }}: {{ if .Enabled }}enabled{{ range .Endpoints }}{{ if .URL }} {{ .URL }}{{ end }}{{ end }}{{ else }}disabled{{ end }}
+  {{ .Name }}: {{ if .Error }}invalid: {{ .Error }}{{ else if .Enabled }}enabled{{ range .Endpoints }}{{ if .URL }} {{ .URL }}{{ end }}{{ end }}{{ else }}disabled{{ end }}
 {{- end }}
 {{- end }}

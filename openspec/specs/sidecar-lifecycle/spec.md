@@ -45,7 +45,16 @@ Deployment start SHALL reconcile enabled sidecars, including when the
 database is already running. Reconciliation SHALL reuse an unchanged running
 container, recreate a changed definition, recreate a container whose resolved
 connection values have changed, start missing enabled containers, and remove
-owned containers whose definitions were removed or disabled.
+owned containers whose definitions were removed or disabled. A sidecar whose
+saved file is invalid SHALL keep its container and published host ports as they
+are and SHALL be reported as failed with the file's error.
+
+#### Scenario: Start keeps the container of an invalid file
+
+- **WHEN** the saved file of a running sidecar becomes invalid and the user
+  runs start
+- **THEN** the same sidecar container keeps running and start reports the
+  sidecar as failed with the file's error
 
 #### Scenario: Start applies an edited definition
 
@@ -72,13 +81,13 @@ owned containers whose definitions were removed or disabled.
 
 #### Scenario: Start removes a definition deleted by the user
 
-- **WHEN** a user removes a container entry from `sidecars.yaml` and runs start
+- **WHEN** a user deletes a sidecar's saved file and runs start
 - **THEN** that sidecar's owned container and published mappings are removed
 
 #### Scenario: Start removes a sidecar disabled by the user
 
-- **WHEN** a user sets `enabled: false` on a running sidecar's entry in
-  `sidecars.yaml` and runs start
+- **WHEN** a user sets `enabled: false` in a running sidecar's saved file and
+  runs start
 - **THEN** that sidecar's owned container and published mappings are removed
   and its saved definition remains
 
@@ -109,17 +118,17 @@ restart.
 
 ### Requirement: Disable keeps saved definitions and removal deletes them
 
-Disabling a sidecar SHALL save `enabled: false` on its entry and remove its
-container, published mappings, and sidecar-owned state, keeping the rest of its
-saved definition. Enabling it again SHALL use that saved definition.
+Disabling a sidecar SHALL save `enabled: false` in its saved file and remove
+its container, published mappings, and sidecar-owned state, keeping the rest of
+its saved definition. Enabling it again SHALL use that saved definition.
 `exasol sidecar disable <name> --remove` SHALL remove the same resources and
-delete the entry from `sidecars.yaml`, so a later enable of a catalog name
-saves its catalog template again. Repeating either form SHALL succeed and
-report that there is nothing to remove. A name the deployment has not saved
-SHALL report that there is nothing to remove.
+delete its saved file, valid or not, so a later enable of a catalog name saves
+its catalog template again. Repeating either form SHALL succeed and report that
+there is nothing to remove. A name the deployment has not saved SHALL report
+that there is nothing to remove.
 The database SHALL remain queryable with its existing data after disabling a
 sidecar on a running deployment.
-User-added and renamed saved entries SHALL support disable by their saved name.
+User-added and renamed saved files SHALL support disable by their saved name.
 Names already absent from desired state SHALL support cleanup retries.
 Disabling while the deployment is not running SHALL record the change without
 changing deployment infrastructure, leaving the next start to withdraw the
@@ -129,16 +138,22 @@ endpoint.
 
 - **WHEN** the user edits a running sidecar's host port, disables it, and
   enables it again
-- **THEN** after disable its container and mapping are removed and
-  `sidecars.yaml` keeps the edited definition with `enabled: false`
+- **THEN** after disable its container and mapping are removed and its saved
+  file keeps the edited definition with `enabled: false`
 - **AND** after enable the sidecar serves on the edited host port
 
 #### Scenario: Removal returns a catalog sidecar to its template
 
 - **WHEN** the user edits a catalog sidecar's saved definition, runs
   `exasol sidecar disable <name> --remove`, and enables it again
-- **THEN** after removal `sidecars.yaml` has no entry for that name
-- **AND** after enable the entry matches the catalog template
+- **THEN** after removal `sidecars/<name>.yaml` does not exist
+- **AND** after enable the saved file matches the catalog template
+
+#### Scenario: Removing a sidecar deletes its invalid file
+
+- **WHEN** the user disables a sidecar with `--remove` and its saved file is
+  invalid
+- **THEN** the command succeeds and the file is gone
 
 #### Scenario: Repeated removal reports nothing to remove
 
@@ -162,9 +177,9 @@ endpoint.
 
 #### Scenario: Disable honors user-edited names
 
-- **WHEN** a user disables a name added directly to `sidecars.yaml` and retries
-  after a cleanup failure
-- **THEN** its entry is saved as disabled and the retry removes its remaining
+- **WHEN** a user disables a sidecar whose saved file they added directly and
+  retries after a cleanup failure
+- **THEN** its file is saved as disabled and the retry removes its remaining
   owned resources while the database remains running
 
 ### Requirement: Connection values reach containers as environment entries
@@ -321,6 +336,7 @@ health.
   probe succeeds
 - **THEN** enable returns at once with health starting and a call to action to
   run `exasol sidecar status <name>`
+
 ### Requirement: Host port changes apply immediately
 
 When `exasol sidecar enable <name> --ports`, `exasol sidecar config set`, or
@@ -364,6 +380,6 @@ sidecar, port name, and host port. Text output SHALL include
 
 - **WHEN** a user sets a running sidecar's host port to a port that another
   process holds
-- **THEN** the command fails and `sidecars.yaml` keeps that host port
+- **THEN** the command fails and its saved file keeps that host port
 - **AND** the error names the sidecar, port name, and host port, and shows both
   recovery commands

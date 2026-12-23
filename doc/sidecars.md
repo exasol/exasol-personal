@@ -11,11 +11,12 @@ self-contained entry under `sidecars.<name>` with `description`,
 `architectures`, and `container`. Use a DNS label for the key; `database` is
 reserved. Omit `container.name` to inherit the key, or set it to the same name.
 
-A deployment's `sidecars.yaml` uses the same `sidecars.<name>` shape, holding a
-`container` and optional `endpoints` under each key and applying the same
-naming rule, so enablement stores a catalog entry's definition under the name
-it was resolved by. Validation names a field through its key, for example
-`sidecars.mcp.container.image`.
+A deployment saves each definition in `sidecars/<name>.yaml`, holding the
+entry's `container` and optional `endpoints` at the top level without
+`container.name`, so enablement stores a catalog entry's definition under the
+name it was resolved by. Catalog validation names a field through its key, for
+example `sidecars.mcp.container.image`. Saved-file validation names it through
+the file, for example `sidecars/mcp.yaml: container.image`.
 
 Declare the image's supported Linux target architectures (`amd64`, `arm64`),
 including when the launcher runs on a different operating system. Prefer a

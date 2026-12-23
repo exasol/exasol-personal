@@ -219,8 +219,7 @@ func TestSidecarEditedProbeNeedsNoRecreation(t *testing.T) {
 	definition.Container.ReadinessProbe = &sidecar.Probe{
 		Exec: &sidecar.ExecAction{Command: []string{"check"}},
 	}
-	document.Sidecars["example"] = definition
-	require.NoError(t, config.WriteSidecars(operations.deployment, document))
+	require.NoError(t, config.WriteSidecar(operations.deployment, "example", definition))
 	// When
 	result, err := operations.status(t.Context(), "example")
 	// Then

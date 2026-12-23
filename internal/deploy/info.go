@@ -6,8 +6,6 @@ package deploy
 import (
 	"context"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/exasol/exasol-personal/internal/config"
@@ -49,6 +47,7 @@ type SidecarSummary struct {
 	Name      string            `json:"name"`
 	Enabled   bool              `json:"enabled"`
 	Endpoints []SidecarEndpoint `json:"endpoints"`
+	Error     string            `json:"error,omitempty"`
 }
 
 type DeploymentPresetSummary struct {
@@ -276,7 +275,12 @@ func savedSidecarSummaries(deployment config.DeploymentDir) []SidecarSummary {
 		return nil
 	}
 	summaries := []SidecarSummary{}
-	for _, name := range slices.Sorted(maps.Keys(document.Sidecars)) {
+	for _, name := range document.AllNames() {
+		if invalid := document.Invalid[name]; invalid != nil {
+			summaries = append(summaries, SidecarSummary{Name: name, Error: invalid.Error()})
+
+			continue
+		}
 		definition := document.Sidecars[name]
 		summaries = append(summaries, SidecarSummary{
 			Name:      name,

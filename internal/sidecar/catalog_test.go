@@ -94,17 +94,17 @@ func TestCatalogRejectsInvalidMetadata(t *testing.T) {
 	}
 }
 
-// containerDocument saves one sidecar under the key "example", so a fixture
-// supplies only the container body it needs.
+// containerDocument is a saved file, so a fixture supplies only the container
+// body it needs.
 func containerDocument(container string) []byte {
-	return []byte("version: 1\nsidecars:\n  example:\n    container:\n      " + container + "\n")
+	return []byte("    container:\n      " + container + "\n")
 }
 
 func TestSidecarInvalidValuesNameOffendingField(t *testing.T) {
 	t.Parallel()
 	for _, fixture := range []struct{ name, container, location string }{
-		{"null", "image: null", "sidecars.example.container.image"},
-		{"image", "image: '-invalid'", "sidecars.example.container.image"},
+		{"null", "image: null", "container.image"},
+		{"image", "image: '-invalid'", "container.image"},
 		{"pull", "image: caddy\n      imagePullPolicy: Sometimes", "imagePullPolicy"},
 		{"restart", "image: caddy\n      restartPolicy: Sometimes", "restartPolicy"},
 		{"env_duplicate", "image: caddy\n      env: [{name: X}, {name: X}]", "env[1].name"},
@@ -129,7 +129,7 @@ func TestSidecarInvalidValuesNameOffendingField(t *testing.T) {
 			// Given
 			data := containerDocument(fixture.container)
 			// When
-			_, err := sidecar.Parse(data)
+			_, err := sidecar.ParseDefinition("example", data)
 			// Then
 			if err == nil || !strings.Contains(err.Error(), fixture.location) {
 				t.Fatalf("unexpected error: %v", err)
@@ -138,42 +138,61 @@ func TestSidecarInvalidValuesNameOffendingField(t *testing.T) {
 	}
 }
 
-func TestSavedEntryKeyNamesItsContainer(t *testing.T) {
+func TestSavedFileNameNamesItsContainer(t *testing.T) {
 	t.Parallel()
 	// Given
 	data := containerDocument("image: caddy:2")
 	// When
-	document, err := sidecar.Parse(data)
+	definition, err := sidecar.ParseDefinition("example", data)
 	// Then
 	require.NoError(t, err)
-	require.Equal(t, "example", document.Sidecars["example"].Container.Name)
+	require.Equal(t, "example", definition.Container.Name)
 }
 
-func TestSavedContainerNameContradictingItsKeyFailsValidation(t *testing.T) {
+func TestSavedContainerNameContradictingItsFileNameFailsValidation(t *testing.T) {
 	t.Parallel()
 	// Given
 	data := containerDocument("name: another\n      image: caddy:2")
 	// When
-	_, err := sidecar.Parse(data)
+	_, err := sidecar.ParseDefinition("example", data)
 	// Then
-	require.ErrorContains(t, err, "sidecars.example.container.name")
+	require.ErrorContains(t, err, "container.name")
+}
+
+func TestSavedFileNameMustBeASidecarName(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"Database", "database", "-example", strings.Repeat("a", 64)} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// Given
+			data := containerDocument("image: caddy:2")
+			// When
+			_, err := sidecar.ParseDefinition(name, data)
+			// Then
+			require.ErrorContains(t, err, "is not a valid sidecar name")
+		})
+	}
 }
 
 func TestSidecarUnsupportedConfigurationIsRejected(t *testing.T) {
 	t.Parallel()
-	for _, fixture := range []struct{ name, container string }{
-		{"unknown field", "image: caddy\n      resources: {}"},
-		{"unknown nested field", "image: caddy\n      env: [{name: X, valueFrom: {fieldRef: {}}}]"},
-		{"duplicate field", "image: caddy\n      image: caddy"},
+	for _, fixture := range []struct{ name, container, message string }{
+		{"unknown field", "image: caddy\n      resources: {}", "line 3: field resources"},
+		{
+			"unknown nested field",
+			"image: caddy\n      env: [{name: X, valueFrom: {fieldRef: {}}}]",
+			"line 3: field fieldRef",
+		},
+		{"duplicate field", "image: caddy\n      image: caddy", `"image" already defined`},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			t.Parallel()
 			// Given
 			data := containerDocument(fixture.container)
 			// When
-			_, err := sidecar.Parse(data)
+			_, err := sidecar.ParseDefinition("example", data)
 			// Then
-			require.Error(t, err)
+			require.ErrorContains(t, err, fixture.message)
 		})
 	}
 }
@@ -181,14 +200,14 @@ func TestSidecarUnsupportedConfigurationIsRejected(t *testing.T) {
 func TestDocumentBoundaries(t *testing.T) {
 	t.Parallel()
 	for _, data := range []string{
-		"", "[", "version: 1", "version: 1\nsidecars: null",
+		"", "[", "container: null", "version: 1\nsidecars: {}",
 	} {
 		t.Run(data, func(t *testing.T) {
 			t.Parallel()
 			// Given
 			input := []byte(data)
 			// When
-			_, err := sidecar.Parse(input)
+			_, err := sidecar.ParseDefinition("example", input)
 			// Then
 			require.Error(t, err, "expected an error")
 		})
@@ -390,7 +409,7 @@ sidecars:
 `
 
 func endpointDocument(endpoints string) []byte {
-	return []byte("version: 1\nsidecars:\n  example:\n    container:\n      image: caddy\n" +
+	return []byte("    container:\n      image: caddy\n" +
 		"      ports:\n        - name: api\n          containerPort: 8080\n" +
 		"          hostPort: 18080\n" + endpoints)
 }
@@ -416,13 +435,13 @@ func TestSavedDocumentCarriesEndpointDeclarations(t *testing.T) {
 	// Given
 	data := endpointDocument("    endpoints:\n      - port: api\n        scheme: http\n")
 	// When
-	document, err := sidecar.Parse(data)
+	definition, err := sidecar.ParseDefinition("example", data)
 	// Then
 	require.NoError(t, err)
 	require.Equal(
 		t,
 		[]sidecar.Endpoint{{Port: "api", Scheme: "http"}},
-		document.Sidecars["example"].Endpoints,
+		definition.Endpoints,
 	)
 }
 
@@ -439,13 +458,16 @@ func TestSavedDocumentCarriesEnabledState(t *testing.T) {
 		t.Run(fixture.name, func(t *testing.T) {
 			t.Parallel()
 			// Given
-			data := []byte("version: 1\nsidecars:\n  example:\n" + fixture.field +
+			data := []byte(fixture.field +
 				"    container:\n      image: caddy:2\n")
 			// When
-			document, err := sidecar.Parse(data)
+			definition, err := sidecar.ParseDefinition("example", data)
 			// Then
 			require.NoError(t, err)
-			require.Equal(t, fixture.enabled, document.Sidecars["example"].IsEnabled())
+			require.Equal(t, fixture.enabled, definition.IsEnabled())
+			document := sidecar.Document{
+				Sidecars: map[string]sidecar.Definition{"example": definition},
+			}
 			require.Len(t, document.Desired(), map[bool]int{true: 1, false: 0}[fixture.enabled])
 		})
 	}
@@ -456,10 +478,10 @@ func TestSavedDocumentWithoutEndpointDeclarations(t *testing.T) {
 	// Given
 	data := endpointDocument("")
 	// When
-	document, err := sidecar.Parse(data)
+	definition, err := sidecar.ParseDefinition("example", data)
 	// Then
 	require.NoError(t, err)
-	require.Nil(t, document.Sidecars["example"].Endpoints)
+	require.Nil(t, definition.Endpoints)
 }
 
 func TestEndpointDeclarationNamesTheOffendingField(t *testing.T) {
@@ -469,28 +491,28 @@ func TestEndpointDeclarationNamesTheOffendingField(t *testing.T) {
 	for _, fixture := range []struct{ name, endpoints, message string }{
 		{
 			"unknown port", declared + "other\n        scheme: http\n",
-			"sidecars.example.endpoints[0]" + unknownPort,
+			"endpoints[0]" + unknownPort,
 		},
 		{
 			"unnamed port", declared + "''\n        scheme: http\n",
-			"sidecars.example.endpoints[0]" + unknownPort,
+			"endpoints[0]" + unknownPort,
 		},
 		{
 			"duplicate port", declared + "api\n        scheme: http\n" +
 				"      - port: api\n        scheme: https\n",
-			"sidecars.example.endpoints[1].port: expected a unique container port name",
+			"endpoints[1].port: expected a unique container port name",
 		},
 		{
 			"missing scheme", declared + "api\n",
-			"sidecars.example.endpoints[0].scheme: expected an application protocol such as http",
+			"endpoints[0].scheme: expected an application protocol such as http",
 		},
 		{
 			"malformed scheme", declared + "api\n        scheme: 'ht tp'\n",
-			"sidecars.example.endpoints[0].scheme: expected an application protocol such as http",
+			"endpoints[0].scheme: expected an application protocol such as http",
 		},
 		{
 			"relative path", declared + "api\n        scheme: http\n        path: v1\n",
-			"sidecars.example.endpoints[0].path: expected a path beginning with /",
+			"endpoints[0].path: expected a path beginning with /",
 		},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
@@ -498,7 +520,7 @@ func TestEndpointDeclarationNamesTheOffendingField(t *testing.T) {
 			// Given
 			data := endpointDocument(fixture.endpoints)
 			// When
-			_, err := sidecar.Parse(data)
+			_, err := sidecar.ParseDefinition("example", data)
 			// Then
 			if err == nil || !strings.Contains(err.Error(), fixture.message) {
 				t.Fatalf("unexpected error: %v", err)

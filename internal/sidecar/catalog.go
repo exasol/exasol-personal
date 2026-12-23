@@ -41,7 +41,7 @@ func NewCatalog(entries map[string]Entry) (*Catalog, error) {
 	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		entry := entries[name].Clone()
 		location := "sidecars." + name
-		definition, err := entry.named(name)
+		definition, err := entry.named(name, location+".")
 		if err != nil {
 			return nil, err
 		}
@@ -49,7 +49,7 @@ func NewCatalog(entries map[string]Entry) (*Catalog, error) {
 		if err := entry.validateMetadata(location); err != nil {
 			return nil, err
 		}
-		if err := entry.validate(name); err != nil {
+		if err := entry.validate(location + "."); err != nil {
 			return nil, err
 		}
 		entry.Container = entry.Container.Defaults()

@@ -12,6 +12,8 @@ from subprocess import CalledProcessError
 
 import pytest
 
+from framework.sidecars import saved_sidecar_path
+
 from .helpers import (
     container_engine_args,
     first_infrastructure_preset_id_or_skip,
@@ -205,9 +207,11 @@ def test_running_local_configuration_requires_stop(
 
 
 def _save_sidecar_host_port(deployment_dir: Path, port: int) -> None:
-    (deployment_dir / "sidecars.yaml").write_text(
-        "version: 1\nsidecars:\n  api:\n    container:\n      image: caddy:2\n"
-        f"      ports: [{{name: http, containerPort: 8080, hostPort: {port}}}]\n",
+    path = saved_sidecar_path(deployment_dir, "api")
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(
+        "container:\n  image: caddy:2\n"
+        f"  ports: [{{name: http, containerPort: 8080, hostPort: {port}}}]\n",
         encoding="utf-8",
     )
 

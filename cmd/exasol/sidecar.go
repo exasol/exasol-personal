@@ -406,6 +406,9 @@ func formatSidecarResult(result deploy.SidecarResult) string {
 	if result.NothingToRemove {
 		return fmt.Sprintf("Sidecar %s is already disabled; nothing to remove.", result.Name)
 	}
+	if result.Invalid {
+		return fmt.Sprintf("%s: invalid\nFailure: %s", result.Name, result.Error)
+	}
 	enablement := "disabled"
 	if result.Enabled {
 		enablement = "enabled"
@@ -451,6 +454,9 @@ func formatSidecarList(entries []deploy.SidecarAvailability) string {
 		if entry.Enabled {
 			state = "enabled"
 		}
+		if entry.Error != "" {
+			state = "invalid"
+		}
 		if !entry.Supported {
 			state += ", unsupported architecture"
 		}
@@ -458,6 +464,9 @@ func formatSidecarList(entries []deploy.SidecarAvailability) string {
 			strings.Join(entry.Architectures, ", "), entry.Description, state))
 		if entry.Ports != "" {
 			lines = append(lines, fmt.Sprintf("  %s = %s", sidecarPortsOption, entry.Ports))
+		}
+		if entry.Error != "" {
+			lines = append(lines, "  Failure: "+entry.Error)
 		}
 	}
 

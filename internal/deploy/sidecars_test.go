@@ -322,7 +322,30 @@ func materializeTestSidecar(
 	entry, err := catalog.Resolve("example", goruntime.GOARCH)
 	require.NoError(t, err)
 	document.Sidecars["example"] = entry.Definition
-	require.NoError(t, config.WriteSidecars(deployment, document))
+	require.NoError(t, writeSavedSidecars(deployment, document))
+}
+
+// writeSavedSidecars makes the saved files match document, so a test can edit
+// several definitions at once.
+func writeSavedSidecars(deployment config.DeploymentDir, document sidecar.Document) error {
+	saved, err := config.ReadSidecars(deployment)
+	if err != nil {
+		return err
+	}
+	for _, name := range saved.Names() {
+		if _, kept := document.Sidecars[name]; !kept {
+			if err := config.RemoveSidecar(deployment, name); err != nil {
+				return err
+			}
+		}
+	}
+	for _, name := range document.Names() {
+		if err := config.WriteSidecar(deployment, name, document.Sidecars[name]); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // A saved entry is rewritten rather than edited, because a map value cannot be
@@ -351,7 +374,7 @@ func TestSidecarEnableMaterializesTemplate(t *testing.T) {
 		saved.RestartPolicy != sidecar.Always {
 		t.Fatalf("unexpected definition: %+v", document)
 	}
-	info, err := os.Stat(deployment.SidecarsPath())
+	info, err := os.Stat(deployment.SidecarPath("example"))
 	require.NoError(t, err)
 	if goruntime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("file permissions = %o", info.Mode().Perm())
@@ -364,15 +387,12 @@ func TestSidecarEnablePreservesEdits(t *testing.T) {
 	deployment := config.NewDeploymentDir(t.TempDir())
 	catalog := sidecarTestCatalog(t)
 	materializeTestSidecar(t, deployment, catalog)
-	edited := []byte(
-		"version: 1\nsidecars:\n  example:\n    container:\n      image: caddy:edited\n" +
-			"      args: [custom]\n",
-	)
-	require.NoError(t, os.WriteFile(deployment.SidecarsPath(), edited, 0o600))
+	edited := []byte("container:\n  image: caddy:edited\n  args: [custom]\n")
+	require.NoError(t, os.WriteFile(deployment.SidecarPath("example"), edited, 0o600))
 	// When
 	materializeTestSidecar(t, deployment, catalog)
 	// Then
-	actual, err := os.ReadFile(deployment.SidecarsPath())
+	actual, err := os.ReadFile(deployment.SidecarPath("example"))
 	require.NoError(t, err)
 	if string(actual) != string(edited) {
 		t.Fatalf("definition changed: %s", actual)
@@ -753,7 +773,7 @@ func TestSidecarDisableRemovesSidecarWithoutServiceNetwork(t *testing.T) {
 	editSavedDefinition(&document, "other", func(definition *sidecar.Definition) {
 		definition.Container.Name = "other"
 	})
-	require.NoError(t, config.WriteSidecars(operations.deployment, document))
+	require.NoError(t, writeSavedSidecars(operations.deployment, document))
 	selected.containers.StartWithoutServiceNetwork()
 	// When
 	result, err := operations.disable(context.Background(), "example", false)
@@ -789,7 +809,7 @@ func TestSidecarReconciliationUsesSavedDefinitions(t *testing.T) {
 	editSavedDefinition(&document, "example", func(definition *sidecar.Definition) {
 		definition.Container.Args = []string{"edited"}
 	})
-	require.NoError(t, config.WriteSidecars(operations.deployment, document))
+	require.NoError(t, writeSavedSidecars(operations.deployment, document))
 	// When
 	err = reconcileForTest(context.Background(), operations, false)
 	// Then
@@ -977,8 +997,8 @@ func TestSidecarStatusRefreshesRecordedFailures(t *testing.T) {
 			if scenario.disturb != nil {
 				scenario.disturb(&document, runtime)
 			}
-			require.NoError(t, config.WriteSidecars(sidecars.deployment, document))
-			saved, err := os.ReadFile(sidecars.deployment.SidecarsPath())
+			require.NoError(t, writeSavedSidecars(sidecars.deployment, document))
+			saved, err := config.ReadSidecars(sidecars.deployment)
 			require.NoError(t, err)
 			require.NoError(t, config.WriteSidecarState(sidecars.deployment, map[string]string{
 				"example": "previous failure", "unrelated": "unrelated failure",
@@ -1006,7 +1026,7 @@ func TestSidecarStatusRefreshesRecordedFailures(t *testing.T) {
 				require.Equal(t, "unknown", result.State)
 				require.Equal(t, "runtime unreachable", result.Error)
 			}
-			unchanged, err := os.ReadFile(sidecars.deployment.SidecarsPath())
+			unchanged, err := config.ReadSidecars(sidecars.deployment)
 			require.NoError(t, err)
 			require.Equal(t, saved, unchanged)
 			require.Equal(t, 1, runtime.created())
@@ -1020,8 +1040,8 @@ func TestSidecarDisableUsesEditedNames(t *testing.T) {
 	// Given
 	operations, selected := newSidecarOperationsFixture(t)
 	definition := sidecar.Container{Name: "user-added", Image: "caddy:2"}
-	require.NoError(t, config.WriteSidecars(operations.deployment,
-		sidecar.Document{Version: 1, Sidecars: map[string]sidecar.Definition{
+	require.NoError(t, writeSavedSidecars(operations.deployment,
+		sidecar.Document{Sidecars: map[string]sidecar.Definition{
 			definition.Name: {Container: definition},
 		}}))
 	selected.containers.Add(definition.Name)
@@ -1057,8 +1077,8 @@ func TestSidecarEnableSavesEnabledState(t *testing.T) {
 			// Given
 			operations, _ := newSidecarOperationsFixture(t)
 			if saved != nil {
-				require.NoError(t, config.WriteSidecars(operations.deployment, sidecar.Document{
-					Version: 1, Sidecars: map[string]sidecar.Definition{"example": *saved},
+				require.NoError(t, writeSavedSidecars(operations.deployment, sidecar.Document{
+					Sidecars: map[string]sidecar.Definition{"example": *saved},
 				}))
 			}
 			// When
@@ -1087,7 +1107,7 @@ func TestSidecarReenableUsesTheDisabledDefinition(t *testing.T) {
 	edited := document.Sidecars["example"]
 	edited.Container.Args = []string{"edited"}
 	document.Sidecars["example"] = edited
-	require.NoError(t, config.WriteSidecars(operations.deployment, document))
+	require.NoError(t, writeSavedSidecars(operations.deployment, document))
 	// When
 	disabled, disableErr := operations.disable(t.Context(), "example", false)
 	stopped := selected.exampleContainer()
@@ -1134,7 +1154,7 @@ func TestSidecarReconciliationRemovesDisabledSidecar(t *testing.T) {
 	disabled := document.Sidecars["example"]
 	disabled.Enabled = new(false)
 	document.Sidecars["example"] = disabled
-	require.NoError(t, config.WriteSidecars(operations.deployment, document))
+	require.NoError(t, writeSavedSidecars(operations.deployment, document))
 	// When
 	err = reconcileForTest(t.Context(), operations, false)
 	// Then
@@ -1282,7 +1302,7 @@ func TestSidecarEditedDeclarationNeedsNoRecreation(t *testing.T) {
 	editSavedDefinition(&document, "example", func(definition *sidecar.Definition) {
 		definition.Endpoints[0].Path = "/edited"
 	})
-	require.NoError(t, config.WriteSidecars(operations.deployment, document))
+	require.NoError(t, writeSavedSidecars(operations.deployment, document))
 	// When
 	result, err := operations.status(t.Context(), "example")
 	// Then

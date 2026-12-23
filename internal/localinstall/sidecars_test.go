@@ -456,11 +456,9 @@ func TestSidecarCredentialProtection(t *testing.T) {
 		}}},
 	}
 	deployment := config.NewDeploymentDir(t.TempDir())
-	require.NoError(t, config.WriteSidecars(deployment, sidecar.Document{
-		Version: 1, Sidecars: map[string]sidecar.Definition{
-			definition.Name: {Container: definition},
-		},
-	}))
+	require.NoError(t, config.WriteSidecar(
+		deployment, definition.Name, sidecar.Definition{Container: definition},
+	))
 	// When
 	err := runtime.Ensure(
 		context.Background(),
@@ -484,7 +482,7 @@ func TestSidecarCredentialProtection(t *testing.T) {
 	require.Len(t, environment.createCalls, 1)
 	require.NotContains(t, strings.Join(environment.createCalls[0], " "), password)
 	require.Equal(t, password, environment.createEnv["PASSWORD"])
-	info, statErr := os.Stat(deployment.SidecarsPath())
+	info, statErr := os.Stat(deployment.SidecarPath(definition.Name))
 	require.NoError(t, statErr)
 	if goruntime.GOOS != "windows" {
 		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())

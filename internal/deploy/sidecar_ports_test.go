@@ -72,8 +72,8 @@ func TestSidecarEnableSkipsPortsSavedForOtherServices(t *testing.T) {
 			operations.templates = sidecarTestPublishedCatalog(t)
 			operations.databasePorts = fixture.databasePorts
 			if fixture.others != nil {
-				require.NoError(t, config.WriteSidecars(operations.deployment, sidecar.Document{
-					Version: 1, Sidecars: fixture.others,
+				require.NoError(t, writeSavedSidecars(operations.deployment, sidecar.Document{
+					Sidecars: fixture.others,
 				}))
 			}
 			// When
@@ -83,6 +83,19 @@ func TestSidecarEnableSkipsPortsSavedForOtherServices(t *testing.T) {
 			require.Equal(t, 18081, savedHostPort(t, operations.deployment))
 		})
 	}
+}
+
+func TestSidecarEnableIgnoresPortsOfInvalidFiles(t *testing.T) {
+	t.Parallel()
+	// Given
+	operations, _ := newSidecarOperationsFixture(t)
+	operations.templates = sidecarTestPublishedCatalog(t)
+	writeInvalidSidecar(t, operations.deployment, "other")
+	// When
+	_, err := operations.enable(t.Context(), "example", "")
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, 18080, savedHostPort(t, operations.deployment))
 }
 
 func TestSidecarEnableWithPortsMovesRunningSidecar(t *testing.T) {
@@ -114,7 +127,7 @@ func TestSidecarPortsRejectHostPortOfUnlistedOwnPort(t *testing.T) {
 		Name: "admin", ContainerPort: 9090, HostPort: 18081,
 	})
 	document.Sidecars["example"] = definition
-	require.NoError(t, config.WriteSidecars(operations.deployment, document))
+	require.NoError(t, writeSavedSidecars(operations.deployment, document))
 	// When
 	_, err = operations.enable(t.Context(), "example", "http:18081")
 	// Then

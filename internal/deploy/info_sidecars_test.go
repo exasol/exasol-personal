@@ -29,46 +29,41 @@ func initLocalDeploymentForInfoTest(t *testing.T) config.DeploymentDir {
 	return deployment
 }
 
-func writeSidecarsForInfoTest(t *testing.T, deployment config.DeploymentDir, content string) {
+func writeSidecarForInfoTest(
+	t *testing.T, deployment config.DeploymentDir, name, content string,
+) {
 	t.Helper()
-	require.NoError(t, os.WriteFile(deployment.SidecarsPath(), []byte(content), 0o600))
+	require.NoError(t, os.MkdirAll(deployment.SidecarsPath(), 0o700))
+	require.NoError(t, os.WriteFile(deployment.SidecarPath(name), []byte(content), 0o600))
 }
 
 func TestInfoReportsSavedSidecars(t *testing.T) {
 	t.Parallel()
 	// Given
 	deployment := initLocalDeploymentForInfoTest(t)
-	writeSidecarsForInfoTest(t, deployment, `version: 1
-sidecars:
-  mcp:
-    container:
-      image: example.org/mcp:1
-      ports:
-        - name: mcp
-          containerPort: 4896
-          hostPort: 14896
-    endpoints:
-      - port: mcp
-        scheme: http
-        path: /mcp
-  plain:
-    container:
-      image: example.org/plain:1
-      ports:
-        - containerPort: 8080
-          hostPort: 18080
-  internal:
-    enabled: false
-    container:
-      image: example.org/internal:1
-      ports:
-        - containerPort: 9090
+	writeSidecarForInfoTest(t, deployment, MCPSidecarName, mcpTestDefinition)
+	writeSidecarForInfoTest(t, deployment, "plain", `container:
+  image: example.org/plain:1
+  ports:
+    - containerPort: 8080
+      hostPort: 18080
 `)
+	writeSidecarForInfoTest(t, deployment, "internal", `enabled: false
+container:
+  image: example.org/internal:1
+  ports:
+    - containerPort: 9090
+`)
+	writeSidecarForInfoTest(t, deployment, "broken", "container: {}\n")
 	// When
 	report, err := GetDeploymentInfoReport(testResolverContext(t), deployment)
 	// Then
 	require.NoError(t, err)
 	require.Equal(t, []SidecarSummary{
+		{
+			Name:  "broken",
+			Error: "sidecars/broken.yaml: container.image: invalid container image reference",
+		},
 		{Name: "internal", Enabled: false, Endpoints: []SidecarEndpoint{}},
 		{Name: "mcp", Enabled: true, Endpoints: []SidecarEndpoint{
 			{IP: "127.0.0.1", Port: 14896, URL: "http://127.0.0.1:14896/mcp"},

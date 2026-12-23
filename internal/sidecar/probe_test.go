@@ -20,9 +20,9 @@ func TestProbesParseWithKubernetesDefaults(t *testing.T) {
 	data := containerDocument(probedContainer +
 		"      readinessProbe: {httpGet: {port: web}, initialDelaySeconds: 5}")
 	// When
-	document, err := sidecar.Parse(data)
+	definition, err := sidecar.ParseDefinition("example", data)
 	require.NoError(t, err)
-	container := document.Sidecars["example"].Container.Defaults()
+	container := definition.Container.Defaults()
 	// Then
 	require.Equal(t, &sidecar.Probe{
 		HTTPGet: &sidecar.HTTPGetAction{
@@ -63,7 +63,7 @@ func TestPortReferenceKeepsItsForm(t *testing.T) {
 
 func TestProbeValidationNamesTheOffendingField(t *testing.T) {
 	t.Parallel()
-	const readiness = "sidecars.example.container.readinessProbe"
+	const readiness = "container.readinessProbe"
 	for _, fixture := range []struct{ name, probe, location string }{
 		{"no handler", "readinessProbe: {periodSeconds: 5}", readiness},
 		{
@@ -105,7 +105,7 @@ func TestProbeValidationNamesTheOffendingField(t *testing.T) {
 			// Given
 			data := containerDocument(probedContainer + "      " + fixture.probe)
 			// When
-			_, err := sidecar.Parse(data)
+			_, err := sidecar.ParseDefinition("example", data)
 			// Then
 			require.ErrorContains(t, err, fixture.location)
 		})

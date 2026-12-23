@@ -8,6 +8,8 @@ from subprocess import CalledProcessError
 
 import pytest
 
+from framework.sidecars import saved_sidecar_path
+
 from .helpers import run_command
 
 pytestmark = pytest.mark.openspec("mcp-command")
@@ -82,7 +84,7 @@ def test_mcp_instructions_prints_client_configuration(
     directory = tmp_path / "deployment"
     selection = init_local(exasol_path, directory)
     run_command([exasol_path, "mcp", "enable", *selection])
-    sidecars = directory / "sidecars.yaml"
+    sidecars = saved_sidecar_path(directory, "mcp")
     sidecars.write_text(
         sidecars.read_text(encoding="utf-8").replace(
             "hostPort: 4896", "hostPort: 14896"
