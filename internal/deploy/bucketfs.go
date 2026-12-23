@@ -4,7 +4,6 @@
 package deploy
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
@@ -27,21 +26,17 @@ var (
 // deployments are accessed through their data directory, also while stopped;
 // cloud deployments through the BucketFS HTTPS service of their first node.
 func WithBucket(
-	ctx context.Context,
 	deployment config.DeploymentDir,
 	bucket bucketfs.Bucket,
 	confirm bucketfs.ConfirmDirectoryChange,
 	function func(backend bucketfs.Backend) error,
 ) error {
-	return withDeploymentExclusiveLock(ctx, deployment,
-		func(deployment config.DeploymentDir) error {
-			backend, err := openBucket(deployment, bucket, confirm)
-			if err != nil {
-				return err
-			}
+	backend, err := openBucket(deployment, bucket, confirm)
+	if err != nil {
+		return err
+	}
 
-			return function(backend)
-		})
+	return function(backend)
 }
 
 func openBucket(
