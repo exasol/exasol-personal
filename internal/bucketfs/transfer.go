@@ -5,6 +5,7 @@ package bucketfs
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -44,11 +45,12 @@ func DownloadFile(ctx context.Context, backend Backend, path, target string) (st
 		return "", err
 	}
 
-	temp, err := os.CreateTemp(filepath.Dir(target), tempFilePrefix+"*")
+	tempPath := filepath.Join(filepath.Dir(target), tempFilePrefix+rand.Text())
+	//nolint:gosec // The umask narrows the mode.
+	temp, err := os.OpenFile(tempPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, localFileMode)
 	if err != nil {
 		return "", fmt.Errorf("cannot write to %s: %w", filepath.Dir(target), err)
 	}
-	tempPath := temp.Name()
 	committed := false
 	defer func() {
 		if !committed {
@@ -58,9 +60,6 @@ func DownloadFile(ctx context.Context, backend Backend, path, target string) (st
 	}()
 
 	if err := backend.Get(ctx, path, temp); err != nil {
-		return "", err
-	}
-	if err := temp.Chmod(localFileMode); err != nil {
 		return "", err
 	}
 	if err := temp.Close(); err != nil {
