@@ -17,6 +17,7 @@ import (
 	"github.com/exasol/exasol-personal/internal/approval"
 	"github.com/exasol/exasol-personal/internal/bucketfs"
 	"github.com/exasol/exasol-personal/internal/deploy"
+	"github.com/exasol/exasol-personal/internal/locking"
 	"github.com/spf13/cobra"
 )
 
@@ -43,6 +44,8 @@ type filesOptions struct {
 }
 
 var filesOpts = filesOptions{}
+
+const windowsGOOS = "windows"
 
 var filesCmd = &cobra.Command{
 	Use:     "files",
@@ -77,7 +80,7 @@ var filesListCmd = &cobra.Command{
 		}
 
 		var paths []string
-		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket, nil,
+		err = deploy.WithBucket(commonFlags.Deployment(), bucket, nil,
 			func(backend bucketfs.Backend) error {
 				all, err := backend.List(cmd.Context())
 				paths = filterListing(all, prefix, filesOpts.All)
@@ -121,7 +124,7 @@ var filesUploadCmd = &cobra.Command{
 			return err
 		}
 
-		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket,
+		err = deploy.WithBucket(commonFlags.Deployment(), bucket,
 			confirmArchiveDirectory(cmd, bucket, "Replacing"),
 			func(backend bucketfs.Backend) error {
 				return bucketfs.UploadFile(cmd.Context(), backend, source, path)
@@ -158,7 +161,7 @@ var filesDownloadCmd = &cobra.Command{
 		}
 
 		var written string
-		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket, nil,
+		err = deploy.WithBucket(commonFlags.Deployment(), bucket, nil,
 			func(backend bucketfs.Backend) error {
 				var downloadErr error
 				written, downloadErr = bucketfs.DownloadFile(cmd.Context(), backend, path, target)
@@ -191,7 +194,7 @@ var filesRemoveCmd = &cobra.Command{
 			return err
 		}
 
-		err = deploy.WithBucket(cmd.Context(), commonFlags.Deployment(), bucket, nil,
+		err = deploy.WithBucket(commonFlags.Deployment(), bucket, nil,
 			func(backend bucketfs.Backend) error {
 				return backend.Delete(cmd.Context(), path)
 			})
@@ -230,7 +233,7 @@ func confirmArchiveDirectory(
 
 			return fmt.Errorf("change canceled for %q", directory)
 		case approval.ModeNonInteractive:
-			retry := bucketfsRetryCommand(os.Args[1:], runtime.GOOS == "windows")
+			retry := bucketfsRetryCommand(os.Args[1:], runtime.GOOS == windowsGOOS)
 			addTerminalCallToAction("To proceed, run:\n  " + retry)
 
 			return fmt.Errorf(
@@ -377,6 +380,11 @@ func init() {
 		registerBucketFlag(cmd)
 		filesCmd.AddCommand(cmd)
 	}
+	requireNoDeploymentLock(filesCmd)
+	requireDeploymentLock(filesListCmd, locking.Shared)
+	requireDeploymentLock(filesDownloadCmd, locking.Shared)
+	requireDeploymentLock(filesUploadCmd, locking.Exclusive)
+	requireDeploymentLock(filesRemoveCmd, locking.Exclusive)
 	registerOutputFlags(filesListCmd, commonFlags)
 	filesListCmd.Flags().BoolVar(
 		&filesOpts.All, "all", false,
