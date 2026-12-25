@@ -55,7 +55,7 @@ func TestPodmanInstallStart_StartsFreshPersistentDatabase(t *testing.T) {
 		"<podman><network><inspect><" + testContainerName + "-services>",
 		"<podman><run><--detach><--replace><--name><" + testContainerName + ">" +
 			"<--restart><always>" +
-			"<--shm-size=512mb><--pids-limit=-1><--security-opt><unmask=ALL>" +
+			"<--shm-size=512mb><--pids-limit=-1><--cgroupns=host><--security-opt><unmask=ALL>" +
 			"<--security-opt><label=disable>" +
 			"<--network><" + testContainerName + "-services><--network-alias><database>" +
 			"<--publish><127.0.0.1:28563:8563/tcp>" +

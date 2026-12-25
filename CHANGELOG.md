@@ -60,6 +60,21 @@ Notable user-facing changes to Exasol Personal are documented here.
 
 ### Changed
 
+- Local deployments now run Exasol Nano 2026.2.0-nano.9 (previously 2026.2.0-nano.8). This update
+  adds direct export of tables and query results to Parquet files and fixes:
+  - two vulnerabilities that let logged-in users access unauthorized data through SQL processing,
+    and UDFs access shared memory owned by the database;
+  - incorrect results for correlated subqueries, tuple `IN`/`NOT IN` predicates, analytic functions
+    over windows with `NULL` values, and interval and decimal arithmetic;
+  - query crashes and hangs, including a crash when recompressing `VARCHAR` columns on ARM64
+    systems such as Apple Silicon Macs;
+  - system timestamps that ignored the database time zone;
+  - local CSV exports to `.zip` files.
+
+  UDFs now consistently reject unsupported input column types, and some unsupported correlated
+  `EXISTS` subqueries and `RATIO_TO_REPORT` window frames return an error instead of incorrect
+  results.
+
 - The resource cache of an earlier version is deleted at startup with a message, so its resources are downloaded again when next needed.
 - A resource no longer needs a `sha256`. The build warns about each resource that is not pinned to fixed content, and a container image is pinned by the digest in its reference instead of a `sha256`.
 - Preset arguments now match built-in preset names before locations. An unknown plain name lists the available presets; use a path-like argument or URI to resolve an external preset location.
