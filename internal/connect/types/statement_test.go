@@ -61,3 +61,21 @@ func TestStatementTypeUsesExecPath(t *testing.T) {
 	require.True(t, StatementTypeMerge.UsesExecPath())
 	require.False(t, StatementTypeUnknown.UsesExecPath())
 }
+
+func TestImportReturnsResultSet(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		sql      string
+		expected bool
+	}{
+		{sql: "IMPORT FROM JDBC AT myMysql STATEMENT 'select 17'", expected: true},
+		{sql: "import into (x int) from JDBC at myMysql statement 'select 17'", expected: true},
+		{sql: "/* note */ IMPORT INTO(x int) FROM CSV AT 'https://x.io/a.csv'", expected: true},
+		{sql: "IMPORT INTO dummy FROM LOCAL CSV FILE './dummy.csv'", expected: false},
+		{sql: "IMPORT INTO schema.dummy FROM CSV AT 'https://example.com/a.csv'", expected: false},
+		{sql: "SELECT 1", expected: false},
+	} {
+		require.Equal(t, test.expected, ImportReturnsResultSet(test.sql), test.sql)
+	}
+}

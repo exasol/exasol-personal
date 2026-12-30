@@ -178,10 +178,11 @@ func (db *Database) Exec(
 		}
 	}
 
-	// Non-result statements use the driver's Exec path. IMPORT statements also
-	// belong here; LOCAL IMPORT streams a client-side file and never returns a
-	// result set.
-	if statementType.UsesExecPath() {
+	// Non-result statements use the driver's Exec path. IMPORT INTO a table
+	// belongs here, while IMPORT without a target table returns a result set.
+	if statementType.UsesExecPath() &&
+		(statementType != generaltypes.StatementTypeImport ||
+			!generaltypes.ImportReturnsResultSet(query)) {
 		result, err := db.conn.Exec(query, nil)
 		return statementOnlyQueryResult(
 			statementType,

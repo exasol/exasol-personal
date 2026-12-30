@@ -94,6 +94,9 @@ Notable user-facing changes to Exasol Personal are documented here.
 
 ### Fixed
 
+- `exasol connect` prints the result set of an `IMPORT` statement that has no target table,
+  including `IMPORT INTO (column-spec) ...`. Previously these statements ran without showing
+  their rows.
 - A launcher command that crashed or was killed no longer leaves its deployment or the resource
   cache locked until `exasol diag unlock` or `exasol cache unlock` runs. A launcher's hold
   on a deployment or the cache ends with its process, and launcher commands no longer write lock

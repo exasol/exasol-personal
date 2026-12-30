@@ -357,6 +357,38 @@ func TestExec(t *testing.T) {
 			},
 		},
 		{
+			name:  "import without target returns rows",
+			query: "import from JDBC at myMysql statement 'select 17'",
+			queryRows: &fakeRows{
+				columns: []string{"17"},
+				data:    [][]driver.Value{{int64(17)}},
+			},
+			then: func(t *testing.T, mocks *mocks, result generaltypes.QueryResulter, err error) {
+				t.Helper()
+				require.NoError(t, err)
+				require.Equal(t, 0, mocks.fakeConnector.ExecCallCount())
+				require.Equal(t, []string{"17"}, result.ColumnNames())
+				require.Equal(t, [][]string{{"17"}}, result.Rows())
+				require.Equal(t, generaltypes.StatementTypeImport, result.StatementType())
+			},
+		},
+		{
+			name:  "import into column specification returns rows",
+			query: "IMPORT INTO (x int) FROM JDBC AT myMysql STATEMENT 'select 17'",
+			queryRows: &fakeRows{
+				columns: []string{"X"},
+				data:    [][]driver.Value{{int64(17)}},
+			},
+			then: func(t *testing.T, mocks *mocks, result generaltypes.QueryResulter, err error) {
+				t.Helper()
+				require.NoError(t, err)
+				require.Equal(t, 0, mocks.fakeConnector.ExecCallCount())
+				require.Equal(t, []string{"X"}, result.ColumnNames())
+				require.Equal(t, [][]string{{"17"}}, result.Rows())
+				require.Equal(t, generaltypes.StatementTypeImport, result.StatementType())
+			},
+		},
+		{
 			name:    "file import query error",
 			query:   "IMPORT INTO dummy FROM LOCAL CSV FILE './dummy.csv'",
 			execErr: errTest,
