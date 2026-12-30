@@ -52,7 +52,10 @@ func TestLatestRustSLCAssetURLBuildsTheVersionedAssetName(t *testing.T) {
 
 	// Given
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(rustSLCRelease{TagName: "v0.23.0"})
+		err := json.NewEncoder(w).Encode(rustSLCRelease{TagName: "v0.23.0"})
+		if err != nil {
+			t.Errorf("failed to encode release: %v", err)
+		}
 	}))
 	defer server.Close()
 
@@ -102,7 +105,10 @@ func TestLatestRustSLCAssetURLRejectsAnEmptyTag(t *testing.T) {
 
 	// Given
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(rustSLCRelease{TagName: ""})
+		err := json.NewEncoder(w).Encode(rustSLCRelease{TagName: ""})
+		if err != nil {
+			t.Errorf("failed to encode release: %v", err)
+		}
 	}))
 	defer server.Close()
 
