@@ -53,7 +53,7 @@ require (
 	github.com/cyphar/filepath-securejoin v0.7.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/docker/distribution v2.8.3+incompatible // indirect
-	github.com/docker/docker-credential-helpers v0.9.13 // indirect
+	github.com/docker/docker-credential-helpers v0.9.14 // indirect
 	github.com/docker/go-connections v0.8.2 // indirect
 	github.com/docker/go-units v0.5.0 // indirect
 	github.com/emirpasic/gods v1.18.1 // indirect
@@ -76,7 +76,7 @@ require (
 	github.com/klauspost/pgzip v1.3.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/mattn/go-runewidth v0.0.31 // indirect
+	github.com/mattn/go-runewidth v0.0.32 // indirect
 	github.com/mattn/go-sqlite3 v1.14.53 // indirect
 	github.com/maxbrunsfeld/counterfeiter/v6 v6.14.0 // indirect
 	github.com/miekg/pkcs11 v1.1.2 // indirect
@@ -93,7 +93,7 @@ require (
 	github.com/opencontainers/runtime-spec v1.3.0 // indirect
 	github.com/parquet-go/bitpack v1.1.1 // indirect
 	github.com/parquet-go/jsonlite v1.5.7 // indirect
-	github.com/parquet-go/parquet-go v0.32.1 // indirect
+	github.com/parquet-go/parquet-go v0.33.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.35 // indirect
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
 	github.com/proglottis/gpgme v0.1.6 // indirect
@@ -109,7 +109,7 @@ require (
 	github.com/stretchr/objx v0.8.0 // indirect
 	github.com/twpayne/go-geom v1.7.0 // indirect
 	github.com/ulikunitz/xz v0.5.18 // indirect
-	github.com/vbatts/tar-split v0.12.3 // indirect
+	github.com/vbatts/tar-split v0.12.5 // indirect
 	github.com/vbauerster/cupwriter v0.0.5 // indirect
 	github.com/vbauerster/mpb/v8 v8.16.3 // indirect
 	github.com/xanzy/ssh-agent v0.3.3 // indirect
