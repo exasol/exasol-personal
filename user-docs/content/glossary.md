@@ -16,7 +16,7 @@ The component that lets Exasol read an external data source through a
 
 The database's file store, used to stage files such as adapter and driver JARs where SQL statements
 can reach them under `/buckets`. See
-[Virtual schemas](virtual-schemas.md#where-local-deployments-keep-database-files).
+[Manage BucketFS files](connect.md#manage-bucketfs-files).
 
 ## Container engine
 
