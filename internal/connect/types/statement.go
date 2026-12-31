@@ -180,3 +180,37 @@ func stripLeadingSQLComments(sql string) string {
 		}
 	}
 }
+
+// ImportReturnsResultSet reports whether an IMPORT statement returns rows
+// instead of loading them into a table. IMPORT without INTO, and IMPORT INTO
+// followed by a parenthesized column specification, return a result set.
+func ImportReturnsResultSet(sql string) bool {
+	trimmed := stripLeadingSQLComments(strings.TrimSpace(sql))
+	rest, ok := cutKeyword(trimmed, "IMPORT")
+	if !ok {
+		return false
+	}
+	rest = stripLeadingSQLComments(strings.TrimSpace(rest))
+	afterInto, hasInto := cutKeyword(rest, "INTO")
+	if !hasInto {
+		return true
+	}
+	afterInto = stripLeadingSQLComments(strings.TrimSpace(afterInto))
+
+	return strings.HasPrefix(afterInto, "(")
+}
+
+func cutKeyword(sql string, keyword string) (string, bool) {
+	if len(sql) < len(keyword) || !strings.EqualFold(sql[:len(keyword)], keyword) {
+		return sql, false
+	}
+	if len(sql) == len(keyword) {
+		return "", true
+	}
+	next := rune(sql[len(keyword)])
+	if unicode.IsLetter(next) || unicode.IsDigit(next) || next == '_' {
+		return sql, false
+	}
+
+	return sql[len(keyword):], true
+}
